@@ -1,5 +1,5 @@
 import CoreFi.Syntax
-import CoreFi.GlobalSem
+import CoreFi.Glts
 import Mathlib.Data.Finset.Basic
 import Mathlib.Logic.Relation
 
@@ -98,13 +98,13 @@ def firstChanEvent : Proc → Option (ChanId × Bool)
 
 /-- Wf3-Part1: No standalone guards. Proc.guard b ρ only appears as branches of extChoice. -/
 def noStandaloneGuard : Proc → Prop
-  | .guard b ρ             => false
+  | .guard _ _             => false
   | .skip | .div | .rvar _ => true
   | .seq ρ₁ ρ₂             => noStandaloneGuard ρ₁ ∧ noStandaloneGuard ρ₂
   | .send _ _ k            => noStandaloneGuard k
   | .recv _ _ k            => noStandaloneGuard k
-  | .extChoice ρ₁ ρ₂       => true  -- guards allowed here
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d => true  -- guards allowed here
+  | .extChoice _ _         => true  -- guards allowed here
+  | .extChoiceDefault _ _ _ => true  -- guards allowed here
   | .cond _ ρ₁ ρ₂          => noStandaloneGuard ρ₁ ∧ noStandaloneGuard ρ₂
   | .mu _ ρ                => noStandaloneGuard ρ
   | .evt _ k               => noStandaloneGuard k

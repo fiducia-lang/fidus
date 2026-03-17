@@ -54,7 +54,7 @@ def sharedRegions (prog : Program) (p : PDId) : Finset RegionId :=
 theorem hasAccess_iff_mem {prog : Program} {p : PDId} {m : RegionId} :
     hasAccess prog p m ↔ m ∈ accessibleRegions prog p := by
   simp [hasAccess, accessibleRegions]
-  split <;> simp [List.mem_toFinset]
+  split <;> simp_all [List.mem_toFinset]
 
 -- ── Partition lemma ───────────────────────────────────────────────────
 

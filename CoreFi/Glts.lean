@@ -1,5 +1,5 @@
 import CoreFi.Syntax
-import CoreFi.LocalSem
+import CoreFi.Llts
 import Mathlib.Data.Finmap
 import Cslib.Foundations.Semantics.LTS.Basic
 
@@ -96,9 +96,12 @@ inductive GlobalTr (prog : Program) (N : CapacityFn) :
     GlobalState → GlobalLabel → GlobalState → Prop where
 
   -- ── G-Tau ──────────────────────────────────────────────────────
-  /-- G-Tau: lift a local τ-step of PD p. -/
-  | gTau {p : PDId} {sp' : LocalState} {gs : GlobalState} :
-      LocalTr (gs.localStates p) .tau sp' →
+  /-- G-Tau: lift a silent local step (τ or computation event α) of PD p.
+      Both τ and α are invisible at the global level — α is hidden by the
+      alts Hide rule before global composition. -/
+  | gTau {p : PDId} {ℓ : LocalLabel} {sp' : LocalState} {gs : GlobalState} :
+      LocalTr (gs.localStates p) ℓ sp' →
+      ℓ.isSilent = true →
       GlobalTr prog N gs (.tau p) (gs.updLocal p sp')
 
   -- ── Ileave: async send with room ────────────────────────────────
@@ -178,7 +181,7 @@ noncomputable def pChans (prog : Program) (p : PDId) : Finset ChanId :=
 
 /-- (G-Coh): since γ_p = Γ|_{C_p} is a projection of Γ (not stored separately),
     this holds by construction. Stated for proof documentation. -/
-def GCoh (prog : Program) (gs : GlobalState) : Prop :=
+def GCoh (prog : Program) (_ : GlobalState) : Prop :=
   ∀ (c : ChanId) (p : PDId),
     c ∈ prog.asyncChans → c ∈ pChans prog p → True
 

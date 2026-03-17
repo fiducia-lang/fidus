@@ -1,5 +1,5 @@
 import CoreFi.Syntax
-import CoreFi.GlobalSem
+import CoreFi.Glts
 import CoreFi.WellTyped
 
 /-!

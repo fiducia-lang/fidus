@@ -1,6 +1,6 @@
 import CoreFi.Syntax
-import CoreFi.LocalSem
-import CoreFi.GlobalSem
+import CoreFi.Llts
+import CoreFi.Glts
 import CoreFi.WellTyped
 
 /-!
