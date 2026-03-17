@@ -6,11 +6,16 @@ import Mathlib.Data.Finmap
 
 Paper BNF (§4 ¶Processes):
 ```
-ρ ::= Skip | Ω | ρ₁; ρ₂ | evt → ρ
-    | [b] ρ | ρ₁ ⊓ ρ₂ | (ρ₁ ⊓ ρ₂) default ρ_d
-    | b ? ρ₁ : ρ₂ | μX. ρ | X
+ρ ::= Ω | Skip | evt → ρ | [b] ρ
+    | ρ₁ ⊓ ρ₂ | (ρ₁ ⊓ ρ₂) default ρ_d
+    | ρ₁; ρ₂ | μX. ρ
 ```
-where `evt ::= α | c!e | c?x` (unified event prefixing).
+where `evt ::= α | c?x | c!e` (unified event: computation event or channel event).
+
+Note: `X` (the recursion variable) is not a surface-syntax form; it appears only
+bound inside `μX.ρ`. In this mechanisation, `Proc.rvar` represents a reference to
+such a bound variable and is used solely to express the body of a `μX.ρ` term during
+substitution-based unfolding. It does not appear in any closed (well-typed) program.
 -/
 
 namespace CoreFi
@@ -90,6 +95,21 @@ structure Chan where
   deriving DecidableEq, Repr
 
 -- ───────────────────────────────────────────────────────────────────
+-- Unified event (evt)
+-- ───────────────────────────────────────────────────────────────────
+
+/-- A unified event: either a computation event or a channel event.
+    Matches the paper BNF: `evt ::= α | c?x | c!e`. -/
+inductive Evt : Type where
+  /-- Computation event `α` (abstract named statement block). -/
+  | comp : Var → Evt
+  /-- Channel send `c ! e`. -/
+  | send : ChanId → Expr → Evt
+  /-- Channel receive `c ? n`; binds received value to store slot `n`. -/
+  | recv : ChanId → ℕ → Evt
+  -- Note: no `deriving Repr, DecidableEq` — Evt contains Expr (a function type)
+
+-- ───────────────────────────────────────────────────────────────────
 -- Process syntax (ρ)
 -- ───────────────────────────────────────────────────────────────────
 
@@ -99,26 +119,22 @@ inductive Proc : Type where
   | skip : Proc
   /-- Ω — divergence (≜ μX. X). -/
   | div  : Proc
-  /-- Sequential composition. -/
+  /-- Sequential composition `ρ₁; ρ₂`. -/
   | seq  : Proc → Proc → Proc
-  /-- Send: `c ! e → k`. -/
-  | send : ChanId → Expr → Proc → Proc
-  /-- Receive: `c ? n → k`; binds received value to store slot `n`. -/
-  | recv : ChanId → ℕ → Proc → Proc
+  /-- Event prefixing `evt → ρ` (computation event or channel event). -/
+  | evtPfx : Evt → Proc → Proc
   /-- Guarded process `[b] ρ`: fires τ when b evaluates to true. -/
   | guard : Expr → Proc → Proc
   /-- Binary external choice `ρ₁ ⊓ ρ₂`. -/
   | extChoice : Proc → Proc → Proc
   /-- Default external choice `(ρ₁ ⊓ ρ₂) default ρ_d`. -/
   | extChoiceDefault : Proc → Proc → Proc → Proc
-  /-- Conditional `b ? ρ₁ : ρ₂`. -/
-  | cond : Expr → Proc → Proc → Proc
   /-- Named recursion `μX. ρ`. -/
   | mu : Var → Proc → Proc
-  /-- Recursion variable `X`. -/
+  /-- Bound variable reference `X` inside `μX.ρ`.
+      Not a surface-syntax form; used only as the body of a μ-term during unfolding.
+      Does not appear in any closed (well-typed) program. -/
   | rvar : Var → Proc
-  /-- Computation event `α → k` (abstract; models a block of local computation). -/
-  | evt : Var → Proc → Proc
 
 -- ───────────────────────────────────────────────────────────────────
 -- Programs and declarations
@@ -188,7 +204,7 @@ theorem Program.mem_asyncChans_of_lookup {prog : Program} {c : ChanId}
     by simp [asyncFilter, hlook, hkind, ChanKind.isAsync]⟩
 
 -- ───────────────────────────────────────────────────────────────────
--- Memory helpers (used by Context and Configuration)
+-- Memory helpers (used by Context and Declaration)
 -- ───────────────────────────────────────────────────────────────────
 
 /-- Canonical RegionId for an async channel's FIFO buffer.

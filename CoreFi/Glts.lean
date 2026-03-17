@@ -1,7 +1,5 @@
-import CoreFi.Syntax
-import CoreFi.Llts
+import CoreFi.Alts
 import Mathlib.Data.Finmap
-import Cslib.Foundations.Semantics.LTS.Basic
 
 /-!
 # §5.4 Global LTS
@@ -96,38 +94,37 @@ inductive GlobalTr (prog : Program) (N : CapacityFn) :
     GlobalState → GlobalLabel → GlobalState → Prop where
 
   -- ── G-Tau ──────────────────────────────────────────────────────
-  /-- G-Tau: lift a silent local step (τ or computation event α) of PD p.
-      Both τ and α are invisible at the global level — α is hidden by the
-      alts Hide rule before global composition. -/
-  | gTau {p : PDId} {ℓ : LocalLabel} {sp' : LocalState} {gs : GlobalState} :
-      LocalTr (gs.localStates p) ℓ sp' →
-      ℓ.isSilent = true →
+  /-- G-Tau: lift an alts τ-step of PD p to the global level.
+      Computation events are already hidden inside altsLTS (via the Hide rule),
+      so only τ appears here. -/
+  | gTau {p : PDId} {sp' : LocalState} {gs : GlobalState} :
+      altsLTS.Tr (gs.localStates p) .tau sp' →
       GlobalTr prog N gs (.tau p) (gs.updLocal p sp')
 
   -- ── Ileave: async send with room ────────────────────────────────
-  /-- Ileave-AsyncSend: lift local Send when buffer has room; enqueue v (paper Send rule). -/
+  /-- Ileave-AsyncSend: alts send step when buffer has room; enqueue v. -/
   | ileaveAsyncSend {p pr : PDId} {c : ChanId} {sp' : LocalState} {v : Val} {gs : GlobalState}
       (hchan : prog.chanDecl.lookup c = some ⟨c, .async, p, pr⟩)
       (hroom : gs.chanBuf.qlen c < N c)
-      (hstep : LocalTr (gs.localStates p) (.send c v) sp') :
+      (hstep : altsLTS.Tr (gs.localStates p) (.send c v) sp') :
       GlobalTr prog N gs (.send c v)
         ((gs.updLocal p sp').updBuf (gs.chanBuf.enqueue c v))
 
   -- ── Ileave: async send loss (buffer full) ───────────────────────
-  /-- Ileave-AsyncLoss: lift local Send when buffer is full; value dropped (paper Loss rule). -/
+  /-- Ileave-AsyncLoss: alts send step when buffer is full; value dropped (lossy). -/
   | ileaveAsyncLoss {p pr : PDId} {c : ChanId} {sp' : LocalState} {v : Val} {gs : GlobalState}
       (hchan : prog.chanDecl.lookup c = some ⟨c, .async, p, pr⟩)
       (hfull : gs.chanBuf.qlen c = N c)
-      (hstep : LocalTr (gs.localStates p) (.send c v) sp') :
+      (hstep : altsLTS.Tr (gs.localStates p) (.send c v) sp') :
       GlobalTr prog N gs (.send c v) (gs.updLocal p sp')
 
   -- ── Ileave: async recv ──────────────────────────────────────────
-  /-- Ileave-AsyncRecv: lift local Recv when Γ(c) = v · q'; dequeue v (paper Recv rule). -/
+  /-- Ileave-AsyncRecv: alts recv step when Γ(c) = v · q'; dequeue v. -/
   | ileaveAsyncRecv {ps p : PDId} {c : ChanId} {sp' : LocalState} {v : Val} {q' : List Val}
       {gs : GlobalState}
       (hchan : prog.chanDecl.lookup c = some ⟨c, .async, ps, p⟩)
       (hbuf  : gs.chanBuf.lookup c = some (v :: q'))
-      (hstep : LocalTr (gs.localStates p) (.recv c v) sp') :
+      (hstep : altsLTS.Tr (gs.localStates p) (.recv c v) sp') :
       GlobalTr prog N gs (.recv c v)
         ((gs.updLocal p sp').updBuf (gs.chanBuf.insert c q'))
 
@@ -137,8 +134,8 @@ inductive GlobalTr (prog : Program) (N : CapacityFn) :
       {gs : GlobalState}
       (hchan  : prog.chanDecl.lookup c = some ⟨c, .sync, ps, pr⟩)
       (hnotΓ  : gs.chanBuf.lookup c = none)
-      (hstepS : LocalTr (gs.localStates ps) (.send c v) ss')
-      (hstepR : LocalTr (gs.localStates pr) (.recv c v) sr') :
+      (hstepS : altsLTS.Tr (gs.localStates ps) (.send c v) ss')
+      (hstepR : altsLTS.Tr (gs.localStates pr) (.recv c v) sr') :
       GlobalTr prog N gs (.sync c v)
         ((gs.updLocal ps ss').updLocal pr sr')
 

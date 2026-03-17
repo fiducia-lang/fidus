@@ -25,22 +25,22 @@ namespace CoreFi
     this restricted form is trivially deterministic. -/
 inductive DirectSend : LocalState → ChanId → Val → LocalState → Prop where
   | mk {c e k σ} :
-      DirectSend ⟨.send c e k, σ⟩ c (eval e σ) ⟨k, σ⟩
+      DirectSend ⟨.evtPfx (.send c e) k, σ⟩ c (eval e σ) ⟨k, σ⟩
 
 /-- **Direct recv step:** the process is exactly `c ? n → k`, producing `.recv c v`. -/
 inductive DirectRecv : LocalState → ChanId → Val → LocalState → Prop where
   | mk {c n k σ} {v : Val} :
-      DirectRecv ⟨.recv c n k, σ⟩ c v ⟨k, storeUpdate σ n v⟩
+      DirectRecv ⟨.evtPfx (.recv c n) k, σ⟩ c v ⟨k, storeUpdate σ n v⟩
 
 /-- A DirectSend is a valid LocalTr. -/
 theorem DirectSend.toLocalTr {s s' : LocalState} {c : ChanId} {v : Val}
     (h : DirectSend s c v s') : LocalTr s (.send c v) s' := by
-  cases h; exact LocalTr.sendStep
+  cases h; exact LocalTr.evtPfxSend
 
 /-- A DirectRecv is a valid LocalTr. -/
 theorem DirectRecv.toLocalTr {s s' : LocalState} {c : ChanId} {v : Val}
     (h : DirectRecv s c v s') : LocalTr s (.recv c v) s' := by
-  cases h; exact LocalTr.recvStep
+  cases h; exact LocalTr.evtPfxRecv
 
 /-- DirectSend is deterministic: same input → same output. -/
 theorem directSend_det {s s₁ s₂ : LocalState} {c : ChanId} {v : Val}
@@ -124,11 +124,16 @@ theorem CanonicalGlobalTr.toGlobalTr {prog : Program} {N : CapacityFn}
     (h : CanonicalGlobalTr prog N gs α gs') :
     GlobalTr prog N gs α.toGlobal gs' := by
   cases h with
-  | gSend hchan hroom hstep => exact GlobalTr.ileaveAsyncSend hchan hroom hstep.toLocalTr
-  | gLoss hchan hfull hstep => exact GlobalTr.ileaveAsyncLoss hchan hfull hstep.toLocalTr
-  | gRecv hchan hbuf hstep  => exact GlobalTr.ileaveAsyncRecv hchan hbuf hstep.toLocalTr
+  | gSend hchan hroom hstep =>
+    exact GlobalTr.ileaveAsyncSend hchan hroom (localTr_send_to_alts hstep.toLocalTr)
+  | gLoss hchan hfull hstep =>
+    exact GlobalTr.ileaveAsyncLoss hchan hfull (localTr_send_to_alts hstep.toLocalTr)
+  | gRecv hchan hbuf hstep  =>
+    exact GlobalTr.ileaveAsyncRecv hchan hbuf (localTr_recv_to_alts hstep.toLocalTr)
   | gSync hchan hnotΓ hstepS hstepR =>
-    exact GlobalTr.gSync hchan hnotΓ hstepS.toLocalTr hstepR.toLocalTr
+    exact GlobalTr.gSync hchan hnotΓ
+      (localTr_send_to_alts hstepS.toLocalTr)
+      (localTr_recv_to_alts hstepR.toLocalTr)
 
 -- ───────────────────────────────────────────────────────────────────
 -- §6.3  Main determinism theorem

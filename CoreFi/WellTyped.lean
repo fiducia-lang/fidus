@@ -11,12 +11,28 @@ Chan-Async requires p₁ ≠ p₂; Chan-Sync requires p₁.pri < p₂.pri.
 
 Wf1 (channel engagement): For each recursive loop μX.ρ involving async channel c,
   the sender's loop body has ≥1 send on c, receiver's body has ≥1 recv on c.
-  Rationale: embedded systems run forever; static total counts are meaningless.
+
+Wf2 (acyclic channel dependency): The combined channel dependency graph
+  (edge: receiver→sender, for ALL channels — async and sync) is a DAG.
+
+  This rules out mixed cycles such as:
+    PD1: c1?v → c2!v → ρ₁   (async recv on c1, then sync send on c2)
+    PD2: c2?v → c1!v → ρ₂   (sync recv on c2, then async send on c1)
+  which creates a cycle PD1 → PD2 → PD1 spanning both channel kinds.
+
+  For sync-only cycles, the Chan-Sync priority ordering (sender.pri < receiver.pri)
+  already prevents them: each sync edge goes from higher-priority receiver to
+  lower-priority sender, so a sync-only cycle would require priorities to both
+  decrease and wrap around — impossible for a strict total order on ℕ.
 
 Wf3 (guard partition): Three parts:
   1. No standalone guards: Proc.guard b ρ only in extChoice branches, never alone.
-  2. Branch disjointness: Two branches with same first channel event have mutually exclusive guards.
-  3. Exhaustiveness: For plain guarded choices, guards cover all states.
+  2. Branch disjointness: mutually exclusive guards for same-event branches.
+  3. Exhaustiveness: guards cover all states in every guarded choice.
+
+Note: Map and Chan-Async (memory accessibility) are static declaration rules in
+Configuration.lean, used by Context.lean to define accessible region sets.
+They are not process well-typedness conditions and do not belong here.
 -/
 
 namespace CoreFi
@@ -29,28 +45,24 @@ def loopBody : Proc → Option Proc
   | _       => none
 
 def countSends (c : ChanId) : Proc → ℕ
-  | .skip | .div | .rvar _ => 0
-  | .seq ρ₁ ρ₂             => countSends c ρ₁ + countSends c ρ₂
-  | .send c' _ k            => (if c' == c then 1 else 0) + countSends c k
-  | .recv _ _ k             => countSends c k
-  | .guard _ ρ              => countSends c ρ
-  | .extChoice ρ₁ ρ₂        => countSends c ρ₁ + countSends c ρ₂
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d => countSends c ρ₁ + countSends c ρ₂ + countSends c ρ_d
-  | .cond _ ρ₁ ρ₂           => countSends c ρ₁ + countSends c ρ₂
-  | .mu _ ρ                 => countSends c ρ
-  | .evt _ k                => countSends c k
+  | .skip | .div | .rvar _       => 0
+  | .seq ρ₁ ρ₂                   => countSends c ρ₁ + countSends c ρ₂
+  | .evtPfx (.send c' _) k       => (if c' == c then 1 else 0) + countSends c k
+  | .evtPfx _ k                  => countSends c k
+  | .guard _ ρ                   => countSends c ρ
+  | .extChoice ρ₁ ρ₂             => countSends c ρ₁ + countSends c ρ₂
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => countSends c ρ₁ + countSends c ρ₂ + countSends c ρ_d
+  | .mu _ ρ                      => countSends c ρ
 
 def countRecvs (c : ChanId) : Proc → ℕ
-  | .skip | .div | .rvar _ => 0
-  | .seq ρ₁ ρ₂             => countRecvs c ρ₁ + countRecvs c ρ₂
-  | .send _ _ k             => countRecvs c k
-  | .recv c' _ k            => (if c' == c then 1 else 0) + countRecvs c k
-  | .guard _ ρ              => countRecvs c ρ
-  | .extChoice ρ₁ ρ₂        => countRecvs c ρ₁ + countRecvs c ρ₂
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d => countRecvs c ρ₁ + countRecvs c ρ₂ + countRecvs c ρ_d
-  | .cond _ ρ₁ ρ₂           => countRecvs c ρ₁ + countRecvs c ρ₂
-  | .mu _ ρ                 => countRecvs c ρ
-  | .evt _ k                => countRecvs c k
+  | .skip | .div | .rvar _       => 0
+  | .seq ρ₁ ρ₂                   => countRecvs c ρ₁ + countRecvs c ρ₂
+  | .evtPfx (.recv c' _ ) k      => (if c' == c then 1 else 0) + countRecvs c k
+  | .evtPfx _ k                  => countRecvs c k
+  | .guard _ ρ                   => countRecvs c ρ
+  | .extChoice ρ₁ ρ₂             => countRecvs c ρ₁ + countRecvs c ρ₂
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => countRecvs c ρ₁ + countRecvs c ρ₂ + countRecvs c ρ_d
+  | .mu _ ρ                      => countRecvs c ρ
 
 /-- Wf1: Channel engagement in loops.
     For each async channel c with sender s and receiver r:
@@ -66,17 +78,32 @@ def Wf1 (prog : Program) (N : CapacityFn) : Prop :=
     (∀ ρ_r, loopBody rInit = some ρ_r → 0 < countRecvs c ρ_r) ∧
     (c ∈ prog.asyncChans → 1 ≤ N c)
 
--- ── Wf2: Acyclic dependency (async channels only) ───────────────────
+-- ── Wf2: Acyclic channel dependency (all channels) ──────────────────
 
-/-- Dependency edge: receiver → sender (async channels only).
-    Sync channels are excluded: priority ordering prevents sync cycles. -/
+/-- Dependency edge: receiver → sender for ALL channels (async and sync).
+    A blocked receiver always depends on its sender, regardless of channel kind. -/
 def depEdge (prog : Program) (p q : PDId) : Prop :=
-  ∃ c ∈ prog.asyncChans,
+  ∃ c ∈ prog.chans,
     match prog.chanDecl.lookup c with
     | some ch => p == ch.receiver && q == ch.sender
     | none    => false
 
-/-- Wf2: async dependency graph is acyclic. -/
+/-- Wf2: the combined channel dependency graph (async + sync) is acyclic.
+
+    Covers mixed cycles that span both channel kinds, e.g.:
+      c1 : async (sender = PD2, receiver = PD1)
+      c2 : sync  (sender = PD1, receiver = PD2)
+      PD1 : c1?v → c2!v → ρ₁   -- blocked at async recv on c1, then sync send on c2
+      PD2 : c2?v → c1!v → ρ₂   -- blocked at sync  recv on c2, then async send on c1
+
+    Dependency edges: PD1 →(c1) PD2  and  PD2 →(c2) PD1 — a cycle.
+    PD1 cannot proceed past c1?v until PD2 sends on c1, but PD2 cannot proceed
+    past c2?v until PD1 sends on c2 — deadlock.
+
+    For sync-only cycles, the Chan-Sync priority ordering
+    (sender.pri < receiver.pri, from Declaration.lean) already prevents them:
+    each sync edge goes from higher-priority receiver to lower-priority sender,
+    so a sync-only path is strictly decreasing in priority and cannot cycle. -/
 def Wf2 (prog : Program) : Prop :=
   ∀ p, ¬ Relation.TransGen (depEdge prog) p p
 
@@ -85,29 +112,25 @@ def Wf2 (prog : Program) : Prop :=
 /-- First channel event of a process, if any: (ChanId, direction).
     Direction: true = send, false = recv. -/
 def firstChanEvent : Proc → Option (ChanId × Bool)
-  | .skip | .div | .rvar _ => none
-  | .seq ρ₁ ρ₂             => firstChanEvent ρ₁ |>.orElse (fun _ => firstChanEvent ρ₂)
-  | .send c _ _            => some (c, true)
-  | .recv c _ _            => some (c, false)
-  | .guard _ ρ             => firstChanEvent ρ
-  | .extChoice ρ₁ ρ₂       => firstChanEvent ρ₁ |>.orElse (fun _ => firstChanEvent ρ₂)
-  | .extChoiceDefault ρ₁ ρ₂ _ => firstChanEvent ρ₁ |>.orElse (fun _ => firstChanEvent ρ₂)
-  | .cond _ ρ₁ ρ₂          => firstChanEvent ρ₁ |>.orElse (fun _ => firstChanEvent ρ₂)
-  | .mu _ ρ                => firstChanEvent ρ
-  | .evt _ ρ               => firstChanEvent ρ
+  | .skip | .div | .rvar _        => none
+  | .seq ρ₁ ρ₂                    => firstChanEvent ρ₁ |>.orElse (fun _ => firstChanEvent ρ₂)
+  | .evtPfx (.send c _) _         => some (c, true)
+  | .evtPfx (.recv c _) _         => some (c, false)
+  | .evtPfx (.comp _) k           => firstChanEvent k
+  | .guard _ ρ                    => firstChanEvent ρ
+  | .extChoice ρ₁ ρ₂              => firstChanEvent ρ₁ |>.orElse (fun _ => firstChanEvent ρ₂)
+  | .extChoiceDefault ρ₁ ρ₂ _     => firstChanEvent ρ₁ |>.orElse (fun _ => firstChanEvent ρ₂)
+  | .mu _ ρ                       => firstChanEvent ρ
 
 /-- Wf3-Part1: No standalone guards. Proc.guard b ρ only appears as branches of extChoice. -/
 def noStandaloneGuard : Proc → Prop
-  | .guard _ _             => false
-  | .skip | .div | .rvar _ => true
-  | .seq ρ₁ ρ₂             => noStandaloneGuard ρ₁ ∧ noStandaloneGuard ρ₂
-  | .send _ _ k            => noStandaloneGuard k
-  | .recv _ _ k            => noStandaloneGuard k
-  | .extChoice _ _         => true  -- guards allowed here
+  | .guard _ _              => false
+  | .skip | .div | .rvar _  => true
+  | .seq ρ₁ ρ₂              => noStandaloneGuard ρ₁ ∧ noStandaloneGuard ρ₂
+  | .evtPfx _ k             => noStandaloneGuard k
+  | .extChoice _ _          => true  -- guards allowed here
   | .extChoiceDefault _ _ _ => true  -- guards allowed here
-  | .cond _ ρ₁ ρ₂          => noStandaloneGuard ρ₁ ∧ noStandaloneGuard ρ₂
-  | .mu _ ρ                => noStandaloneGuard ρ
-  | .evt _ k               => noStandaloneGuard k
+  | .mu _ ρ                 => noStandaloneGuard ρ
 
 /-- Extract guard and body from a guarded process or bare process. -/
 def guardBranches : Proc → List (Expr × Proc)
@@ -140,16 +163,13 @@ def guardPartition (branches : List (Expr × Proc)) : Prop :=
 
 private def subProcOf : Proc → Proc → Prop
   | sub, ρ => sub = ρ ∨ match ρ with
-    | .seq ρ₁ ρ₂                => subProcOf sub ρ₁ ∨ subProcOf sub ρ₂
-    | .send _ _ k               => subProcOf sub k
-    | .recv _ _ k               => subProcOf sub k
-    | .guard _ r                => subProcOf sub r
-    | .extChoice ρ₁ ρ₂          => subProcOf sub ρ₁ ∨ subProcOf sub ρ₂
+    | .seq ρ₁ ρ₂                  => subProcOf sub ρ₁ ∨ subProcOf sub ρ₂
+    | .evtPfx _ k                 => subProcOf sub k
+    | .guard _ r                  => subProcOf sub r
+    | .extChoice ρ₁ ρ₂            => subProcOf sub ρ₁ ∨ subProcOf sub ρ₂
     | .extChoiceDefault ρ₁ ρ₂ ρ_d => subProcOf sub ρ₁ ∨ subProcOf sub ρ₂ ∨ subProcOf sub ρ_d
-    | .cond _ ρ₁ ρ₂             => subProcOf sub ρ₁ ∨ subProcOf sub ρ₂
-    | .mu _ r                   => subProcOf sub r
-    | .evt _ k                  => subProcOf sub k
-    | _                         => False
+    | .mu _ r                     => subProcOf sub r
+    | _                           => False
 
 /-- Wf3: Three-part guard condition.
     1. No standalone guards (noStandaloneGuard).
@@ -169,7 +189,7 @@ def Wf3 (prog : Program) : Prop :=
 
 /-- A well-typed CoreFi system satisfies Wf1–Wf3.
     Unique endpoints are guaranteed by construction (Chan-Async/Chan-Sync rules).
-    Wf1 requires buffer capacities N, reflecting runtime guarantees. -/
+    Wf1 requires buffer capacities N. Wf2 covers acyclicity for all channels. -/
 structure WellTyped (prog : Program) (N : CapacityFn) : Prop where
   wf1 : Wf1 prog N
   wf2 : Wf2 prog

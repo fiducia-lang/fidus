@@ -1,7 +1,7 @@
-import CoreFi.Configuration
+import CoreFi.Declaration
 
 /-!
-# §5.2 Memory Context
+# §5.1 Memory Context
 
 The simplified memory model uses `ℕ → Val` (total functions from slot index to value)
 as the content type for every memory region — no physical address arithmetic.
