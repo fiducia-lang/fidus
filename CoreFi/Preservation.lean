@@ -1,6 +1,6 @@
 import CoreFi.Syntax
-import CoreFi.LocalSem
-import CoreFi.GlobalSem
+import CoreFi.Llts
+import CoreFi.Glts
 import CoreFi.WellTyped
 import CoreFi.Invariants
 
@@ -16,7 +16,7 @@ namespace CoreFi
 theorem preservation
     (prog : Program) (N : CapacityFn)
     (gs gs' : GlobalState) (α : GlobalLabel)
-    (hwt  : WellTyped prog N)
+    (_ : WellTyped prog N)
     (hinv : Invariants prog N gs)
     (htr  : GlobalTr prog N gs α gs') :
     Invariants prog N gs' := by

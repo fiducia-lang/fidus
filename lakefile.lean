@@ -14,10 +14,10 @@ package «CoreFi»
     lake build             -- compiles the project
 -/
 require mathlib from git
-  "https://github.com/leanprover-community/mathlib4" @ "master"
+  "https://github.com/leanprover-community/mathlib4" @ "v4.29.0-rc6"
 
 require cslib from git
-  "https://github.com/leanprover/cslib" @ "main"
+  "https://github.com/leanprover/cslib" @ "v4.29.0-rc6"
 
 lean_lib «CoreFi» where
   roots := #[`CoreFi]

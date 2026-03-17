@@ -35,12 +35,24 @@ def LocalState.init (ρ₀ : Proc) (σ₀ : LocalStore) : LocalState := ⟨ρ₀
 -- §5.3.2  Local transition labels
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Label for local transitions. -/
+/-- Label for local transitions.
+    - `tau`  — internal step (Div, Seq, Rec, Guard-T, Cond-T/F, …)
+    - `evt`  — computation event α ∈ Σ_α (fired by Evt rule; hidden to τ by alts Hide rule)
+    - `send` — async or sync channel send ∈ Σ_c
+    - `recv` — channel receive ∈ Σ_c -/
 inductive LocalLabel : Type where
-  | tau                        : LocalLabel
+  | tau                         : LocalLabel
+  | evt  (name : Var)           : LocalLabel
   | send (c : ChanId) (v : Val) : LocalLabel
   | recv (c : ChanId) (v : Val) : LocalLabel
   deriving Repr, DecidableEq
+
+/-- A local label is *silent* at the global level: τ (internal) or evt (computation event
+    α ∈ Σ_α, hidden by the alts Hide rule before global composition). -/
+def LocalLabel.isSilent : LocalLabel → Bool
+  | .tau   => true
+  | .evt _ => true
+  | _      => false
 
 -- ───────────────────────────────────────────────────────────────────
 -- §5.3.3  Expression evaluation
@@ -170,9 +182,10 @@ inductive LocalTr : LocalState → LocalLabel → LocalState → Prop where
       LocalTr ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ⟩ .tau ⟨ρ_d, σ⟩
 
   -- ── Computation event ────────────────────────────────────────
-  /-- Evt: execute a computation event atomically (τ-step). -/
+  /-- Evt: execute a computation event, emitting label `α ∈ Σ_α`.
+      The Hide rule in the alts construction will re-label this as τ. -/
   | evtStep {α k σ} :
-      LocalTr ⟨.evt α k, σ⟩ .tau ⟨k, σ⟩
+      LocalTr ⟨.evt α k, σ⟩ (.evt α) ⟨k, σ⟩
 
   -- ── Send / Recv ───────────────────────────────────────────────
   /-- Send: emit value v = ⟦e⟧_σ on channel c. -/

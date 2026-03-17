@@ -1,5 +1,5 @@
 import CoreFi.Syntax
-import CoreFi.GlobalSem
+import CoreFi.Glts
 import CoreFi.WellTyped
 import CoreFi.Invariants
 import CoreFi.Preservation
@@ -66,12 +66,12 @@ theorem dag_has_sink [DecidableEq α] {R : α → α → Prop}
 
 -- ── Helpers: lifting local steps to global ───────────────────────────
 
-/-- Lift a local τ-step of PD p to a global G-Tau transition. -/
+/-- Lift a silent local step (τ or evt) of PD p to a global G-Tau transition. -/
 private theorem liftLocalTau (prog : Program) (N : CapacityFn)
-    (gs : GlobalState) (p : PDId) {s' : LocalState}
-    (hstep : LocalTr (gs.localStates p) .tau s') :
+    (gs : GlobalState) (p : PDId) {ℓ : LocalLabel} {s' : LocalState}
+    (hstep : LocalTr (gs.localStates p) ℓ s') (hsilent : ℓ.isSilent = true) :
     ∃ gα gs', GlobalTr prog N gs gα gs' :=
-  ⟨_, _, GlobalTr.gTau (p := p) hstep⟩
+  ⟨_, _, GlobalTr.gTau (p := p) hstep hsilent⟩
 
 /-- Lift any local step of PD p to a global transition.
 
@@ -92,7 +92,8 @@ private theorem liftLocal (prog : Program) (N : CapacityFn)
                  gs.chanBuf.lookup c = some (v :: q')) :
     ∃ gα gs', GlobalTr prog N gs gα gs' := by
   match α with
-  | .tau      => exact liftLocalTau prog N gs p hstep
+  | .tau      => exact liftLocalTau prog N gs p hstep (by simp [LocalLabel.isSilent])
+  | .evt _    => exact liftLocalTau prog N gs p hstep (by simp [LocalLabel.isSilent])
   | .send c v =>
     obtain ⟨pr, hchan⟩ := hSendChan c v rfl
     have hqle := hinv.gamWf.1 c (Program.mem_asyncChans_of_lookup hchan rfl)

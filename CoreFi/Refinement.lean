@@ -1,4 +1,4 @@
-import CoreFi.LocalSem
+import CoreFi.Alts
 import Cslib.Foundations.Semantics.LTS.Basic
 
 /-!
@@ -18,90 +18,57 @@ transfers to the llts: if no bad observable trace appears in `altsObsTraces s`, 
 none appears in `localObsTraces s` either (because `localObsTraces s ⊆ altsObsTraces s`).
 
 ## Formalisation
-The alts is modelled as `localLTS.saturate` (CSLib's `LTS.saturate`):
-  `altsLTS.Tr s ℓ s'  ≡  localLTS.STr s ℓ s'`
-  (weak / saturated transition: τ-chain · ℓ-step · τ-chain)
-This captures the effect of the Hide + Collapse + Seq rules:
-any llts step `localLTS.Tr s ℓ s'` embeds into a saturated step
-via `STr.tr STr.refl h STr.refl`, so every llts path lifts to an alts path
-with the same observable labels.
+The alts is modelled as `hideLTS.saturate` (CSLib's `LTS.saturate` applied to the hidden llts):
+  - **Hide**: `hideLTS` re-labels `.evt α` as `.tau`; all other steps pass through.
+  - **Saturate**: `altsLTS = hideLTS.saturate` collapses τ-chains around channel events.
 
 ## Proof structure
-1. **`tr_to_str`**: every single llts step lifts to a saturated (alts) step.
-2. **`local_mtr_to_alts_mtr`**: by induction on MTr, the full llts path lifts
-   to an alts path with the same label list.
-3. **`llts_refines_alts`**: the observable-trace inclusion follows directly.
+1. **`local_tr_to_hide_tr`**: every llts step lifts to a hideLTS step (same label, or
+   `.evt α` becomes `.tau`); observables (filterObs) are preserved.
+2. **`hide_tr_to_alts_tr`**: every hideLTS step embeds into an altsLTS saturated step.
+3. **`local_mtr_to_alts_obs`**: by induction, every llts multi-step path has a corresponding
+   alts path with the same observable trace.
+4. **`llts_refines_alts`**: the observable-trace inclusion follows.
 -/
 
 namespace CoreFi
 
 open Cslib
 
--- ── Observable-label filtering ────────────────────────────────────────
+-- ── Step 1: llts → hideLTS ────────────────────────────────────────────
 
-/-- Remove τ from a label list; keep send and recv (observable channel events). -/
-def filterObs : List LocalLabel → List LocalLabel
-  | []             => []
-  | .tau   :: rest => filterObs rest
-  | ℓ      :: rest => ℓ :: filterObs rest
+/-- Every llts step lifts to a hideLTS step.
+    `.evt α` steps are re-labelled to `.tau`; all other labels are preserved. -/
+private lemma local_tr_to_hide_tr {s s' : LocalState} {ℓ : LocalLabel}
+    (h : localLTS.Tr s ℓ s') :
+    ∃ ℓ', hideLTS.Tr s ℓ' s' ∧ filterObs [ℓ'] = filterObs [ℓ] := by
+  cases ℓ with
+  | evt α => exact ⟨.tau, ⟨.evt α, h, Or.inr ⟨rfl, α, rfl⟩⟩, by simp [filterObs]⟩
+  | _     => exact ⟨_, ⟨_, h, Or.inl rfl⟩, rfl⟩
 
-@[simp] theorem filterObs_nil  : filterObs [] = [] := rfl
-@[simp] theorem filterObs_tau  {rest} : filterObs (.tau :: rest) = filterObs rest := rfl
-@[simp] theorem filterObs_send {c v rest} :
-    filterObs (.send c v :: rest) = .send c v :: filterObs rest := rfl
-@[simp] theorem filterObs_recv {c v rest} :
-    filterObs (.recv c v :: rest) = .recv c v :: filterObs rest := rfl
+-- ── Step 2: hideLTS → altsLTS ─────────────────────────────────────────
 
-@[simp] theorem filterObs_append (xs ys : List LocalLabel) :
-    filterObs (xs ++ ys) = filterObs xs ++ filterObs ys := by
-  induction xs with
-  | nil => simp
-  | cons h t ih => cases h <;> simp [filterObs, ih]
-
--- ── Alts LTS = τ-saturated llts ───────────────────────────────────────
-
-/-- The alts LTS: τ-saturation of the llts.
-    `altsLTS.Tr s ℓ s'`  ≡  `localLTS.STr s ℓ s'`
-    i.e. a weak transition: (zero or more τ-steps) · ℓ-step · (zero or more τ-steps). -/
-def altsLTS : LTS LocalState LocalLabel := localLTS.saturate
-
--- ── Observable trace sets ─────────────────────────────────────────────
-
-/-- Observable traces of `s` under the llts: τ-filtered label sequences reachable from `s`. -/
-def localObsTraces (s : LocalState) : Set (List LocalLabel) :=
-  { μs | ∃ αs s', localLTS.MTr s αs s' ∧ filterObs αs = μs }
-
-/-- Observable traces of `s` under the alts: τ-filtered label sequences reachable from `s`. -/
-def altsObsTraces (s : LocalState) : Set (List LocalLabel) :=
-  { μs | ∃ αs s', altsLTS.MTr s αs s' ∧ filterObs αs = μs }
-
--- ── Key lifting lemma: every llts step becomes a saturated step ────────
-
-/-- **tr_to_str**: every single llts step embeds into a saturated (alts) step.
-
-    `localLTS.Tr s ℓ s'`
-      ↓  `STr.tr STr.refl h STr.refl`
-    `localLTS.STr s ℓ s'`  =  `altsLTS.Tr s ℓ s'`
-
-    The two `STr.refl` provide the empty τ-chains before and after the step. -/
-private lemma tr_to_str {s s' : LocalState} {ℓ : LocalLabel}
-    (h : localLTS.Tr s ℓ s') : altsLTS.Tr s ℓ s' :=
+/-- Every hideLTS step embeds into an altsLTS saturated step. -/
+private lemma hide_tr_to_alts_tr {s s' : LocalState} {ℓ : LocalLabel}
+    (h : hideLTS.Tr s ℓ s') : altsLTS.Tr s ℓ s' :=
   LTS.STr.tr LTS.STr.refl h LTS.STr.refl
 
--- ── Lifting llts multi-step paths to alts ─────────────────────────────
+-- ── Step 3: lift llts multi-step to alts, preserving observable trace ─
 
-/-- **local_mtr_to_alts_mtr**: every llts multi-step path can be lifted to an alts
-    multi-step path with the *same* label list (and same terminal state).
-
-    Proof by induction on `MTr`:
-    - `MTr.refl`: the empty path is trivially an alts path.
-    - `MTr.stepL hfirst hrest`: lift the first step via `tr_to_str`, IH for the rest. -/
-lemma local_mtr_to_alts_mtr {s s' : LocalState} {αs : List LocalLabel}
+/-- Every llts multi-step path has a corresponding alts multi-step path
+    with the same observable trace. -/
+lemma local_mtr_to_alts_obs {s s' : LocalState} {αs : List LocalLabel}
     (h : localLTS.MTr s αs s') :
-    altsLTS.MTr s αs s' := by
+    ∃ αs', altsLTS.MTr s αs' s' ∧ filterObs αs' = filterObs αs := by
   induction h with
-  | refl      => exact LTS.MTr.refl
-  | stepL hfirst _ ih => exact LTS.MTr.stepL (tr_to_str hfirst) ih
+  | refl => exact ⟨[], LTS.MTr.refl, rfl⟩
+  | stepL hfirst _ ih =>
+    obtain ⟨ℓ', hhide, hobs⟩ := local_tr_to_hide_tr hfirst
+    obtain ⟨rest', hmtr, hrestobs⟩ := ih
+    refine ⟨ℓ' :: rest', LTS.MTr.stepL (hide_tr_to_alts_tr hhide) hmtr, ?_⟩
+    rw [show ℓ' :: rest' = [ℓ'] ++ rest' from rfl, filterObs_append,
+        hobs, hrestobs, ← filterObs_append]
+    rfl
 
 -- ── Main refinement theorem ───────────────────────────────────────────
 
@@ -109,13 +76,11 @@ lemma local_mtr_to_alts_mtr {s s' : LocalState} {αs : List LocalLabel}
       `localObsTraces s ⊆ altsObsTraces s`
 
     Every observable trace achievable in the llts is also achievable in the alts.
-    Since the alts is an abstract specification (it hides internal computation steps
-    and makes channel behaviour explicit), properties proved on the alts carry down
-    to the llts: if a safety property holds for `altsObsTraces s`, it holds for
-    `localObsTraces s` too. -/
+    Properties proved on the alts carry down to the llts. -/
 theorem llts_refines_alts (s : LocalState) :
     localObsTraces s ⊆ altsObsTraces s := by
   intro μs ⟨αs, s', hmtr_local, hμs⟩
-  exact ⟨αs, s', local_mtr_to_alts_mtr hmtr_local, hμs⟩
+  obtain ⟨αs', hmtr_alts, hobs⟩ := local_mtr_to_alts_obs hmtr_local
+  exact ⟨αs', s', hmtr_alts, hobs ▸ hμs⟩
 
 end CoreFi
