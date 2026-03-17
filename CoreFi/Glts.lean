@@ -10,7 +10,7 @@ Global state: `Gs = ⟨localStates, Γ⟩`
   - `localStates : PDId → LocalState`
   - `Γ : ChanId ⇀ List Val`  (FIFO queues; sync channels NOT in dom)
 
-Rules (Table tab:sos-compose — exactly 4 paper rules):
+Rules (Table tab:sos-compose — exactly 5 constructors):
   G-Tau              — lift a local τ-step of PD p
   Ileave-AsyncSend   — lift local Send when |Γ(c)| < N; enqueue v
   Ileave-AsyncLoss   — lift local Send when |Γ(c)| = N; value dropped (MicroKit lossy)
@@ -165,7 +165,7 @@ def Reachable (prog : Program) (N : CapacityFn) (gs₀ gs : GlobalState) : Prop 
   ∃ αs, GlobalTrs prog N gs₀ αs gs
 
 -- ───────────────────────────────────────────────────────────────────
--- §5.4.6  (G-Coh) — channel buffer coherence
+-- §5.4.7  (G-Coh) — channel buffer coherence
 -- ───────────────────────────────────────────────────────────────────
 
 open Classical in

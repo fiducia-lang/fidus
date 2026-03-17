@@ -51,7 +51,7 @@ private lemma local_tr_to_hide_tr {s s' : LocalState} {ℓ : LocalLabel}
 /-- Every hideLTS step embeds into an altsLTS saturated step. -/
 private lemma hide_tr_to_alts_tr {s s' : LocalState} {ℓ : LocalLabel}
     (h : hideLTS.Tr s ℓ s') : altsLTS.Tr s ℓ s' :=
-  LTS.STr.tr LTS.STr.refl h LTS.STr.refl
+  LTS.STr.single hideLTS h
 
 -- ── Step 3: lift llts multi-step to alts, preserving observable trace ─
 
@@ -79,8 +79,8 @@ lemma local_mtr_to_alts_obs {s s' : LocalState} {αs : List LocalLabel}
     Properties proved on the alts carry down to the llts. -/
 theorem llts_refines_alts (s : LocalState) :
     localObsTraces s ⊆ altsObsTraces s := by
-  intro μs ⟨αs, s', hmtr_local, hμs⟩
+  intro μs ⟨αs, ⟨s', hmtr_local⟩, hμs⟩
   obtain ⟨αs', hmtr_alts, hobs⟩ := local_mtr_to_alts_obs hmtr_local
-  exact ⟨αs', s', hmtr_alts, hobs ▸ hμs⟩
+  exact ⟨αs', ⟨s', hmtr_alts⟩, hobs ▸ hμs⟩
 
 end CoreFi

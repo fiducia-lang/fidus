@@ -1,5 +1,6 @@
 import CoreFi.Llts
 import Cslib.Foundations.Semantics.LTS.Basic
+import Cslib.Foundations.Semantics.LTS.TraceEq
 
 /-!
 # §5.4.2 Abstracted Local LTS (alts)
@@ -17,8 +18,8 @@ from the llts by the Hide / Collapse / Seq abstraction pipeline:
 | Seq-Post    | Absorb a trailing τ-chain into a channel event ℓ ∈ Σ_c |
 | Seq-G       | Merge a guard annotation into a channel event [b]ℓ      |
 
-The combined effect is τ-saturation: `altsLTS = localLTS.saturate`.
-A weak transition `altsLTS.Tr s ℓ s'` ≡ `localLTS.STr s ℓ s'`
+The combined effect is τ-saturation: `altsLTS = hideLTS.saturate`.
+A weak transition `altsLTS.Tr s ℓ s'` ≡ `hideLTS.STr s ℓ s'`
 (zero-or-more τ-steps · one ℓ-step · zero-or-more τ-steps).
 
 The alts is the per-PD component from which the glts is composed (§5.4.3).
@@ -77,31 +78,33 @@ def altsLTS : LTS LocalState LocalLabel := hideLTS.saturate
 /-- A channel send in the llts lifts directly to the alts (label preserved). -/
 lemma localTr_send_to_alts {s s' : LocalState} {c : ChanId} {v : Val}
     (h : LocalTr s (.send c v) s') : altsLTS.Tr s (.send c v) s' :=
-  Cslib.LTS.STr.tr Cslib.LTS.STr.refl ⟨.send c v, h, Or.inl rfl⟩ Cslib.LTS.STr.refl
+  LTS.STr.single hideLTS ⟨.send c v, h, Or.inl rfl⟩
 
 /-- A channel recv in the llts lifts directly to the alts (label preserved). -/
 lemma localTr_recv_to_alts {s s' : LocalState} {c : ChanId} {v : Val}
     (h : LocalTr s (.recv c v) s') : altsLTS.Tr s (.recv c v) s' :=
-  Cslib.LTS.STr.tr Cslib.LTS.STr.refl ⟨.recv c v, h, Or.inl rfl⟩ Cslib.LTS.STr.refl
+  LTS.STr.single hideLTS ⟨.recv c v, h, Or.inl rfl⟩
 
 /-- A τ-step in the llts lifts to a τ-step in the alts. -/
 lemma localTr_tau_to_alts {s s' : LocalState}
     (h : LocalTr s .tau s') : altsLTS.Tr s .tau s' :=
-  Cslib.LTS.STr.tr Cslib.LTS.STr.refl ⟨.tau, h, Or.inl rfl⟩ Cslib.LTS.STr.refl
+  LTS.STr.single hideLTS ⟨.tau, h, Or.inl rfl⟩
 
 /-- A computation-event step in the llts lifts to a τ-step in the alts (Hide rule). -/
 lemma localTr_comp_to_alts {s s' : LocalState} {α : Var}
     (h : LocalTr s (.comp α) s') : altsLTS.Tr s .tau s' :=
-  Cslib.LTS.STr.tr Cslib.LTS.STr.refl ⟨.comp α, h, Or.inr ⟨rfl, α, rfl⟩⟩ Cslib.LTS.STr.refl
+  LTS.STr.single hideLTS ⟨.comp α, h, Or.inr ⟨rfl, α, rfl⟩⟩
 
 -- ── Observable trace sets ─────────────────────────────────────────────
 
-/-- Observable traces of `s` under the llts: τ-filtered label sequences reachable from `s`. -/
+/-- Observable traces of `s` under the llts:
+    image of `localLTS.traces s` under `filterObs` (drops τ and comp labels). -/
 def localObsTraces (s : LocalState) : Set (List LocalLabel) :=
-  { μs | ∃ αs s', localLTS.MTr s αs s' ∧ filterObs αs = μs }
+  filterObs '' localLTS.traces s
 
-/-- Observable traces of `s` under the alts: τ-filtered label sequences reachable from `s`. -/
+/-- Observable traces of `s` under the alts:
+    image of `altsLTS.traces s` under `filterObs` (drops τ labels). -/
 def altsObsTraces (s : LocalState) : Set (List LocalLabel) :=
-  { μs | ∃ αs s', altsLTS.MTr s αs s' ∧ filterObs αs = μs }
+  filterObs '' altsLTS.traces s
 
 end CoreFi

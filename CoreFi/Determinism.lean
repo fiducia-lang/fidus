@@ -1,7 +1,4 @@
-import CoreFi.Syntax
-import CoreFi.Llts
 import CoreFi.Glts
-import CoreFi.WellTyped
 
 /-!
 # §6 Determinism (thm:determinism)
@@ -9,8 +6,9 @@ import CoreFi.WellTyped
 **Theorem:** For well-typed programs, the global LTS is deterministic: for a given observable
 label, at most one successor state exists.
 
-This is proven via a canonical transition relation that excludes ileaveL/ileaveR for
-non-tau labels, ensuring deterministic async/sync rules.
+This is proven via a canonical transition relation (`CanonicalGlobalTr`) that restricts
+local steps to head-normal `DirectSend`/`DirectRecv` forms, bypassing the full `altsLTS`
+stepping machinery, so determinism follows by simple case analysis.
 -/
 
 namespace CoreFi
@@ -139,19 +137,27 @@ theorem CanonicalGlobalTr.toGlobalTr {prog : Program} {N : CapacityFn}
 -- §6.3  Main determinism theorem
 -- ───────────────────────────────────────────────────────────────────
 
-/-- **thm:determinism:** For well-typed programs, canonical global transitions are deterministic.
+/-- Channel declaration lookup is injective in sender and receiver:
+    two lookups for the same channel key yield the same endpoints. -/
+private lemma chanDecl_inj {prog : Program} {c : ChanId} {k : ChanKind}
+    {p₁ p₂ pr₁ pr₂ : PDId}
+    (h₁ : prog.chanDecl.lookup c = some ⟨c, k, p₁, pr₁⟩)
+    (h₂ : prog.chanDecl.lookup c = some ⟨c, k, p₂, pr₂⟩) :
+    p₁ = p₂ ∧ pr₁ = pr₂ := by
+  have heq := Option.some.inj (h₁.symm.trans h₂)
+  rw [Chan.mk.injEq] at heq
+  exact ⟨heq.2.2.1, heq.2.2.2⟩
+
+/-- **thm:determinism:** Canonical global transitions are deterministic.
     For a given observable label and starting state, at most one successor state exists.
 
     Observable labels are send/recv/sync (tau is excluded as it is non-deterministic
     in general, e.g. extTauL vs extTauR from the same state).
 
-    The proof uses canonical transitions (gSend/gLoss/gRecv/gSync in CanonicalGlobalTr).
-    Exclusivity of gSend/gLoss is guaranteed by their preconditions (hroom vs hfull).
+    Exclusivity of gSend/gLoss follows from their preconditions (hroom vs hfull).
     Local determinism (directSend_det, directRecv_det) ensures same continuations.
-    For gSync, the sync channel gives unique sender/receiver by construction.
--/
+    Unique sender/receiver per channel comes from chanDecl_inj (lookup is functional). -/
 theorem determinism (prog : Program) (N : CapacityFn)
-    (_hwt : WellTyped prog N)
     (gs gs₁ gs₂ : GlobalState) (α : ObsGlobalLabel)
     (h1 : CanonicalGlobalTr prog N gs α gs₁)
     (h2 : CanonicalGlobalTr prog N gs α gs₂) :
@@ -159,48 +165,26 @@ theorem determinism (prog : Program) (N : CapacityFn)
   cases h1 with
   | gSend hchan₁ hroom₁ hstep₁ =>
     cases h2 with
-    | gSend hchan₂ hroom₂ hstep₂ =>
-      -- Channel lookup is functional: same key → same value
-      have heq : (⟨_, .async, _, _⟩ : Chan) = ⟨_, .async, _, _⟩ :=
-        Option.some.inj (hchan₁.symm.trans hchan₂)
-      rw [Chan.mk.injEq] at heq
-      obtain ⟨_, _, rfl, _⟩ := heq
-      have := directSend_det hstep₁ hstep₂
-      subst this; rfl
+    | gSend hchan₂ _ hstep₂ =>
+      obtain ⟨rfl, _⟩ := chanDecl_inj hchan₁ hchan₂
+      exact directSend_det hstep₁ hstep₂ ▸ rfl
     | gLoss _ hfull₂ _ => omega
   | gLoss hchan₁ hfull₁ hstep₁ =>
     cases h2 with
     | gSend _ hroom₂ _ => omega
-    | gLoss hchan₂ hfull₂ hstep₂ =>
-      have heq : (⟨_, .async, _, _⟩ : Chan) = ⟨_, .async, _, _⟩ :=
-        Option.some.inj (hchan₁.symm.trans hchan₂)
-      rw [Chan.mk.injEq] at heq
-      obtain ⟨_, _, rfl, _⟩ := heq
-      have := directSend_det hstep₁ hstep₂
-      subst this; rfl
+    | gLoss hchan₂ _ hstep₂ =>
+      obtain ⟨rfl, _⟩ := chanDecl_inj hchan₁ hchan₂
+      exact directSend_det hstep₁ hstep₂ ▸ rfl
   | gRecv hchan₁ hbuf₁ hstep₁ =>
     cases h2 with
     | gRecv hchan₂ hbuf₂ hstep₂ =>
-      have heq : (⟨_, .async, _, _⟩ : Chan) = ⟨_, .async, _, _⟩ :=
-        Option.some.inj (hchan₁.symm.trans hchan₂)
-      rw [Chan.mk.injEq] at heq
-      obtain ⟨_, _, rfl, rfl⟩ := heq
-      -- Buffer lookup is functional: same key → same (v :: q')
-      have hbuf_eq : (_ :: _ : List Val) = _ :: _ :=
-        Option.some.inj (hbuf₁.symm.trans hbuf₂)
-      simp at hbuf_eq
-      obtain ⟨rfl, rfl⟩ := hbuf_eq
-      have := directRecv_det hstep₁ hstep₂
-      subst this; rfl
-  | gSync hchan₁ hnotΓ₁ hstepS₁ hstepR₁ =>
+      obtain ⟨rfl, rfl⟩ := chanDecl_inj hchan₁ hchan₂
+      obtain ⟨_, rfl⟩ := List.cons.inj (Option.some.inj (hbuf₁.symm.trans hbuf₂))
+      exact directRecv_det hstep₁ hstep₂ ▸ rfl
+  | gSync hchan₁ _ hstepS₁ hstepR₁ =>
     cases h2 with
-    | gSync hchan₂ hnotΓ₂ hstepS₂ hstepR₂ =>
-      have heq : (⟨_, .sync, _, _⟩ : Chan) = ⟨_, .sync, _, _⟩ :=
-        Option.some.inj (hchan₁.symm.trans hchan₂)
-      rw [Chan.mk.injEq] at heq
-      obtain ⟨_, _, rfl, rfl⟩ := heq
-      have hs := directSend_det hstepS₁ hstepS₂
-      have hr := directRecv_det hstepR₁ hstepR₂
-      subst hs; subst hr; rfl
+    | gSync hchan₂ _ hstepS₂ hstepR₂ =>
+      obtain ⟨rfl, rfl⟩ := chanDecl_inj hchan₁ hchan₂
+      exact directSend_det hstepS₁ hstepS₂ ▸ directRecv_det hstepR₁ hstepR₂ ▸ rfl
 
 end CoreFi

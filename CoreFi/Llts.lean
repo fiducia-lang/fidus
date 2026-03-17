@@ -38,7 +38,7 @@ def LocalState.init (ρ₀ : Proc) (σ₀ : LocalStore) : LocalState := ⟨ρ₀
 -- ───────────────────────────────────────────────────────────────────
 
 /-- Label for local transitions.
-    - `tau`  — internal step (Div, Seq, Rec, Guard-T, Cond-T/F, …)
+    - `tau`  — internal step (Div, Seq-R, Rec, Guard-T, Ext-τ, ExtDefault-τ, ExtDefault-Fall)
     - `comp` — computation event α ∈ Σ_α (fired by Prefix-Comp rule; hidden to τ by alts Hide rule)
     - `send` — async or sync channel send ∈ Σ_c
     - `recv` — channel receive ∈ Σ_c -/
@@ -178,19 +178,8 @@ inductive LocalTr : LocalState → LocalLabel → LocalState → Prop where
   | evtPfxRecv {c n k σ} {v : Val} :
       LocalTr ⟨.evtPfx (.recv c n) k, σ⟩ (.recv c v) ⟨k, storeUpdate σ n v⟩
 
-/-- Multi-step local transition (reflexive transitive closure). -/
-inductive LocalTrs : LocalState → List LocalLabel → LocalState → Prop where
-  | refl : LocalTrs s [] s
-  | step : LocalTr s α s' → LocalTrs s' αs s'' → LocalTrs s (α :: αs) s''
-
 -- ───────────────────────────────────────────────────────────────────
--- CSLib LTS wrapper
--- ───────────────────────────────────────────────────────────────────
-
--- ───────────────────────────────────────────────────────────────────
--- §5.3.6  Decidable stepping predicate
--- ───────────────────────────────────────────────────────────────────
--- CSLib LTS wrapper
+-- §5.3.6  CSLib LTS wrapper
 -- ───────────────────────────────────────────────────────────────────
 
 open Cslib in

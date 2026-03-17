@@ -1,17 +1,12 @@
-import CoreFi.Syntax
 import CoreFi.Glts
-import CoreFi.WellTyped
 
 /-!
 # Invariants
-
-Without the memory model, only one structural invariant remains:
 
 | Invariant | Statement |
 |-----------|-----------|
 | (ΓWf)     | |Γ(c)| ≤ N_c for async; sync channels absent from dom(Γ) |
 
-(Disj), (Coh), (MapUniq) belonged to the memory model and are removed.
 (G-Coh) holds trivially since γ_p is a projection of Γ (not stored separately).
 -/
 
@@ -30,12 +25,6 @@ structure Invariants
   gamWf : GammaBufWf prog N gs.chanBuf
 
 -- ── Preservation helpers ─────────────────────────────────────────────
-
--- The following are axiomatised as they depend on Finmap insert/lookup
--- interactions that are difficult to express with the current private
--- asyncFilter/syncFilter definitions. They are standard properties of
--- bounded FIFO queues and could be proved by making the filter functions
--- public or by refactoring the channel state representation.
 
 /-- Helper: qlen after insert. -/
 private lemma qlen_insert_eq (Γ : ChanState) (c : ChanId) (q : List Val) :

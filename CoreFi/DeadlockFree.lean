@@ -1,4 +1,3 @@
-import CoreFi.Syntax
 import CoreFi.Glts
 import CoreFi.WellTyped
 import CoreFi.Invariants
@@ -272,7 +271,7 @@ theorem deadlock_freedom
   obtain ⟨p, hp, hpnt⟩ : ∃ p ∈ prog.pds, ¬ terminated gs p := by
     simpa [fullyTerminated] using hnotTerm
   obtain ⟨α, s', hstep⟩ := local_progress prog N gs₀ gs hwt hinv₀ p hreach hpnt
-  have hinv_gs := invariants_reachable prog N gs₀ gs hwt hinv₀ hreach
+  have hinv_gs := invariants_reachable prog N gs₀ gs hinv₀ hreach
   exact liftLocal prog N gs p hstep hinv_gs
     (fun c v hαv => hSendChan gs hreach p c v s' (hαv ▸ hstep))
     (fun c v hαv => hRecvChan gs hreach p c v s' (hαv ▸ hstep))
