@@ -19,12 +19,12 @@ none appears in `localObsTraces s` either (because `localObsTraces s ⊆ altsObs
 
 ## Formalisation
 The alts is modelled as `hideLTS.saturate` (CSLib's `LTS.saturate` applied to the hidden llts):
-  - **Hide**: `hideLTS` re-labels `.evt α` as `.tau`; all other steps pass through.
+  - **Hide**: `hideLTS` re-labels `.comp α` as `.tau`; all other steps pass through.
   - **Saturate**: `altsLTS = hideLTS.saturate` collapses τ-chains around channel events.
 
 ## Proof structure
 1. **`local_tr_to_hide_tr`**: every llts step lifts to a hideLTS step (same label, or
-   `.evt α` becomes `.tau`); observables (filterObs) are preserved.
+   `.comp α` becomes `.tau`); observables (filterObs) are preserved.
 2. **`hide_tr_to_alts_tr`**: every hideLTS step embeds into an altsLTS saturated step.
 3. **`local_mtr_to_alts_obs`**: by induction, every llts multi-step path has a corresponding
    alts path with the same observable trace.
@@ -38,12 +38,12 @@ open Cslib
 -- ── Step 1: llts → hideLTS ────────────────────────────────────────────
 
 /-- Every llts step lifts to a hideLTS step.
-    `.evt α` steps are re-labelled to `.tau`; all other labels are preserved. -/
+    `.comp α` steps are re-labelled to `.tau`; all other labels are preserved. -/
 private lemma local_tr_to_hide_tr {s s' : LocalState} {ℓ : LocalLabel}
     (h : localLTS.Tr s ℓ s') :
     ∃ ℓ', hideLTS.Tr s ℓ' s' ∧ filterObs [ℓ'] = filterObs [ℓ] := by
   cases ℓ with
-  | evt α => exact ⟨.tau, ⟨.evt α, h, Or.inr ⟨rfl, α, rfl⟩⟩, by simp [filterObs]⟩
+  | comp α => exact ⟨.tau, ⟨.comp α, h, Or.inr ⟨rfl, α, rfl⟩⟩, by simp [filterObs]⟩
   | _     => exact ⟨_, ⟨_, h, Or.inl rfl⟩, rfl⟩
 
 -- ── Step 2: hideLTS → altsLTS ─────────────────────────────────────────

@@ -1,6 +1,6 @@
 import CoreFi.Util
 import CoreFi.Syntax
-import CoreFi.Configuration
+import CoreFi.Declaration
 import CoreFi.Context
 import CoreFi.Llts
 import CoreFi.Alts
@@ -35,7 +35,7 @@ elided; it does not affect Preservation, Deadlock Freedom, or Determinism.
 |--------------------|--------------------|----------------------------------------|
 | `CoreFi/Util`      | —                  | Type aliases: Val = String, Var        |
 | `CoreFi/Syntax`    | §4                 | Abstract syntax (Proc, Chan, Program)  |
-| `CoreFi/Configuration` | §5.2          | DeclWf (Chan-Sync priority constraint) |
+| \`CoreFi/Declaration\`   | §5.2          | DeclWf (Map, Chan-Async memory, Chan-Sync priority) |
 | `CoreFi/Context`   | §5.1               | Region sets M^p, M^C, M^{p,l}, M^{p,c}; MemDisj, MemCoh |
 | `CoreFi/Llts`         | §5.3                    | Local LTS (SOS rules)                                         |
 | `CoreFi/Alts`         | §5.4.2                  | alts (τ-saturated llts); Hide/Collapse/Seq; observable traces |

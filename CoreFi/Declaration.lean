@@ -6,12 +6,13 @@ import CoreFi.Syntax
 Three declaration rules, using the `ℕ → Val` memory abstraction.
 Access rights (read/write) are enforced by the seL4 kernel, not tracked here.
 
-- **Map**: no duplicate regions in a PD's mapping list — ensures `hasAccess` is
-  unambiguous and `accessibleRegions` is well-defined.
-- **Chan-Async** (memory): both sender and receiver have access to the channel's
-  buffer region.  The kernel enforces the sender's write capability and the
-  receiver's read capability separately.
-- **Chan-Sync** (priority): sender priority < receiver priority.
+Each rule is a standalone predicate; `DeclWf` bundles all three:
+
+| Predicate        | Rule        | Condition                                               |
+|------------------|-------------|---------------------------------------------------------|
+| `mapWf`          | Map         | No duplicate regions in a PD's mapping list             |
+| `chanAsyncMemWf` | Chan-Async  | Sender and receiver both have access to the buffer region |
+| `chanSyncPriWf`  | Chan-Sync   | Sender priority < receiver priority                     |
 -/
 
 namespace CoreFi
@@ -35,6 +36,19 @@ def chanAsyncMemWf (prog : Program) : Prop :=
     hasAccess prog ch.sender   (chanBufferRegionId c) ∧
     hasAccess prog ch.receiver (chanBufferRegionId c)
 
+-- ── Chan-Sync priority requirement ────────────────────────────────────
+
+/-- **Chan-Sync** (priority): for every sync channel, sender priority < receiver priority.
+    This structural ordering ensures sync-only dependency paths are strictly decreasing
+    in priority and cannot form cycles. -/
+def chanSyncPriWf (prog : Program) : Prop :=
+  ∀ c ∈ prog.syncChans, ∀ ch : Chan,
+    prog.chanDecl.lookup c = some ch →
+    ∀ ps pr : PDDecl,
+      prog.pdDecl.lookup ch.sender   = some ps →
+      prog.pdDecl.lookup ch.receiver = some pr →
+      ps.priority < pr.priority
+
 -- ── Declaration well-formedness ────────────────────────────────────────
 
 /-- Declaration well-formedness: the three static declaration rules. -/
@@ -44,11 +58,6 @@ structure DeclWf (prog : Program) : Prop where
   /-- Chan-Async (memory): sender and receiver both mapped to the buffer region. -/
   chan_async_mem : chanAsyncMemWf prog
   /-- Chan-Sync (priority): caller priority < callee priority. -/
-  chan_sync       : ∀ c ∈ prog.syncChans, ∀ ch : Chan,
-    prog.chanDecl.lookup c = some ch →
-    ∀ ps pr : PDDecl,
-      prog.pdDecl.lookup ch.sender   = some ps →
-      prog.pdDecl.lookup ch.receiver = some pr →
-      ps.priority < pr.priority
+  chan_sync      : chanSyncPriWf prog
 
 end CoreFi

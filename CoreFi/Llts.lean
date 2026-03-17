@@ -8,13 +8,15 @@ Local labeled transition system for a single protection domain.
 
 Labels:
   τ         — internal step
+  α         — computation event α ∈ Σ_α (mechanised as `comp α`; hidden to τ by the alts Hide rule)
   send c v  — async or sync send of value v on channel c
   recv c v  — receive of value v from channel c
 
 Rules (paper Table for local rules):
   Skip (no rule; terminal), Div, Seq-L, Seq-R, Rec, Guard-T,
-  Cond-T, Cond-F, Ext-L, Ext-R, Ext-τL, Ext-τR, Ext-Default,
-  Evt, Send, Loss (guarded in global), Recv.
+  Ext-L, Ext-R, Ext-τL, Ext-τR,
+  ExtDefault-L, ExtDefault-R, ExtDefault-τL, ExtDefault-τR, ExtDefault-Fall,
+  Prefix-Comp, Prefix-Send, Prefix-Recv.
 -/
 
 namespace CoreFi
@@ -37,22 +39,15 @@ def LocalState.init (ρ₀ : Proc) (σ₀ : LocalStore) : LocalState := ⟨ρ₀
 
 /-- Label for local transitions.
     - `tau`  — internal step (Div, Seq, Rec, Guard-T, Cond-T/F, …)
-    - `evt`  — computation event α ∈ Σ_α (fired by Evt rule; hidden to τ by alts Hide rule)
+    - `comp` — computation event α ∈ Σ_α (fired by Prefix-Comp rule; hidden to τ by alts Hide rule)
     - `send` — async or sync channel send ∈ Σ_c
     - `recv` — channel receive ∈ Σ_c -/
 inductive LocalLabel : Type where
   | tau                         : LocalLabel
-  | evt  (name : Var)           : LocalLabel
+  | comp (name : Var)           : LocalLabel
   | send (c : ChanId) (v : Val) : LocalLabel
   | recv (c : ChanId) (v : Val) : LocalLabel
   deriving Repr, DecidableEq
-
-/-- A local label is *silent* at the global level: τ (internal) or evt (computation event
-    α ∈ Σ_α, hidden by the alts Hide rule before global composition). -/
-def LocalLabel.isSilent : LocalLabel → Bool
-  | .tau   => true
-  | .evt _ => true
-  | _      => false
 
 -- ───────────────────────────────────────────────────────────────────
 -- §5.3.3  Expression evaluation
@@ -70,23 +65,20 @@ def evalBool (e : Expr) (σ : LocalStore) : Bool := eval e σ ≠ ""
 
 /-- Substitute `X ↦ ρ_sub` in `ρ`. -/
 def substProc (x : Var) (ρ_sub : Proc) : Proc → Proc
-  | .skip                      => .skip
-  | .div                       => .div
-  | .seq ρ₁ ρ₂                 => .seq (substProc x ρ_sub ρ₁) (substProc x ρ_sub ρ₂)
-  | .send c e k                => .send c e (substProc x ρ_sub k)
-  | .recv c n k                => .recv c n (substProc x ρ_sub k)
-  | .guard b ρ                 => .guard b (substProc x ρ_sub ρ)
-  | .extChoice ρ₁ ρ₂           => .extChoice (substProc x ρ_sub ρ₁)
-                                              (substProc x ρ_sub ρ₂)
+  | .skip                       => .skip
+  | .div                        => .div
+  | .seq ρ₁ ρ₂                  => .seq (substProc x ρ_sub ρ₁) (substProc x ρ_sub ρ₂)
+  | .evtPfx e k                 => .evtPfx e (substProc x ρ_sub k)
+  | .guard b ρ                  => .guard b (substProc x ρ_sub ρ)
+  | .extChoice ρ₁ ρ₂            => .extChoice (substProc x ρ_sub ρ₁)
+                                               (substProc x ρ_sub ρ₂)
   | .extChoiceDefault ρ₁ ρ₂ ρ_d =>
       .extChoiceDefault (substProc x ρ_sub ρ₁)
                         (substProc x ρ_sub ρ₂)
                         (substProc x ρ_sub ρ_d)
-  | .cond b ρ₁ ρ₂              => .cond b (substProc x ρ_sub ρ₁) (substProc x ρ_sub ρ₂)
-  | .mu y ρ                    => if x == y then .mu y ρ
-                                  else .mu y (substProc x ρ_sub ρ)
-  | .rvar y                    => if x == y then ρ_sub else .rvar y
-  | .evt α k                   => .evt α (substProc x ρ_sub k)
+  | .mu y ρ                     => if x == y then .mu y ρ
+                                   else .mu y (substProc x ρ_sub ρ)
+  | .rvar y                     => if x == y then ρ_sub else .rvar y
 
 -- ───────────────────────────────────────────────────────────────────
 -- §5.3.5  Local transition relation
@@ -122,15 +114,6 @@ inductive LocalTr : LocalState → LocalLabel → LocalState → Prop where
       LocalTr ⟨.guard b ρ, σ⟩ .tau ⟨ρ, σ⟩
 
   -- (Guard-F: no rule — guarded process blocks when guard is false.)
-
-  -- ── Conditional ──────────────────────────────────────────────
-  /-- Cond-T: condition true → take ρ₁. -/
-  | condTrue {b ρ₁ ρ₂ σ} (hb : evalBool b σ = true) :
-      LocalTr ⟨.cond b ρ₁ ρ₂, σ⟩ .tau ⟨ρ₁, σ⟩
-
-  /-- Cond-F: condition false → take ρ₂. -/
-  | condFalse {b ρ₁ ρ₂ σ} (hb : evalBool b σ = false) :
-      LocalTr ⟨.cond b ρ₁ ρ₂, σ⟩ .tau ⟨ρ₂, σ⟩
 
   -- ── External choice ──────────────────────────────────────────
   /-- Ext-L: left branch steps with a visible label. -/
@@ -181,26 +164,31 @@ inductive LocalTr : LocalState → LocalLabel → LocalState → Prop where
   | extDefaultFall {ρ₁ ρ₂ ρ_d σ} :
       LocalTr ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ⟩ .tau ⟨ρ_d, σ⟩
 
-  -- ── Computation event ────────────────────────────────────────
-  /-- Evt: execute a computation event, emitting label `α ∈ Σ_α`.
+  -- ── Event prefixing ───────────────────────────────────────────
+  /-- Prefix-Comp: execute a computation event α, emitting label `α ∈ Σ_α`.
       The Hide rule in the alts construction will re-label this as τ. -/
-  | evtStep {α k σ} :
-      LocalTr ⟨.evt α k, σ⟩ (.evt α) ⟨k, σ⟩
+  | evtPfxComp {α k σ} :
+      LocalTr ⟨.evtPfx (.comp α) k, σ⟩ (.comp α) ⟨k, σ⟩
 
-  -- ── Send / Recv ───────────────────────────────────────────────
-  /-- Send: emit value v = ⟦e⟧_σ on channel c. -/
-  | sendStep {c e k σ} :
-      LocalTr ⟨.send c e k, σ⟩ (.send c (eval e σ)) ⟨k, σ⟩
+  /-- Prefix-Send: emit value v = ⟦e⟧_σ on channel c. -/
+  | evtPfxSend {c e k σ} :
+      LocalTr ⟨.evtPfx (.send c e) k, σ⟩ (.send c (eval e σ)) ⟨k, σ⟩
 
-  /-- Recv: receive value v on channel c; bind to store slot n. -/
-  | recvStep {c n k σ} {v : Val} :
-      LocalTr ⟨.recv c n k, σ⟩ (.recv c v) ⟨k, storeUpdate σ n v⟩
+  /-- Prefix-Recv: receive value v on channel c; bind to store slot n. -/
+  | evtPfxRecv {c n k σ} {v : Val} :
+      LocalTr ⟨.evtPfx (.recv c n) k, σ⟩ (.recv c v) ⟨k, storeUpdate σ n v⟩
 
 /-- Multi-step local transition (reflexive transitive closure). -/
 inductive LocalTrs : LocalState → List LocalLabel → LocalState → Prop where
   | refl : LocalTrs s [] s
   | step : LocalTr s α s' → LocalTrs s' αs s'' → LocalTrs s (α :: αs) s''
 
+-- ───────────────────────────────────────────────────────────────────
+-- CSLib LTS wrapper
+-- ───────────────────────────────────────────────────────────────────
+
+-- ───────────────────────────────────────────────────────────────────
+-- §5.3.6  Decidable stepping predicate
 -- ───────────────────────────────────────────────────────────────────
 -- CSLib LTS wrapper
 -- ───────────────────────────────────────────────────────────────────
