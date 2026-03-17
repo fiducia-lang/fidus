@@ -1,7 +1,4 @@
-import CoreFi.Syntax
-import CoreFi.Llts
 import CoreFi.Glts
-import CoreFi.WellTyped
 import CoreFi.Invariants
 
 /-!
@@ -16,7 +13,6 @@ namespace CoreFi
 theorem preservation
     (prog : Program) (N : CapacityFn)
     (gs gs' : GlobalState) (α : GlobalLabel)
-    (_ : WellTyped prog N)
     (hinv : Invariants prog N gs)
     (htr  : GlobalTr prog N gs α gs') :
     Invariants prog N gs' := by
@@ -35,13 +31,12 @@ theorem preservation
 theorem invariants_reachable
     (prog : Program) (N : CapacityFn)
     (gs₀ gs : GlobalState)
-    (hwt    : WellTyped prog N)
     (hinv₀  : Invariants prog N gs₀)
     (hreach : Reachable prog N gs₀ gs) :
     Invariants prog N gs := by
   obtain ⟨αs, hsteps⟩ := hreach
   induction hsteps with
   | refl => exact hinv₀
-  | step hone _ ih => exact ih (preservation prog N _ _ _ hwt hinv₀ hone)
+  | step hone _ ih => exact ih (preservation prog N _ _ _ hinv₀ hone)
 
 end CoreFi

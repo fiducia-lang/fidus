@@ -1,4 +1,3 @@
-import CoreFi.Syntax
 import CoreFi.Glts
 import Mathlib.Data.Finset.Basic
 import Mathlib.Logic.Relation
@@ -9,7 +8,7 @@ import Mathlib.Logic.Relation
 Unique endpoints are guaranteed by construction:
 Chan-Async requires p₁ ≠ p₂; Chan-Sync requires p₁.pri < p₂.pri.
 
-Wf1 (channel engagement): For each recursive loop μX.ρ involving async channel c,
+Wf1 (channel engagement): For each recursive loop μX.ρ involving channel c,
   the sender's loop body has ≥1 send on c, receiver's body has ≥1 recv on c.
 
 Wf2 (acyclic channel dependency): The combined channel dependency graph
@@ -25,13 +24,14 @@ Wf2 (acyclic channel dependency): The combined channel dependency graph
   lower-priority sender, so a sync-only cycle would require priorities to both
   decrease and wrap around — impossible for a strict total order on ℕ.
 
-Wf3 (guard partition): Three parts:
+Wf3 (choice partition): Three parts:
   1. No standalone guards: Proc.guard b ρ only in extChoice branches, never alone.
-  2. Branch disjointness: mutually exclusive guards for same-event branches.
-  3. Exhaustiveness: guards cover all states in every guarded choice.
+  2. Branch disjointness: same-event guarded branches have mutually exclusive guards.
+  3. Guard partition: among explicitly guarded branches (.guard b ρ), guards are
+     exhaustive (≥1 true) and mutually exclusive (≤1 true) in every state.
 
 Note: Map and Chan-Async (memory accessibility) are static declaration rules in
-Configuration.lean, used by Context.lean to define accessible region sets.
+Declaration.lean, used by Context.lean to define accessible region sets.
 They are not process well-typedness conditions and do not belong here.
 -/
 
@@ -44,6 +44,7 @@ def loopBody : Proc → Option Proc
   | .mu _ ρ => some ρ
   | _       => none
 
+/-- Count the number of send events on channel c in process ρ (syntactic, not semantic). -/
 def countSends (c : ChanId) : Proc → ℕ
   | .skip | .div | .rvar _       => 0
   | .seq ρ₁ ρ₂                   => countSends c ρ₁ + countSends c ρ₂
@@ -54,6 +55,7 @@ def countSends (c : ChanId) : Proc → ℕ
   | .extChoiceDefault ρ₁ ρ₂ ρ_d  => countSends c ρ₁ + countSends c ρ₂ + countSends c ρ_d
   | .mu _ ρ                      => countSends c ρ
 
+/-- Count the number of recv events on channel c in process ρ (syntactic, not semantic). -/
 def countRecvs (c : ChanId) : Proc → ℕ
   | .skip | .div | .rvar _       => 0
   | .seq ρ₁ ρ₂                   => countRecvs c ρ₁ + countRecvs c ρ₂
@@ -65,11 +67,10 @@ def countRecvs (c : ChanId) : Proc → ℕ
   | .mu _ ρ                      => countRecvs c ρ
 
 /-- Wf1: Channel engagement in loops.
-    For each async channel c with sender s and receiver r:
+    For each channel c (async or sync) with sender s and receiver r:
       • If s's entry process is μX.ρ_s, then ρ_s must have ≥1 send on c.
       • If r's entry process is μX.ρ_r, then ρ_r must have ≥1 recv on c.
-      • Buffer capacity N(c) ≥ 1.
-    For sync channels, same engagement requirement. -/
+      • Buffer capacity N(c) ≥ 1 (async channels only). -/
 def Wf1 (prog : Program) (N : CapacityFn) : Prop :=
   ∀ c : ChanId, ∀ ch : Chan, prog.chanDecl.lookup c = some ch →
     let sInit := (prog.pdDecl.lookup ch.sender).map (·.init) |>.getD .skip
@@ -80,9 +81,10 @@ def Wf1 (prog : Program) (N : CapacityFn) : Prop :=
 
 -- ── Wf2: Acyclic channel dependency (all channels) ──────────────────
 
-/-- Dependency edge: receiver → sender for ALL channels (async and sync).
-    A blocked receiver always depends on its sender, regardless of channel kind. -/
-def depEdge (prog : Program) (p q : PDId) : Prop :=
+/-- `dependsOn prog p q`: PD p must wait for PD q to send before it can proceed,
+    via some channel where p is the receiver and q is the sender.
+    Covers ALL channels (async and sync): mixed async/sync cycles are still deadlocking. -/
+def dependsOn (prog : Program) (p q : PDId) : Prop :=
   ∃ c ∈ prog.chans,
     match prog.chanDecl.lookup c with
     | some ch => p == ch.receiver && q == ch.sender
@@ -105,9 +107,9 @@ def depEdge (prog : Program) (p q : PDId) : Prop :=
     each sync edge goes from higher-priority receiver to lower-priority sender,
     so a sync-only path is strictly decreasing in priority and cannot cycle. -/
 def Wf2 (prog : Program) : Prop :=
-  ∀ p, ¬ Relation.TransGen (depEdge prog) p p
+  ∀ p, ¬ Relation.TransGen (dependsOn prog) p p
 
--- ── Wf3: Guard partition ────────────────────────────────────────────
+-- ── Wf3: Choice partition ───────────────────────────────────────────
 
 /-- First channel event of a process, if any: (ChanId, direction).
     Direction: true = send, false = recv. -/
@@ -128,11 +130,11 @@ def noStandaloneGuard : Proc → Prop
   | .skip | .div | .rvar _  => true
   | .seq ρ₁ ρ₂              => noStandaloneGuard ρ₁ ∧ noStandaloneGuard ρ₂
   | .evtPfx _ k             => noStandaloneGuard k
-  | .extChoice _ _          => true  -- guards allowed here
-  | .extChoiceDefault _ _ _ => true  -- guards allowed here
+  | .extChoice _ _          => true  -- guards are valid inside extChoice; branches checked separately via subProcOf in Wf3
+  | .extChoiceDefault _ _ _ => true  -- same
   | .mu _ ρ                 => noStandaloneGuard ρ
 
-/-- Extract guard and body from a guarded process or bare process. -/
+/-- Extract (guard, body) pairs from all `.guard b ρ` branches in an external choice. -/
 def guardBranches : Proc → List (Expr × Proc)
   | .guard b ρ              => [(b, ρ)]
   | .extChoice ρ₁ ρ₂        => guardBranches ρ₁ ++ guardBranches ρ₂
@@ -152,12 +154,13 @@ def branchDisjoint (branches : List (Expr × Proc)) : Prop :=
 def guardsExhaustive (branches : List (Expr × Proc)) : Prop :=
   ∀ σ : LocalStore, ∃ b ∈ branches.map Prod.fst, evalBool b σ = true
 
-/-- Wf3-Mutual Exclusivity: at most one guard is true in any state. -/
+/-- Wf3-Mutual Exclusivity: at most one guard is true in any state (over all pairs of branches,
+    not just same-event pairs — that narrower condition is branchDisjoint). -/
 def guardsMutuallyExclusive (branches : List (Expr × Proc)) : Prop :=
   ∀ σ : LocalStore, ∀ i j : Fin branches.length, i ≠ j →
     ¬(evalBool (branches[i].1) σ = true ∧ evalBool (branches[j].1) σ = true)
 
-/-- Guard partition = exhaustiveness ∧ mutual exclusivity. -/
+/-- Choice partition = exhaustiveness ∧ mutual exclusivity. -/
 def guardPartition (branches : List (Expr × Proc)) : Prop :=
   guardsExhaustive branches ∧ guardsMutuallyExclusive branches
 
@@ -171,10 +174,12 @@ private def subProcOf : Proc → Proc → Prop
     | .mu _ r                     => subProcOf sub r
     | _                           => False
 
-/-- Wf3: Three-part guard condition.
+/-- Wf3: Three-part choice partition condition.
     1. No standalone guards (noStandaloneGuard).
-    2. Branch disjointness (branchDisjoint).
-    3. Exhaustiveness for plain guarded choices (guardPartition). -/
+    2. Branch disjointness: same-event guarded branches have mutually exclusive guards
+       (branchDisjoint; operates on guardBranches, i.e., explicit .guard b ρ entries).
+    3. Guard partition: among explicitly guarded branches, guards are exhaustive ∧
+       mutually exclusive (guardPartition). -/
 def Wf3 (prog : Program) : Prop :=
   (∀ (p : PDId) (ρ : Proc),
     (prog.pdDecl.lookup p).map (·.init) = some ρ →
@@ -189,7 +194,7 @@ def Wf3 (prog : Program) : Prop :=
 
 /-- A well-typed CoreFi system satisfies Wf1–Wf3.
     Unique endpoints are guaranteed by construction (Chan-Async/Chan-Sync rules).
-    Wf1 requires buffer capacities N. Wf2 covers acyclicity for all channels. -/
+    Wf1 requires buffer capacities N. Wf2 covers acyclicity for all channels (async + sync). -/
 structure WellTyped (prog : Program) (N : CapacityFn) : Prop where
   wf1 : Wf1 prog N
   wf2 : Wf2 prog
