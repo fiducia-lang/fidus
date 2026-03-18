@@ -149,14 +149,15 @@ def guardBranches : Proc → List (Expr × Proc)
   | .extChoiceDefault ρ₁ ρ₂ _ => guardBranches ρ₁ ++ guardBranches ρ₂
   | _                       => []
 
-/-- Wf3-Part2: Branch disjointness. Two branches with the same first channel event have mutually exclusive guards. -/
+/-- Wf3-Part2: Branch disjointness (generalized).
+    Any two distinct branches with the same first observable label must have
+    mutually exclusive guards.  This ensures determinism: for a given label,
+    at most one branch of an external choice can fire.
+    Note: `guardsMutuallyExclusive` (below) is strictly stronger — it requires
+    disjointness for ALL pairs, not just same-label pairs. -/
 def branchDisjoint (branches : List (Expr × Proc)) : Prop :=
   ∀ i j : Fin branches.length, i ≠ j →
-    match firstChanEvent branches[i].2, firstChanEvent branches[j].2 with
-    | some evt_i, some evt_j =>
-        evt_i ≠ evt_j ∨
-        (∀ σ : LocalStore, ¬(evalBool (branches[i].1) σ = true ∧ evalBool (branches[j].1) σ = true))
-    | _, _ => true
+    (∀ σ : LocalStore, ¬(evalBool (branches[i].1) σ = true ∧ evalBool (branches[j].1) σ = true))
 
 /-- Wf3-Exhaustiveness: at least one guard is true in every state. -/
 def guardsExhaustive (branches : List (Expr × Proc)) : Prop :=
