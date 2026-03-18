@@ -11,6 +11,7 @@ import CoreFi.Preservation
 import CoreFi.DeadlockFree
 import CoreFi.Determinism
 import CoreFi.Refinement
+import CoreFi.SubjectReduction
 
 /-!
 # CoreFi — Lean 4 Mechanisation
