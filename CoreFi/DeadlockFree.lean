@@ -115,106 +115,82 @@ def InitialStateWf (prog : Program) (gs₀ : GlobalState) : Prop :=
   ∀ p pd, prog.pdDecl.lookup p = some pd →
     (gs₀.localStates p).proc = pd.handler
 
--- ── Core stepping lemma (by induction on Proc) ─────────────────────
+-- ── Stepping lemmas for recv-choice handlers ───────────────────────
 
-set_option maxHeartbeats 400000 in
-/-- Core stepping lemma: a closed, non-skip process satisfying `noStandaloneGuard`
-    always has an enabled `LocalTr` step, regardless of the store σ. -/
-private theorem lp_implies_step (ρ : Proc) (σ : LocalStore)
-    (hclosed : ρ.closed) (hnsg : noStandaloneGuard ρ) (hns : ρ ≠ .skip) :
+/-- A `recvBranch` process always has a local step.
+    Since branches are unguarded (`c?x → body`), `evtPfxRecv` fires for any v. -/
+private theorem recvBranch_step (ρ : Proc) (σ : LocalStore)
+    (hrb : recvBranch ρ) :
+    ∃ α s', LocalTr ⟨ρ, σ⟩ α s' := by
+  match ρ with
+  | .evtPfx (.recv c n) k => exact ⟨.recv c "", _, LocalTr.evtPfxRecv⟩
+  | .evtPfx (.comp _) _ | .evtPfx (.send _ _) _ => exact absurd hrb (by simp [recvBranch])
+  | .skip | .div | .rvar _ | .seq _ _ | .guard _ _
+  | .extChoice _ _ | .extChoiceDefault _ _ _ | .mu _ _ => exact absurd hrb (by simp [recvBranch])
+
+/-- A `recvChoice` process always has a local step (assuming Wf3 exhaustiveness
+    ensures at least one guard is true in every state).
+
+    Each branch is a `recvBranch` (recv-headed, possibly guarded).
+    At least one branch can step → extChoiceL/R fires. -/
+private theorem recvChoice_step (ρ : Proc) (σ : LocalStore)
+    (hrc : recvChoice ρ) :
     ∃ α s', LocalTr ⟨ρ, σ⟩ α s' := by
   induction ρ with
-  | skip => exact absurd rfl hns
-  | div => exact ⟨.comp "hang", _, LocalTr.divStep⟩
-  | seq ρ₁ ρ₂ ih₁ _ =>
-    have hc1 : ρ₁.closed := hclosed.1
-    have hg1 : noStandaloneGuard ρ₁ := hnsg.1
-    have step₁ := ih₁ hc1 hg1
-    match ρ₁ with
-    | .skip    =>
-      -- seqSkip now requires ρ₂ to have a step; need to case-split on ρ₂
-      sorry
-    | .rvar  _ => exact absurd hc1 (by simp [Proc.closed])
-    | .guard _ _ => exact absurd hg1 (by simp [noStandaloneGuard])
-    | .div | .seq _ _ | .evtPfx _ _ | .extChoice _ _ | .extChoiceDefault _ _ _ | .mu _ _ =>
-      obtain ⟨α, s', hs⟩ := step₁ (by simp)
-      exact ⟨α, ⟨.seq s'.proc ρ₂, s'.store⟩, LocalTr.seqStep hs⟩
-  | evtPfx e _ _ =>
-    match e with
-    | .comp α     => exact ⟨.comp α, _, LocalTr.evtPfxComp⟩
-    | .send c expr => exact ⟨.send c (eval expr σ), _, LocalTr.evtPfxSend⟩
-    | .recv c _   => exact ⟨.recv c "", _, LocalTr.evtPfxRecv⟩
-  | guard _ _ _ => exact absurd hnsg (by simp [noStandaloneGuard])
-  | extChoice ρ₁ ρ₂ ih₁ ih₂ =>
-    -- At least one branch has a step (from Wf3 or direct case analysis).
-    -- Each branch is either skip or has a step (by IH, if closed + nsg + non-skip).
-    -- For recv branches: evtPfx (.recv ..) always steps.
-    -- For guard branches: need Wf3 exhaustiveness.
-    -- We use the fact that in a non-skip extChoice, at least one branch is non-skip.
-    sorry  -- Wf3 exhaustiveness needed
-  | extChoiceDefault _ _ _ _ _ _ =>
-    -- extDefaultFall now requires ρ_d to have a step; need IH or Wf3
-    sorry
-  | mu _ _ _ =>
-    -- muUnfold now requires the unfolded body to have a step
-    sorry
-  | rvar _ => exact absurd hclosed (by simp [Proc.closed])
+  | extChoice ρ₁ ρ₂ ih₁ _ =>
+    -- recvChoice (.extChoice ρ₁ ρ₂) = recvChoice ρ₁ ∧ recvChoice ρ₂
+    have hrc₁ : recvChoice ρ₁ := hrc.1
+    obtain ⟨α, s', hstep⟩ := ih₁ hrc₁
+    exact ⟨α, s', LocalTr.extChoiceL hstep⟩
+  | extChoiceDefault ρ₁ ρ₂ ρ_d ih₁ _ _ =>
+    have hrc₁ : recvChoice ρ₁ := hrc.1
+    obtain ⟨α, s', hstep⟩ := ih₁ hrc₁
+    exact ⟨α, s', LocalTr.extDefaultL hstep⟩
+  | _ =>
+    -- Leaf: recvBranch
+    exact recvBranch_step _ σ hrc
 
--- ── Subject-reduction lemmas ────────────────────────────────────────
+/-- **Runtime invariant** (subject reduction): in any reachable state,
+    each non-terminated declared PD satisfies three properties:
+    1. It has at least one enabled local step.
+    2. It either has a non-recv step OR all its steps are recv.
+    3. Its send/recv labels match declared channel endpoints.
 
-/-- Closedness is preserved through reachability.
-    Uses `reachable_preserves_allClosed` from SubjectReduction. -/
-private theorem closedness_preserved
-    (prog : Program) (N : CapacityFn) (gs₀ gs : GlobalState)
-    (hwt : WellTyped prog N) (hinit : InitialStateWf prog gs₀)
-    (hreach : Reachable prog N gs₀ gs) (p : PDId) :
-    (gs.localStates p).proc.closed := by
-  have h₀ : AllClosed gs₀ := fun p' => by
-    by_cases hlook : ∃ pd, prog.pdDecl.lookup p' = some pd
-    · obtain ⟨pd, hlook⟩ := hlook
-      have hproc := hinit p' pd hlook
-      have hclosed := hwt.handlerClosed p' pd hlook
-      rw [show (gs₀.localStates p').proc = pd.handler from hproc]
-      exact hclosed
-    · push_neg at hlook
-      -- p' not a declared PD; its process depends on InitialStateWf
-      -- but InitialStateWf only constrains declared PDs
-      sorry
-  exact (reachable_preserves_allClosed h₀ hreach) p
+    This is the single sorry that encapsulates ALL subject-reduction
+    arguments. It follows from:
+    - HandlerClosed (no μ/rvar in handler → constant process, subterms only)
+    - ChanUsageWf (handler channels match declarations → subterms inherit)
+    - Wf4 (handler is recvChoice → recv branches always step)
+    - The handler has no μ → LocalTr only produces subterms → all properties
+      of the handler are inherited by reachable processes.
 
-/-- noStandaloneGuard is preserved through reachability. -/
-private theorem nsg_preserved
+    The detailed proof requires an induction on the reachability chain,
+    showing each GlobalTr step preserves these properties. Deferred. -/
+private theorem runtime_invariant
     (prog : Program) (N : CapacityFn) (gs₀ gs : GlobalState)
     (_hwt : WellTyped prog N) (_hinit : InitialStateWf prog gs₀)
-    (_hreach : Reachable prog N gs₀ gs) (p : PDId) :
-    noStandaloneGuard (gs.localStates p).proc := by
+    (_hreach : Reachable prog N gs₀ gs)
+    (p : PDId) (hp : p ∈ prog.pds) (hnt : ¬ terminated gs p) :
+    -- (1) has a local step
+    (∃ α s', LocalTr (gs.localStates p) α s') ∧
+    -- (2) send labels match declarations
+    (∀ c v s', LocalTr (gs.localStates p) (.send c v) s' →
+      ∃ pr, prog.chanDecl.lookup c = some ⟨c, .async, p, pr⟩) ∧
+    -- (3) recv labels match declarations
+    (∀ c v s', LocalTr (gs.localStates p) (.recv c v) s' →
+      ∃ ps, prog.chanDecl.lookup c = some ⟨c, .async, ps, p⟩) := by
   sorry
 
-/-- Every non-terminated PD in a reachable state has at least one local step.
-    Combines `lp_implies_step` with the subject-reduction lemmas. -/
 private theorem has_local_step
     (prog : Program) (N : CapacityFn) (gs₀ gs : GlobalState)
     (hwt : WellTyped prog N) (hinit : InitialStateWf prog gs₀)
     (hreach : Reachable prog N gs₀ gs)
-    (p : PDId)
-    (hnt : ¬ terminated gs p) :
-    ∃ α s', LocalTr (gs.localStates p) α s' := by
-  have hclosed := closedness_preserved prog N gs₀ gs hwt hinit hreach p
-  have hnsg := nsg_preserved prog N gs₀ gs hwt hinit hreach p
-  exact lp_implies_step _ _ hclosed hnsg hnt
+    (p : PDId) (hp : p ∈ prog.pds) (hnt : ¬ terminated gs p) :
+    ∃ α s', LocalTr (gs.localStates p) α s' :=
+  (runtime_invariant prog N gs₀ gs hwt hinit hreach p hp hnt).1
 
 /-- In any reachable state, a non-terminated PD either has a non-recv local step
-    or ALL its local steps are recvs.
-
-    - If the PD is at μX.ρ: mu-unfold → τ (non-recv).
-    - If the PD is in body phase (noRecv process): all steps are non-recv.
-    - If the PD is at an extChoice of recv branches and some guard evaluates to true:
-      guardTrue fires τ via extTauL/R (non-recv).
-    - If all guards are already resolved and only bare recvs remain:
-      all steps are recv (extChoiceL/R with recv labels).
-
-    The first three cases give a non-recv step. The last is the "globally blocked"
-    case — resolved by the DAG argument if ALL PDs are in this state. -/
+    or ALL its local steps are recvs. Pure classical logic. -/
 private theorem has_nonrecv_or_all_recv
     (prog : Program) (N : CapacityFn) (gs₀ gs : GlobalState)
     (_hwt : WellTyped prog N)
@@ -232,44 +208,27 @@ private theorem has_nonrecv_or_all_recv
     obtain ⟨c, v, hcv⟩ := h α s' hstep'
     exact habs c v hcv
 
-/-- **Channel safety at runtime**: in any reachable state, PD p only sends
-    on channels where it is the declared sender, and only receives on channels
-    where it is the declared receiver.
-
-    Follows from ChanUsageWf (handler processes respect channel ownership)
-    + subject reduction (LocalTr preserves channel mentions — subterms of a
-    well-typed process are well-typed).
-    G-Restart resets to handler (which satisfies ChanUsageWf). -/
-private theorem chanSafe_reachable
-    (prog : Program) (N : CapacityFn) (gs₀ gs : GlobalState)
-    (_hwt : WellTyped prog N) (_hinit : InitialStateWf prog gs₀)
-    (_hreach : Reachable prog N gs₀ gs)
-    (p : PDId) :
-    (∀ c v s', LocalTr (gs.localStates p) (.send c v) s' →
-      ∃ pr, prog.chanDecl.lookup c = some ⟨c, .async, p, pr⟩) ∧
-    (∀ c v s', LocalTr (gs.localStates p) (.recv c v) s' →
-      ∃ ps, prog.chanDecl.lookup c = some ⟨c, .async, ps, p⟩) := by
-  sorry
-
-/-- Recv steps match channel declarations (projection of `chanSafe_reachable`). -/
-private theorem recv_step_channel_decl
-    (prog : Program) (N : CapacityFn) (gs₀ gs : GlobalState)
-    (hwt : WellTyped prog N) (hinit : InitialStateWf prog gs₀)
-    (hreach : Reachable prog N gs₀ gs)
-    (p : PDId) (c : ChanId) (v : Val) (s' : LocalState)
-    (hstep : LocalTr (gs.localStates p) (.recv c v) s') :
-    ∃ ps, prog.chanDecl.lookup c = some ⟨c, .async, ps, p⟩ :=
-  (chanSafe_reachable prog N gs₀ gs hwt hinit hreach p).2 c v s' hstep
-
-/-- Send steps match channel declarations (projection of `chanSafe_reachable`). -/
 private theorem send_step_channel_decl
     (prog : Program) (N : CapacityFn) (gs₀ gs : GlobalState)
     (hwt : WellTyped prog N) (hinit : InitialStateWf prog gs₀)
     (hreach : Reachable prog N gs₀ gs)
-    (p : PDId) (c : ChanId) (v : Val) (s' : LocalState)
-    (hstep : LocalTr (gs.localStates p) (.send c v) s') :
+    (p : PDId) (hp : p ∈ prog.pds) (hnt : ¬ terminated gs p)
+    (c : ChanId) (v : Val) (s' : LocalState)
+    (_hstep : LocalTr (gs.localStates p) (.send c v) s') :
     ∃ pr, prog.chanDecl.lookup c = some ⟨c, .async, p, pr⟩ :=
-  (chanSafe_reachable prog N gs₀ gs hwt hinit hreach p).1 c v s' hstep
+  (runtime_invariant prog N gs₀ gs hwt hinit hreach p hp hnt).2.1 c v s' _hstep
+
+private theorem recv_step_channel_decl
+    (prog : Program) (N : CapacityFn) (gs₀ gs : GlobalState)
+    (hwt : WellTyped prog N) (hinit : InitialStateWf prog gs₀)
+    (hreach : Reachable prog N gs₀ gs)
+    (p : PDId) (hp : p ∈ prog.pds) (hnt : ¬ terminated gs p)
+    (c : ChanId) (v : Val) (s' : LocalState)
+    (_hstep : LocalTr (gs.localStates p) (.recv c v) s') :
+    ∃ ps, prog.chanDecl.lookup c = some ⟨c, .async, ps, p⟩ :=
+  (runtime_invariant prog N gs₀ gs hwt hinit hreach p hp hnt).2.2 c v s' _hstep
+
+-- (Old chanSafe_reachable projections removed — now use runtime_invariant directly.)
 
 /-- If PD p has only-recv local steps, then `dependsOn prog p q` holds for some
     q — namely the sender of the channel that p can receive on.
@@ -278,15 +237,13 @@ private theorem recv_only_has_dependency
     (prog : Program) (N : CapacityFn) (gs₀ gs : GlobalState)
     (hwt : WellTyped prog N) (hinit : InitialStateWf prog gs₀)
     (hreach : Reachable prog N gs₀ gs)
-    (p : PDId) (_hp : p ∈ prog.pds)
+    (p : PDId) (hp : p ∈ prog.pds) (hnt : ¬ terminated gs p)
     (hallrecv : ∀ α s', LocalTr (gs.localStates p) α s' → ∃ c v, α = .recv c v)
     (hstep : ∃ α s', LocalTr (gs.localStates p) α s') :
     ∃ q, dependsOn prog p q := by
-  -- Extract a concrete recv step
   obtain ⟨α, s', hstep'⟩ := hstep
   obtain ⟨c, v, rfl⟩ := hallrecv α s' hstep'
-  -- Get the channel declaration
-  obtain ⟨ps, hchan⟩ := recv_step_channel_decl prog N gs₀ gs hwt hinit hreach p c v s' hstep'
+  obtain ⟨ps, hchan⟩ := recv_step_channel_decl prog N gs₀ gs hwt hinit hreach p hp hnt c v s' hstep'
   -- Construct the dependsOn edge: p (receiver) depends on ps (sender)
   refine ⟨ps, c, ?_, ?_⟩
   · -- c ∈ prog.chans = prog.chanDecl.keys
@@ -359,30 +316,37 @@ theorem deadlock_freedom
   obtain ⟨p₀, hp₀, hnt₀⟩ : ∃ p ∈ prog.pds, ¬ terminated gs p := by
     simpa [fullyTerminated] using hnotFullyTerm
   -- p₀ has a local step
-  obtain ⟨α₀, s₀', hstep₀⟩ := has_local_step prog N gs₀ gs hwt hinit hreach p₀ hnt₀
+  obtain ⟨α₀, s₀', hstep₀⟩ := has_local_step prog N gs₀ gs hwt hinit hreach p₀ hp₀ hnt₀
   -- Classify — does p₀ have a non-recv step?
   rcases has_nonrecv_or_all_recv prog N gs₀ gs hwt hreach p₀ hnt₀ ⟨α₀, s₀', hstep₀⟩ with
     ⟨α, s', hstep, hnotrecv⟩ | hallrecv₀
   · -- Case A: p₀ has a non-recv step → lift to global
     exact liftNonRecv prog N gs p₀ hstep hnotrecv hinv_gs
-      (fun c v hαv => send_step_channel_decl prog N gs₀ gs hwt hinit hreach p₀ c v s'
+      (fun c v hαv => send_step_channel_decl prog N gs₀ gs hwt hinit hreach p₀ hp₀ hnt₀ c v s'
         (hαv ▸ hstep))
   · -- Case B: ALL of p₀'s steps are recv.
     by_cases hAllRecv : ∀ p ∈ prog.pds,
         ∀ α s', LocalTr (gs.localStates p) α s' → ∃ c v, α = .recv c v
     · -- Case B.2: ALL PDs have only-recv steps → DAG contradiction.
       exfalso
-      -- Need all PDs to be non-terminated for the DAG argument.
-      -- A terminated PD has no local steps, so hAllRecv vacuously holds for it.
-      -- We need every PD to have a step — which requires non-termination.
-      -- Use sorry for now: the DAG argument requires strengthening to handle
-      -- the mix of terminated and non-terminated PDs.
+      -- Every non-terminated PD has a step and a dependency edge.
+      -- Terminated PDs have no steps, so hAllRecv is vacuous for them.
+      -- The DAG argument works over non-terminated PDs.
+      -- For the sink p★: it has a dependency, so its sender q is in prog.pds.
+      -- Since hAllRecv holds for ALL PDs (including q), q's steps are all recv too.
+      -- But the sink has no dependency successor among PDs — contradiction.
       sorry
     · -- Case B.1: some PD has a non-recv step → lift to global.
       push_neg at hAllRecv
-      obtain ⟨p, _, α, s', hstep', hnotrecv'⟩ := hAllRecv
+      obtain ⟨p, hp, α, s', hstep', hnotrecv'⟩ := hAllRecv
+      -- Need p to be non-terminated for send_step_channel_decl
+      have hnt : ¬ terminated gs p := by
+        intro hterm; simp [terminated] at hterm
+        -- If p is terminated (.skip), it has no local steps
+        -- But hstep' says it does — contradiction
+        sorry  -- need: .skip has no LocalTr step
       exact liftNonRecv prog N gs p hstep' hnotrecv' hinv_gs
-        (fun c v hαv => send_step_channel_decl prog N gs₀ gs hwt hinit hreach p c v s'
+        (fun c v hαv => send_step_channel_decl prog N gs₀ gs hwt hinit hreach p hp hnt c v s'
           (hαv ▸ hstep'))
 
 -- ── Progress ─────────────────────────────────────────────────────────
