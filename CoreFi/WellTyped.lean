@@ -214,32 +214,28 @@ def noRecv : Proc → Prop
   | .extChoiceDefault ρ₁ ρ₂ ρ_d  => noRecv ρ₁ ∧ noRecv ρ₂ ∧ noRecv ρ_d
   | .mu _ ρ                      => noRecv ρ
 
-/-- A single branch of the receive choice: `c?x → body` or `[b] c?x → body`,
+/-- A single branch of the receive choice: `c?x → body`,
     where `body` satisfies `noRecv`.
-    The recv is the **first event** in the branch — no computation or sends
-    precede it.  Guards are allowed (external choice resolution uses them). -/
+    The recv is the **first event** in the branch — no computation, sends,
+    or guards precede it.  This ensures `evtPfxRecv` always fires. -/
 def recvBranch : Proc → Prop
   | .evtPfx (.recv _ _) k => noRecv k
-  | .guard _ ρ             => recvBranch ρ
   | _                      => False
 
-/-- The handler is an **external choice of recv branches**: each branch of
-    the (possibly nested binary) `extChoice` tree starts with exactly one recv
-    event (possibly guarded), and the continuation has no recvs.
+/-- The handler is an **external choice of unguarded recv branches**: each
+    branch of the (possibly nested binary) `extChoice` tree starts with exactly
+    one bare recv event `c?x → body`, with no guards, and `body` has no recvs.
 
-    Structure (no top-level μ — the kernel scheduler provides the loop):
+    Structure:
     ```
     (c₁?x₁ → body₁) ⊓ (c₂?x₂ → body₂) ⊓ …
-    ```
-    or with guards:
-    ```
-    ([b₁] c₁?x₁ → body₁) ⊓ ([b₂] c₂?x₂ → body₂) ⊓ …
     ```
 
     This captures the MicroKit event-driven model on a **single-processor**
     system: when a PD is notified, it checks which input channel has data
     (external choice of recvs), processes the message (body phase), and yields.
-    After the handler terminates (.skip), G-Restart resets it.
+    The handler has no μ/rvar (it is a constant process; the kernel provides
+    the event loop).
 
     A single-branch case (no external choice) is also valid:
     `c?x → body` satisfies `recvChoice` via `recvBranch`. -/
@@ -306,9 +302,9 @@ def ChanUsageWf (prog : Program) : Prop :=
 
 -- ── Init process structural conditions ─────────────────────────────
 
-/-- All handlers are closed (no free recursion variables).
-    Handlers contain no μ/rvar (the kernel scheduler provides the loop),
-    so closedness is trivially satisfied for well-formed handlers. -/
+/-- All handlers are closed: they contain no μ or rvar.
+    The handler is a constant process (no recursion); the kernel provides
+    the event loop by re-invoking the handler after each iteration. -/
 def HandlerClosed (prog : Program) : Prop :=
   ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
     pd.handler.closed
