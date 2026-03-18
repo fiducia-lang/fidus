@@ -91,9 +91,9 @@ inductive GlobalLabel : Type where
     Buffer semantics are folded into the Ileave constructors because
     `LocalState = ⟨ρ, σ⟩` has no γ_p field.
 
-    G-Restart models the kernel scheduler restarting a terminated PD:
-    when a PD's process reaches `.skip`, the scheduler resets it to
-    `pd.handler` (the recv-choice event loop), keeping the local store. -/
+    G-Restart: when a PD's process reaches `.skip`, the kernel scheduler
+    resets it to `pd.handler`, keeping the local store. This models the
+    MicroKit event loop: after a handler terminates, the kernel re-invokes it. -/
 inductive GlobalTr (prog : Program) (N : CapacityFn) :
     GlobalState → GlobalLabel → GlobalState → Prop where
 
@@ -141,8 +141,14 @@ inductive GlobalTr (prog : Program) (N : CapacityFn) :
       GlobalTr prog N gs (.sync c v)
         ((gs.updLocal ps ss').updLocal pr sr')
 
-  -- (No G-Restart: handlers may loop internally via μX.ρ.
-  --  A terminated PD (.skip) is simply done; no kernel restart needed.)
+  -- ── G-Restart ────────────────────────────────────────────────────
+  /-- G-Restart: kernel restarts a terminated PD at its handler.
+      When a PD's process reaches `.skip`, the kernel scheduler resets it to
+      `pd.handler`, keeping the local store intact. -/
+  | gRestart {p : PDId} {pd : PDDecl} {gs : GlobalState}
+      (hpd : prog.pdDecl.lookup p = some pd)
+      (hterm : (gs.localStates p).proc = .skip) :
+      GlobalTr prog N gs (.tau p) (gs.updLocal p ⟨pd.handler, (gs.localStates p).store⟩)
 
 -- ───────────────────────────────────────────────────────────────────
 -- §5.4.5  CSLib LTS wrapper

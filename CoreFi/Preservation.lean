@@ -20,6 +20,7 @@ theorem preservation
   | gTau _ => exact ⟨hinv.gamWf⟩
   | ileaveAsyncLoss _ _ _ => exact ⟨hinv.gamWf⟩
   | gSync _ _ _ _ => exact ⟨hinv.gamWf⟩
+  | gRestart _ _ => exact ⟨hinv.gamWf⟩
   | ileaveAsyncSend hchan hroom _ =>
     exact ⟨gammaBufWf_enqueue hinv.gamWf
       (Program.mem_asyncChans_of_lookup hchan rfl) hroom⟩
