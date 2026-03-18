@@ -73,17 +73,18 @@ def countRecvs (c : ChanId) : Proc → ℕ
   | .extChoiceDefault ρ₁ ρ₂ ρ_d  => countRecvs c ρ₁ + countRecvs c ρ₂ + countRecvs c ρ_d
   | .mu _ ρ                      => countRecvs c ρ
 
-/-- Wf1: Channel engagement in loops.
+/-- Wf1: Channel engagement in handlers.
     For each channel c (async or sync) with sender s and receiver r:
-      • If s's entry process is μX.ρ_s, then ρ_s must have ≥1 send on c.
-      • If r's entry process is μX.ρ_r, then ρ_r must have ≥1 recv on c.
-      • Buffer capacity N(c) ≥ 1 (async channels only). -/
+      • The sender's handler has ≥1 send on c.
+      • The receiver's handler has ≥1 recv on c.
+      • Buffer capacity N(c) ≥ 1 (async channels only).
+    Note: uses `handler` (the event-loop body), not `init` (the constructor). -/
 def Wf1 (prog : Program) (N : CapacityFn) : Prop :=
   ∀ c : ChanId, ∀ ch : Chan, prog.chanDecl.lookup c = some ch →
-    let sInit := (prog.pdDecl.lookup ch.sender).map (·.init) |>.getD .skip
-    let rInit := (prog.pdDecl.lookup ch.receiver).map (·.init) |>.getD .skip
-    (∀ ρ_s, loopBody sInit = some ρ_s → 0 < countSends c ρ_s) ∧
-    (∀ ρ_r, loopBody rInit = some ρ_r → 0 < countRecvs c ρ_r) ∧
+    let sHandler := (prog.pdDecl.lookup ch.sender).map (·.handler) |>.getD .skip
+    let rHandler := (prog.pdDecl.lookup ch.receiver).map (·.handler) |>.getD .skip
+    (0 < countSends c sHandler) ∧
+    (0 < countRecvs c rHandler) ∧
     (c ∈ prog.asyncChans → 1 ≤ N c)
 
 -- ── Wf2: Acyclic channel dependency (all channels) ──────────────────
@@ -188,12 +189,12 @@ private def subProcOf : Proc → Proc → Prop
     3. Guard partition: among explicitly guarded branches, guards are exhaustive ∧
        mutually exclusive (guardPartition). -/
 def Wf3 (prog : Program) : Prop :=
-  (∀ (p : PDId) (ρ : Proc),
-    (prog.pdDecl.lookup p).map (·.init) = some ρ →
-    noStandaloneGuard ρ) ∧
-  (∀ (p : PDId) (ρ : Proc),
-    (prog.pdDecl.lookup p).map (·.init) = some ρ →
-    ∀ sub : Proc, subProcOf sub ρ →
+  (∀ (p : PDId) (pd : PDDecl),
+    prog.pdDecl.lookup p = some pd →
+    noStandaloneGuard pd.handler) ∧
+  (∀ (p : PDId) (pd : PDDecl),
+    prog.pdDecl.lookup p = some pd →
+    ∀ sub : Proc, subProcOf sub pd.handler →
       let branches := guardBranches sub
       branches ≠ [] → branchDisjoint branches ∧ guardPartition branches)
 
@@ -222,22 +223,23 @@ def recvBranch : Proc → Prop
   | .guard _ ρ             => recvBranch ρ
   | _                      => False
 
-/-- The loop body is an **external choice of recv branches**: each branch of
+/-- The handler is an **external choice of recv branches**: each branch of
     the (possibly nested binary) `extChoice` tree starts with exactly one recv
     event (possibly guarded), and the continuation has no recvs.
 
-    Structure:
+    Structure (no top-level μ — the kernel scheduler provides the loop):
     ```
-    μX. (c₁?x₁ → body₁ → X) ⊓ (c₂?x₂ → body₂ → X) ⊓ …
+    (c₁?x₁ → body₁) ⊓ (c₂?x₂ → body₂) ⊓ …
     ```
     or with guards:
     ```
-    μX. ([b₁] c₁?x₁ → body₁ → X) ⊓ ([b₂] c₂?x₂ → body₂ → X) ⊓ …
+    ([b₁] c₁?x₁ → body₁) ⊓ ([b₂] c₂?x₂ → body₂) ⊓ …
     ```
 
     This captures the MicroKit event-driven model on a **single-processor**
     system: when a PD is notified, it checks which input channel has data
     (external choice of recvs), processes the message (body phase), and yields.
+    After the handler terminates (.skip), G-Restart resets it.
 
     A single-branch case (no external choice) is also valid:
     `c?x → body` satisfies `recvChoice` via `recvBranch`. -/
@@ -246,7 +248,7 @@ def recvChoice : Proc → Prop
   | .extChoiceDefault ρ₁ ρ₂ ρ_d  => recvChoice ρ₁ ∧ recvChoice ρ₂ ∧ noRecv ρ_d
   | ρ                             => recvBranch ρ
 
-/-- Wf4 (receive-choice): every PD's loop body is an external choice of
+/-- Wf4 (receive-choice): every PD's handler is an external choice of
     recv-headed branches.
 
     Combined with the single-processor interleaving model, this ensures:
@@ -256,9 +258,8 @@ def recvChoice : Proc → Prop
       (no recvs → never blocks).
     - Deadlock ⟺ all PDs in recv phase with all input buffers empty. -/
 def Wf4 (prog : Program) : Prop :=
-  ∀ (p : PDId) (ρ : Proc),
-    (prog.pdDecl.lookup p).map (·.init) = some ρ →
-    ∀ body, loopBody ρ = some body → recvChoice body
+  ∀ (p : PDId) (pd : PDDecl),
+    prog.pdDecl.lookup p = some pd → recvChoice pd.handler
 
 -- ── Channel endpoint well-formedness ───────────────────────────────
 
@@ -298,48 +299,26 @@ def mentionsSend (c : ChanId) : Proc → Prop
     channel endpoints are statically assigned and enforced by the kernel. -/
 def ChanUsageWf (prog : Program) : Prop :=
   ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
-    (∀ c, mentionsSend c pd.init →
+    (∀ c, mentionsSend c pd.handler →
       ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.sender = p) ∧
-    (∀ c, mentionsRecv c pd.init →
+    (∀ c, mentionsRecv c pd.handler →
       ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.receiver = p)
 
 -- ── Init process structural conditions ─────────────────────────────
 
-/-- All init processes are closed (no free recursion variables).
-    Local PD LTSes are closed systems — the only open interactions are
-    channel events, which are resolved at the global level. -/
-def InitClosed (prog : Program) : Prop :=
+/-- All handlers are closed (no free recursion variables).
+    Handlers contain no μ/rvar (the kernel scheduler provides the loop),
+    so closedness is trivially satisfied for well-formed handlers. -/
+def HandlerClosed (prog : Program) : Prop :=
   ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
-    pd.init.closed
-
-/-- A process contains no `.skip` subterm — every execution path continues
-    or loops back.  Used to ensure non-termination of μ-structured processes. -/
-def noSkip : Proc → Prop
-  | .skip                        => False
-  | .div | .rvar _               => True
-  | .seq ρ₁ ρ₂                   => noSkip ρ₁ ∧ noSkip ρ₂
-  | .evtPfx _ k                  => noSkip k
-  | .guard _ ρ                   => noSkip ρ
-  | .extChoice ρ₁ ρ₂             => noSkip ρ₁ ∧ noSkip ρ₂
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => noSkip ρ₁ ∧ noSkip ρ₂ ∧ noSkip ρ_d
-  | .mu _ ρ                      => noSkip ρ
-
-/-- All init processes are non-terminating: each is a `μ`-term whose body
-    contains no `.skip` on any path.  Every execution path hits `rvar X`
-    and loops back, so the process never reaches `.skip`.
-
-    This captures the MicroKit model where PDs are persistent event loops
-    that run forever once started. -/
-def InitNonTerminating (prog : Program) : Prop :=
-  ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
-    ∃ x body, pd.init = .mu x body ∧ noSkip body
+    pd.handler.closed
 
 -- ── WellTyped ────────────────────────────────────────────────────────
 
 /-- A well-typed CoreFi system.
 
     Static conditions (Wf1–Wf4):
-    - Wf1: channel engagement in loops
+    - Wf1: channel engagement in handlers
     - Wf2: acyclic channel dependency graph
     - Wf3: choice partition (guards exhaustive + mutually exclusive)
     - Wf4: receive-choice structure (single-processor MicroKit model)
@@ -347,8 +326,7 @@ def InitNonTerminating (prog : Program) : Prop :=
     Structural well-formedness:
     - ChanEndpointsWf: channel endpoints are declared PDs
     - ChanUsageWf: PDs only send/recv on their own declared channels
-    - InitClosed: init processes have no free recursion variables
-    - InitNonTerminating: init processes are μ-loops with no skip paths -/
+    - HandlerClosed: handlers have no free recursion variables -/
 structure WellTyped (prog : Program) (N : CapacityFn) : Prop where
   wf1 : Wf1 prog N
   wf2 : Wf2 prog
@@ -356,7 +334,6 @@ structure WellTyped (prog : Program) (N : CapacityFn) : Prop where
   wf4 : Wf4 prog
   chanEp : ChanEndpointsWf prog
   chanUsage : ChanUsageWf prog
-  initClosed : InitClosed prog
-  initNonTerm : InitNonTerminating prog
+  handlerClosed : HandlerClosed prog
 
 end CoreFi

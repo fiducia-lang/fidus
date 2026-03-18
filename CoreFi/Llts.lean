@@ -6,16 +6,21 @@ import Cslib.Foundations.Semantics.LTS.Basic
 
 Local labeled transition system for a single protection domain.
 
-Labels:
-  τ         — internal step
-  α         — computation event α ∈ Σ_α (mechanised as `comp α`; hidden to τ by the alts Hide rule)
+## Labels (Σ_p) — **τ ∉ Σ_p**
+
+  α         — computation event α ∈ Σ_α (Prefix-Comp, Div; hidden to τ at alts level)
   send c v  — async or sync send of value v on channel c
   recv c v  — receive of value v from channel c
 
-Rules (paper Table for local rules):
-  Skip (no rule; terminal), Div, Seq-L, Seq-R, Rec, Guard-T,
-  Ext-L, Ext-R, Ext-τL, Ext-τR,
-  ExtDefault-L, ExtDefault-R, ExtDefault-τL, ExtDefault-τR, ExtDefault-Fall,
+**No local rule produces τ.**  All structural reductions (Seq-Skip, Rec, Guard-T,
+Ext-Default-Fall) combine the structural step with the first event of the continuation.
+τ only appears at the alts level when comp events are hidden by the Hide rule.
+
+## Rules (paper Table 2)
+
+  Skip (no rule; terminal), Div, Seq, Seq-Skip, Rec, Guard-T,
+  Ext-L, Ext-R,
+  ExtDefault-L, ExtDefault-R, ExtDefault-Fall,
   Prefix-Comp, Prefix-Send, Prefix-Recv.
 -/
 
@@ -38,8 +43,9 @@ def LocalState.init (ρ₀ : Proc) (σ₀ : LocalStore) : LocalState := ⟨ρ₀
 -- ───────────────────────────────────────────────────────────────────
 
 /-- Label for local transitions.
-    - `tau`  — internal step (Div, Seq-R, Rec, Guard-T, Ext-τ, ExtDefault-τ, ExtDefault-Fall)
-    - `comp` — computation event α ∈ Σ_α (fired by Prefix-Comp rule; hidden to τ by alts Hide rule)
+    - `tau`  — **not produced by any local rule** (τ ∉ Σ_p); retained in the type
+              for alts-level compatibility (Hide rule maps comp → tau)
+    - `comp` — computation event α ∈ Σ_α (Prefix-Comp, Div; hidden to τ at alts level)
     - `send` — async or sync channel send ∈ Σ_c
     - `recv` — channel receive ∈ Σ_c -/
 inductive LocalLabel : Type where
@@ -89,9 +95,10 @@ def substProc (x : Var) (ρ_sub : Proc) : Proc → Proc
 inductive LocalTr : LocalState → LocalLabel → LocalState → Prop where
 
   -- ── Divergence ────────────────────────────────────────────────
-  /-- Div: Ω loops internally forever. -/
+  /-- Div: Ω emits a `comp "hang"` event — a computation event that calls the
+      kernel's init-loop function. Hidden to τ at the alts level by the Hide rule. -/
   | divStep {σ} :
-      LocalTr ⟨.div, σ⟩ .tau ⟨.div, σ⟩
+      LocalTr ⟨.div, σ⟩ (.comp "hang") ⟨.div, σ⟩
 
   -- ── Sequential composition ────────────────────────────────────
   /-- Seq-L: step the left component. -/
@@ -99,70 +106,56 @@ inductive LocalTr : LocalState → LocalLabel → LocalState → Prop where
       LocalTr ⟨ρ₁, σ⟩ α ⟨ρ₁', σ'⟩ →
       LocalTr ⟨.seq ρ₁ ρ₂, σ⟩ α ⟨.seq ρ₁' ρ₂, σ'⟩
 
-  /-- Seq-R: when left is Skip, advance to right (τ-step). -/
-  | seqSkip {ρ₂ σ} :
-      LocalTr ⟨.seq .skip ρ₂, σ⟩ .tau ⟨ρ₂, σ⟩
+  /-- Seq-Skip: when left is Skip, `skip ; ρ₂` behaves directly as `ρ₂`.
+      Structural reduction — no intermediate τ-step. The label α comes from ρ₂. -/
+  | seqSkip {ρ₂ ρ₂' σ σ'} {α} :
+      LocalTr ⟨ρ₂, σ⟩ α ⟨ρ₂', σ'⟩ →
+      LocalTr ⟨.seq .skip ρ₂, σ⟩ α ⟨ρ₂', σ'⟩
 
   -- ── Recursion ────────────────────────────────────────────────
-  /-- Rec: unfold μX.ρ. -/
-  | muUnfold {x ρ σ} :
-      LocalTr ⟨.mu x ρ, σ⟩ .tau ⟨substProc x (.mu x ρ) ρ, σ⟩
+  /-- Rec: structural unfolding — substitutes the body and fires the first event
+      of the unfolded process in a single step.  No intermediate τ. -/
+  | muUnfold {x ρ ρ' σ σ'} {α} :
+      LocalTr ⟨substProc x (.mu x ρ) ρ, σ⟩ α ⟨ρ', σ'⟩ →
+      LocalTr ⟨.mu x ρ, σ⟩ α ⟨ρ', σ'⟩
 
   -- ── Guard ────────────────────────────────────────────────────
-  /-- Guard-T: guard fires τ when expression evaluates to true. -/
-  | guardTrue {b ρ σ} (hb : evalBool b σ = true) :
-      LocalTr ⟨.guard b ρ, σ⟩ .tau ⟨ρ, σ⟩
+  /-- Guard-T: structural — evaluates the guard and fires the first event of ρ
+      in a single step. No intermediate τ. Label ℓ comes from ρ's first step. -/
+  | guardTrue {b ρ ρ' σ σ'} {α} (hb : evalBool b σ = true) :
+      LocalTr ⟨ρ, σ⟩ α ⟨ρ', σ'⟩ →
+      LocalTr ⟨.guard b ρ, σ⟩ α ⟨ρ', σ'⟩
 
   -- (Guard-F: no rule — guarded process blocks when guard is false.)
 
   -- ── External choice ──────────────────────────────────────────
-  /-- Ext-L: left branch steps with a visible label. -/
-  | extChoiceL {ρ₁ ρ₁' ρ₂ σ σ'} {α} (hvis : α ≠ .tau) :
+  /-- Ext-L: left branch resolves the choice.
+      No `ℓ ≠ τ` side-condition needed: τ ∉ Σ_p (no local rule produces τ). -/
+  | extChoiceL {ρ₁ ρ₁' ρ₂ σ σ'} {α} :
       LocalTr ⟨ρ₁, σ⟩ α ⟨ρ₁', σ'⟩ →
       LocalTr ⟨.extChoice ρ₁ ρ₂, σ⟩ α ⟨ρ₁', σ'⟩
 
-  /-- Ext-R: right branch steps with a visible label. -/
-  | extChoiceR {ρ₁ ρ₂ ρ₂' σ σ'} {α} (hvis : α ≠ .tau) :
+  /-- Ext-R: right branch resolves the choice. -/
+  | extChoiceR {ρ₁ ρ₂ ρ₂' σ σ'} {α} :
       LocalTr ⟨ρ₂, σ⟩ α ⟨ρ₂', σ'⟩ →
       LocalTr ⟨.extChoice ρ₁ ρ₂, σ⟩ α ⟨ρ₂', σ'⟩
 
-  /-- Ext-τL: internal step propagates without resolving choice. -/
-  | extTauL {ρ₁ ρ₁' ρ₂ σ σ'} :
-      LocalTr ⟨ρ₁, σ⟩ .tau ⟨ρ₁', σ'⟩ →
-      LocalTr ⟨.extChoice ρ₁ ρ₂, σ⟩ .tau ⟨.extChoice ρ₁' ρ₂, σ'⟩
-
-  /-- Ext-τR: internal step propagates without resolving choice. -/
-  | extTauR {ρ₁ ρ₂ ρ₂' σ σ'} :
-      LocalTr ⟨ρ₂, σ⟩ .tau ⟨ρ₂', σ'⟩ →
-      LocalTr ⟨.extChoice ρ₁ ρ₂, σ⟩ .tau ⟨.extChoice ρ₁ ρ₂', σ'⟩
-
-  /-- ExtDefault-L: left branch steps with a visible label. -/
-  | extDefaultL {ρ₁ ρ₁' ρ₂ ρ_d σ σ'} {α} (hvis : α ≠ .tau) :
+  /-- ExtDefault-L: left branch resolves the default choice. -/
+  | extDefaultL {ρ₁ ρ₁' ρ₂ ρ_d σ σ'} {α} :
       LocalTr ⟨ρ₁, σ⟩ α ⟨ρ₁', σ'⟩ →
       LocalTr ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ⟩ α ⟨ρ₁', σ'⟩
 
-  /-- ExtDefault-R: right branch steps with a visible label. -/
-  | extDefaultR {ρ₁ ρ₂ ρ₂' ρ_d σ σ'} {α} (hvis : α ≠ .tau) :
+  /-- ExtDefault-R: right branch resolves the default choice. -/
+  | extDefaultR {ρ₁ ρ₂ ρ₂' ρ_d σ σ'} {α} :
       LocalTr ⟨ρ₂, σ⟩ α ⟨ρ₂', σ'⟩ →
       LocalTr ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ⟩ α ⟨ρ₂', σ'⟩
 
-  /-- ExtDefault-τL: internal step propagates without resolving choice. -/
-  | extDefaultTauL {ρ₁ ρ₁' ρ₂ ρ_d σ σ'} :
-      LocalTr ⟨ρ₁, σ⟩ .tau ⟨ρ₁', σ'⟩ →
-      LocalTr ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ⟩ .tau ⟨.extChoiceDefault ρ₁' ρ₂ ρ_d, σ'⟩
-
-  /-- ExtDefault-τR: internal step propagates without resolving choice. -/
-  | extDefaultTauR {ρ₁ ρ₂ ρ₂' ρ_d σ σ'} :
-      LocalTr ⟨ρ₂, σ⟩ .tau ⟨ρ₂', σ'⟩ →
-      LocalTr ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ⟩ .tau ⟨.extChoiceDefault ρ₁ ρ₂' ρ_d, σ'⟩
-
-  /-- Ext-Default-Fall: fallthrough to ρ_d (τ-step).
-      In the paper, this fires only when both branches are stuck (negative premises).
-      Lean's kernel does not allow negative self-references in inductive types,
-      so the priority semantics (default fires last) is enforced externally
-      by well-typedness (Wf3), not by the transition rule itself. -/
-  | extDefaultFall {ρ₁ ρ₂ ρ_d σ} :
-      LocalTr ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ⟩ .tau ⟨ρ_d, σ⟩
+  /-- Ext-Default-Fall: structural fallthrough to ρ_d when both branches are stuck.
+      Fires the first event of ρ_d directly (no intermediate τ).
+      Negative premises enforced externally by Wf3. -/
+  | extDefaultFall {ρ₁ ρ₂ ρ_d ρ_d' σ σ'} {α} :
+      LocalTr ⟨ρ_d, σ⟩ α ⟨ρ_d', σ'⟩ →
+      LocalTr ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ⟩ α ⟨ρ_d', σ'⟩
 
   -- ── Event prefixing ───────────────────────────────────────────
   /-- Prefix-Comp: execute a computation event α, emitting label `α ∈ Σ_α`.

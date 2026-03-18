@@ -4,7 +4,7 @@ import CoreFi.WellTyped
 /-!
 # Subject Reduction — Process predicate preservation
 
-Preservation lemmas for structural process predicates (`noSkip`, `Proc.closed`,
+Preservation lemmas for structural process predicates (`Proc.closed`,
 `noStandaloneGuard`) through:
 1. `substProc` (recursion unfolding)
 2. `LocalTr` steps (local LTS)
@@ -46,43 +46,6 @@ def Proc.closedUnder (x : Var) : Proc → Prop
 -- ═══════════════════════════════════════════════════════════════════
 -- §1  substProc preservation
 -- ═══════════════════════════════════════════════════════════════════
-
-theorem substProc_preserves_noSkip (x : Var) (sub : Proc) (ρ : Proc)
-    (hsub : noSkip sub) (hρ : noSkip ρ) :
-    noSkip (substProc x sub ρ) := by
-  induction ρ with
-  | skip => exact absurd hρ (by simp [noSkip])
-  | div => simp [substProc, noSkip]
-  | rvar y =>
-    simp [substProc]
-    split
-    · exact hsub
-    · simp [noSkip]
-  | seq ρ₁ ρ₂ ih₁ ih₂ =>
-    simp [noSkip] at hρ
-    simp [substProc, noSkip]
-    exact ⟨ih₁ hρ.1, ih₂ hρ.2⟩
-  | evtPfx e k ih =>
-    simp [noSkip] at hρ
-    simp [substProc, noSkip]
-    exact ih hρ
-  | guard b ρ' ih =>
-    simp [noSkip] at hρ
-    simp [substProc, noSkip]
-    exact ih hρ
-  | extChoice ρ₁ ρ₂ ih₁ ih₂ =>
-    simp [noSkip] at hρ
-    simp [substProc, noSkip]
-    exact ⟨ih₁ hρ.1, ih₂ hρ.2⟩
-  | extChoiceDefault ρ₁ ρ₂ ρ_d ih₁ ih₂ ih₃ =>
-    simp [noSkip] at hρ
-    simp [substProc, noSkip]
-    exact ⟨ih₁ hρ.1, ih₂ hρ.2.1, ih₃ hρ.2.2⟩
-  | mu y ρ' ih =>
-    simp [substProc]
-    split
-    · simp [noSkip] at hρ ⊢; exact hρ
-    · simp [noSkip] at hρ ⊢; exact ih hρ
 
 theorem substProc_preserves_closed (x : Var) (sub : Proc) (ρ : Proc)
     (hsub : sub.closed) (hρ : ρ.closedUnder x) :
@@ -158,71 +121,17 @@ theorem substProc_preserves_nsg (x : Var) (sub : Proc) (ρ : Proc)
     This requires that in well-typed programs, the body `ρ` of `μ x. ρ`
     only uses `rvar x` (no other free variables). We state this as an
     axiom-like sorry for now — in a full development, it follows from
-    the well-typedness condition `InitClosed`. -/
+    the well-typedness condition `HandlerClosed`. -/
 theorem mu_body_closedUnder {x : Var} {ρ : Proc}
     (h : (Proc.mu x ρ).closed) : ρ.closedUnder x := by
   -- Proc.closed (.mu _ _) = True, so h gives us nothing directly.
   -- We would need a stronger notion of closed for mu bodies.
-  -- In practice, InitClosed + well-formedness ensures this.
+  -- In practice, HandlerClosed + well-formedness ensures this.
   sorry
 
 -- ═══════════════════════════════════════════════════════════════════
 -- §2  LocalTr preservation
 -- ═══════════════════════════════════════════════════════════════════
-
-/-- `noSkip` is preserved by every local transition step. -/
-theorem localTr_preserves_noSkip {s s' : LocalState} {α : LocalLabel}
-    (hstep : LocalTr s α s') (h : noSkip s.proc) :
-    noSkip s'.proc := by
-  induction hstep with
-  | divStep => simp [noSkip]
-  | seqStep _ ih =>
-    simp [noSkip] at h ⊢
-    exact ⟨ih h.1, h.2⟩
-  | seqSkip =>
-    simp [noSkip] at h
-  | muUnfold =>
-    simp [noSkip] at h
-    exact substProc_preserves_noSkip _ _ _ (by simp [noSkip]; exact h) h
-  | guardTrue _ =>
-    simp [noSkip] at h
-    exact h
-  | extChoiceL _ _ ih =>
-    simp [noSkip] at h
-    exact ih h.1
-  | extChoiceR _ _ ih =>
-    simp [noSkip] at h
-    exact ih h.2
-  | extTauL _ ih =>
-    simp [noSkip] at h ⊢
-    exact ⟨ih h.1, h.2⟩
-  | extTauR _ ih =>
-    simp [noSkip] at h ⊢
-    exact ⟨h.1, ih h.2⟩
-  | extDefaultL _ _ ih =>
-    simp [noSkip] at h
-    exact ih h.1
-  | extDefaultR _ _ ih =>
-    simp [noSkip] at h
-    exact ih h.2.1
-  | extDefaultTauL _ ih =>
-    simp [noSkip] at h ⊢
-    exact ⟨ih h.1, h.2.1, h.2.2⟩
-  | extDefaultTauR _ ih =>
-    simp [noSkip] at h ⊢
-    exact ⟨h.1, ih h.2.1, h.2.2⟩
-  | extDefaultFall =>
-    simp [noSkip] at h
-    exact h.2.2
-  | evtPfxComp =>
-    simp [noSkip] at h
-    exact h
-  | evtPfxSend =>
-    simp [noSkip] at h
-    exact h
-  | evtPfxRecv =>
-    simp [noSkip] at h
-    exact h
 
 /-- `Proc.closed` is preserved by every local transition step,
     assuming mu bodies are well-formed (closedUnder). -/
@@ -234,42 +143,30 @@ theorem localTr_preserves_closed {s s' : LocalState} {α : LocalLabel}
   | seqStep _ ih =>
     simp [Proc.closed] at h ⊢
     exact ⟨ih h.1, h.2⟩
-  | seqSkip =>
+  | seqSkip _ ih =>
     simp [Proc.closed] at h
-    exact h
-  | muUnfold =>
-    exact substProc_preserves_closed _ _ _
-      (by simp [Proc.closed]) (mu_body_closedUnder h)
-  | guardTrue _ =>
+    exact ih h
+  | muUnfold _ ih =>
+    exact ih (substProc_preserves_closed _ _ _
+      (by simp [Proc.closed]) (mu_body_closedUnder h))
+  | guardTrue _ _ ih =>
     simp [Proc.closed] at h
-    exact h
-  | extChoiceL _ _ ih =>
+    exact ih h
+  | extChoiceL _ ih =>
     simp [Proc.closed] at h
     exact ih h.1
-  | extChoiceR _ _ ih =>
+  | extChoiceR _ ih =>
     simp [Proc.closed] at h
     exact ih h.2
-  | extTauL _ ih =>
-    simp [Proc.closed] at h ⊢
-    exact ⟨ih h.1, h.2⟩
-  | extTauR _ ih =>
-    simp [Proc.closed] at h ⊢
-    exact ⟨h.1, ih h.2⟩
-  | extDefaultL _ _ ih =>
+  | extDefaultL _ ih =>
     simp [Proc.closed] at h
     exact ih h.1
-  | extDefaultR _ _ ih =>
+  | extDefaultR _ ih =>
     simp [Proc.closed] at h
     exact ih h.2.1
-  | extDefaultTauL _ ih =>
-    simp [Proc.closed] at h ⊢
-    exact ⟨ih h.1, h.2.1, h.2.2⟩
-  | extDefaultTauR _ ih =>
-    simp [Proc.closed] at h ⊢
-    exact ⟨h.1, ih h.2.1, h.2.2⟩
-  | extDefaultFall =>
+  | extDefaultFall _ ih =>
     simp [Proc.closed] at h
-    exact h.2.2
+    exact ih h.2.2
   | evtPfxComp =>
     simp [Proc.closed] at h
     exact h
@@ -295,34 +192,25 @@ theorem localTr_preserves_nsg {s s' : LocalState} {α : LocalLabel}
   | seqStep _ ih =>
     simp [noStandaloneGuard] at h ⊢
     exact ⟨ih h.1, h.2⟩
-  | seqSkip =>
+  | seqSkip _ ih =>
     simp [noStandaloneGuard] at h
-    exact h
-  | muUnfold =>
+    exact ih h
+  | muUnfold _ ih =>
     simp [noStandaloneGuard] at h
-    exact substProc_preserves_nsg _ _ _ (by simp [noStandaloneGuard]; exact h) h
-  | guardTrue _ =>
+    exact ih (substProc_preserves_nsg _ _ _ (by simp [noStandaloneGuard]; exact h) h)
+  | guardTrue _ _ ih =>
     -- noStandaloneGuard (.guard b ρ) = False, so h is absurd
     simp [noStandaloneGuard] at h
-  | extChoiceL _ _ ih =>
+  | extChoiceL _ ih =>
     -- noStandaloneGuard (.extChoice _ _) = True; no info about branches
     sorry
-  | extChoiceR _ _ ih =>
+  | extChoiceR _ ih =>
     sorry
-  | extTauL _ ih =>
-    -- Result is still extChoice, so noStandaloneGuard = True
-    simp [noStandaloneGuard]
-  | extTauR _ ih =>
-    simp [noStandaloneGuard]
-  | extDefaultL _ _ ih =>
+  | extDefaultL _ ih =>
     sorry
-  | extDefaultR _ _ ih =>
+  | extDefaultR _ ih =>
     sorry
-  | extDefaultTauL _ ih =>
-    simp [noStandaloneGuard]
-  | extDefaultTauR _ ih =>
-    simp [noStandaloneGuard]
-  | extDefaultFall =>
+  | extDefaultFall _ ih =>
     -- noStandaloneGuard (.extChoiceDefault _ _ ρ_d) = True; no info about ρ_d
     sorry
   | evtPfxComp =>
@@ -338,13 +226,6 @@ theorem localTr_preserves_nsg {s s' : LocalState} {α : LocalLabel}
 -- ═══════════════════════════════════════════════════════════════════
 -- §3  HideTr / altsLTS preservation (lifting LocalTr to alts)
 -- ═══════════════════════════════════════════════════════════════════
-
-/-- `noSkip` is preserved through a single HideTr step. -/
-theorem hideTr_preserves_noSkip {s s' : LocalState} {ℓ : LocalLabel}
-    (hstep : HideTr s ℓ s') (h : noSkip s.proc) :
-    noSkip s'.proc := by
-  obtain ⟨ℓ', hloc, _⟩ := hstep
-  exact localTr_preserves_noSkip hloc h
 
 /-- `Proc.closed` is preserved through a single HideTr step. -/
 theorem hideTr_preserves_closed {s s' : LocalState} {ℓ : LocalLabel}
@@ -363,15 +244,6 @@ theorem hideTr_preserves_closed {s s' : LocalState} {ℓ : LocalLabel}
 -- For now these are left as sorry — completing them requires lemmas about
 -- Cslib.LTS.STr iteration that are straightforward but verbose.
 
-/-- `noSkip` holds for PD p after a GlobalTr step, given it held before. -/
-theorem globalTr_preserves_noSkip_at
-    {prog : Program} {N : CapacityFn}
-    {gs gs' : GlobalState} {α : GlobalLabel}
-    (htr : GlobalTr prog N gs α gs')
-    (p : PDId) (h : noSkip (gs.localStates p).proc) :
-    noSkip (gs'.localStates p).proc := by
-  sorry
-
 /-- `Proc.closed` holds for PD p after a GlobalTr step, given it held before. -/
 theorem globalTr_preserves_closed_at
     {prog : Program} {N : CapacityFn}
@@ -385,22 +257,9 @@ theorem globalTr_preserves_closed_at
 -- §5  All-PD predicates through global steps
 -- ═══════════════════════════════════════════════════════════════════
 
-/-- All PDs satisfy `noSkip` — predicate on global state. -/
-def AllNoSkip (gs : GlobalState) : Prop :=
-  ∀ p : PDId, noSkip (gs.localStates p).proc
-
 /-- All PDs satisfy `Proc.closed` — predicate on global state. -/
 def AllClosed (gs : GlobalState) : Prop :=
   ∀ p : PDId, (gs.localStates p).proc.closed
-
-/-- `AllNoSkip` is preserved by every global transition. -/
-theorem globalTr_preserves_allNoSkip
-    {prog : Program} {N : CapacityFn}
-    {gs gs' : GlobalState} {α : GlobalLabel}
-    (htr : GlobalTr prog N gs α gs')
-    (h : AllNoSkip gs) :
-    AllNoSkip gs' :=
-  fun p => globalTr_preserves_noSkip_at htr p (h p)
 
 /-- `AllClosed` is preserved by every global transition. -/
 theorem globalTr_preserves_allClosed
@@ -414,18 +273,6 @@ theorem globalTr_preserves_allClosed
 -- ═══════════════════════════════════════════════════════════════════
 -- §6  Reachability preservation
 -- ═══════════════════════════════════════════════════════════════════
-
-/-- `AllNoSkip` is preserved along all reachable states. -/
-theorem reachable_preserves_allNoSkip
-    {prog : Program} {N : CapacityFn}
-    {gs₀ gs : GlobalState}
-    (hinit : AllNoSkip gs₀)
-    (hreach : Reachable prog N gs₀ gs) :
-    AllNoSkip gs := by
-  obtain ⟨αs, hsteps⟩ := hreach
-  induction hsteps with
-  | refl => exact hinit
-  | step hone _ ih => exact ih (globalTr_preserves_allNoSkip hone hinit)
 
 /-- `AllClosed` is preserved along all reachable states. -/
 theorem reachable_preserves_allClosed

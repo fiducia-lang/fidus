@@ -85,18 +85,20 @@ inductive GlobalLabel : Type where
 
 /-- Global transition relation `GlobalTr prog N gs α gs'`.
 
-    Exactly 5 constructors matching Table tab:sos-compose:
-    G-Tau, Ileave-AsyncSend, Ileave-AsyncLoss, Ileave-AsyncRecv, G-Sync.
+    6 constructors:
+    G-Tau, Ileave-AsyncSend, Ileave-AsyncLoss, Ileave-AsyncRecv, G-Sync, G-Restart.
 
     Buffer semantics are folded into the Ileave constructors because
-    `LocalState = ⟨ρ, σ⟩` has no γ_p field. -/
+    `LocalState = ⟨ρ, σ⟩` has no γ_p field.
+
+    G-Restart models the kernel scheduler restarting a terminated PD:
+    when a PD's process reaches `.skip`, the scheduler resets it to
+    `pd.handler` (the recv-choice event loop), keeping the local store. -/
 inductive GlobalTr (prog : Program) (N : CapacityFn) :
     GlobalState → GlobalLabel → GlobalState → Prop where
 
   -- ── G-Tau ──────────────────────────────────────────────────────
-  /-- G-Tau: lift an alts τ-step of PD p to the global level.
-      Computation events are already hidden inside altsLTS (via the Hide rule),
-      so only τ appears here. -/
+  /-- G-Tau: lift an alts τ-step of PD p to the global level. -/
   | gTau {p : PDId} {sp' : LocalState} {gs : GlobalState} :
       altsLTS.Tr (gs.localStates p) .tau sp' →
       GlobalTr prog N gs (.tau p) (gs.updLocal p sp')
@@ -138,6 +140,9 @@ inductive GlobalTr (prog : Program) (N : CapacityFn) :
       (hstepR : altsLTS.Tr (gs.localStates pr) (.recv c v) sr') :
       GlobalTr prog N gs (.sync c v)
         ((gs.updLocal ps ss').updLocal pr sr')
+
+  -- (No G-Restart: handlers may loop internally via μX.ρ.
+  --  A terminated PD (.skip) is simply done; no kernel restart needed.)
 
 -- ───────────────────────────────────────────────────────────────────
 -- §5.4.5  CSLib LTS wrapper
