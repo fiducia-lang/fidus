@@ -227,10 +227,34 @@ def hasAccess (prog : Program) (p : PDId) (m : RegionId) : Prop :=
 -- Process structural predicates
 -- ───────────────────────────────────────────────────────────────────
 
+/-- Every `rvar` in ρ belongs to the allowed set (given as a predicate).
+    This is the core notion for tracking free recursion variables through
+    mu bindings: at each `μ y. ρ`, the binder `y` is added to the allowed set. -/
+def Proc.closedIn (allowed : Var → Prop) : Proc → Prop
+  | .skip | .div                  => True
+  | .rvar y                       => allowed y
+  | .seq ρ₁ ρ₂                   => ρ₁.closedIn allowed ∧ ρ₂.closedIn allowed
+  | .evtPfx _ k                  => k.closedIn allowed
+  | .guard _ ρ                   => ρ.closedIn allowed
+  | .extChoice ρ₁ ρ₂             => ρ₁.closedIn allowed ∧ ρ₂.closedIn allowed
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.closedIn allowed ∧ ρ₂.closedIn allowed ∧ ρ_d.closedIn allowed
+  | .mu y ρ                      => ρ.closedIn (fun z => allowed z ∨ z = y)
+
+/-- A process is *closed under* variable `x`: every free `rvar` is `x`.
+    Non-mu cases match the old definition exactly; the mu case properly
+    adds the binder to the allowed set via `closedIn`. -/
+def Proc.closedUnder (x : Var) : Proc → Prop
+  | .skip | .div                  => True
+  | .rvar y                       => y = x
+  | .seq ρ₁ ρ₂                   => ρ₁.closedUnder x ∧ ρ₂.closedUnder x
+  | .evtPfx _ k                  => k.closedUnder x
+  | .guard _ ρ                   => ρ.closedUnder x
+  | .extChoice ρ₁ ρ₂             => ρ₁.closedUnder x ∧ ρ₂.closedUnder x
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.closedUnder x ∧ ρ₂.closedUnder x ∧ ρ_d.closedUnder x
+  | .mu y ρ                      => ρ.closedIn (fun z => z = x ∨ z = y)
+
 /-- A process term is *closed* (no free recursion variables).
-    Closed terms never reach `.rvar` at top level because `muUnfold`
-    substitutes the binding before exposing the body.
-    For `.mu x ρ`, closedness is automatic (the binding closes x). -/
+    For `.mu x ρ`, closedness requires the body to have at most `rvar x`. -/
 def Proc.closed : Proc → Prop
   | .skip | .div                  => True
   | .rvar _                       => False
@@ -239,6 +263,75 @@ def Proc.closed : Proc → Prop
   | .guard _ ρ                   => ρ.closed
   | .extChoice ρ₁ ρ₂             => ρ₁.closed ∧ ρ₂.closed
   | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.closed ∧ ρ₂.closed ∧ ρ_d.closed
-  | .mu _ _                      => True
+  | .mu x ρ                      => ρ.closedUnder x
+
+-- ── Core lemma: monotonicity of closedIn ──
+
+theorem Proc.closedIn_mono {P Q : Var → Prop} (hPQ : ∀ z, P z → Q z)
+    (ρ : Proc) (h : ρ.closedIn P) : ρ.closedIn Q := by
+  induction ρ generalizing P Q with
+  | skip | div => trivial
+  | rvar y => exact hPQ y h
+  | seq _ _ ih₁ ih₂ => exact ⟨ih₁ hPQ h.1, ih₂ hPQ h.2⟩
+  | evtPfx _ _ ih => exact ih hPQ h
+  | guard _ _ ih => exact ih hPQ h
+  | extChoice _ _ ih₁ ih₂ => exact ⟨ih₁ hPQ h.1, ih₂ hPQ h.2⟩
+  | extChoiceDefault _ _ _ ih₁ ih₂ ih₃ => exact ⟨ih₁ hPQ h.1, ih₂ hPQ h.2.1, ih₃ hPQ h.2.2⟩
+  | mu y _ ih =>
+    exact ih (fun z hz => hz.elim (fun hp => Or.inl (hPQ z hp)) Or.inr) h
+
+/-- `closedUnder x ρ` is equivalent to `closedIn (· = x) ρ`. They are defined
+    by separate recursions but compute the same predicate. -/
+theorem Proc.closedUnder_iff_closedIn (x : Var) (ρ : Proc) :
+    ρ.closedUnder x ↔ ρ.closedIn (· = x) := by
+  induction ρ with
+  | skip | div | rvar _ => simp [closedUnder, closedIn]
+  | seq _ _ ih₁ ih₂ => simp [closedUnder, closedIn, ih₁, ih₂]
+  | evtPfx _ _ ih => simp [closedUnder, closedIn, ih]
+  | guard _ _ ih => simp [closedUnder, closedIn, ih]
+  | extChoice _ _ ih₁ ih₂ => simp [closedUnder, closedIn, ih₁, ih₂]
+  | extChoiceDefault _ _ _ ih₁ ih₂ ih₃ => simp [closedUnder, closedIn, ih₁, ih₂, ih₃]
+  | mu _ _ _ => simp [closedUnder, closedIn]
+
+/-- `closed` is equivalent to `closedIn (fun _ => False)`. -/
+theorem Proc.closed_iff_closedIn (ρ : Proc) :
+    ρ.closed ↔ ρ.closedIn (fun _ => False) := by
+  induction ρ with
+  | skip | div | rvar _ => simp [closed, closedIn]
+  | seq _ _ ih₁ ih₂ => simp [closed, closedIn, ih₁, ih₂]
+  | evtPfx _ _ ih => simp [closed, closedIn, ih]
+  | guard _ _ ih => simp [closed, closedIn, ih]
+  | extChoice _ _ ih₁ ih₂ => simp [closed, closedIn, ih₁, ih₂]
+  | extChoiceDefault _ _ _ ih₁ ih₂ ih₃ => simp [closed, closedIn, ih₁, ih₂, ih₃]
+  | mu y _ _ =>
+    -- closed (.mu y ρ) = closedUnder y ρ ↔ closedIn (· = y) ρ  (closedUnder_iff_closedIn)
+    -- closedIn (fun _ => False) (.mu y ρ) = closedIn (fun z => False ∨ z = y) ρ
+    --   = closedIn (· = y) ρ
+    simp only [closed, closedIn]
+    constructor
+    · intro h
+      exact Proc.closedIn_mono (fun z hz => Or.inr hz) _
+        ((Proc.closedUnder_iff_closedIn _ _).mp h)
+    · intro h
+      exact (Proc.closedUnder_iff_closedIn _ _).mpr
+        (Proc.closedIn_mono (fun z hz => hz.elim (fun h => absurd h id) id) _ h)
+
+/-- `closed` implies `closedUnder x` for any `x` (vacuously — closed terms have no rvars). -/
+theorem Proc.closed_implies_closedUnder {x : Var} {ρ : Proc} (h : ρ.closed) :
+    ρ.closedUnder x := by
+  induction ρ with
+  | skip | div => trivial
+  | rvar _ => exact absurd h id
+  | seq _ _ ih₁ ih₂ => exact ⟨ih₁ h.1, ih₂ h.2⟩
+  | evtPfx _ _ ih => exact ih h
+  | guard _ _ ih => exact ih h
+  | extChoice _ _ ih₁ ih₂ => exact ⟨ih₁ h.1, ih₂ h.2⟩
+  | extChoiceDefault _ _ _ ih₁ ih₂ ih₃ => exact ⟨ih₁ h.1, ih₂ h.2.1, ih₃ h.2.2⟩
+  | mu y _ _ =>
+    -- h : closedUnder y ρ_body
+    -- Goal : closedIn (fun z => z = x ∨ z = y) ρ_body
+    -- Step: closedUnder y → closedIn (· = y) → closedIn (fun z => z = x ∨ z = y)
+    have h' := (Proc.closedUnder_iff_closedIn y _).mp h
+    exact Proc.closedIn_mono (fun z hz => Or.inr hz) _ h'
 
 end CoreFi

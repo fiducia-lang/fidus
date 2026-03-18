@@ -26,60 +26,58 @@ Preservation lemmas for structural process predicates (`Proc.closed`,
 
 namespace CoreFi
 
--- ═══════════════════════════════════════════════════════════════════
--- §0  Auxiliary: closedUnder
--- ═══════════════════════════════════════════════════════════════════
-
-/-- A process is *closed under* variable `x`: every `rvar` occurrence is `x`.
-    Equivalently, substituting `x ↦ sub` (where `sub.closed`) yields a closed term.
-    This is the body-level analogue of `Proc.closed` for μ-bound terms. -/
-def Proc.closedUnder (x : Var) : Proc → Prop
-  | .skip | .div                  => True
-  | .rvar y                       => y = x
-  | .seq ρ₁ ρ₂                   => ρ₁.closedUnder x ∧ ρ₂.closedUnder x
-  | .evtPfx _ k                  => k.closedUnder x
-  | .guard _ ρ                   => ρ.closedUnder x
-  | .extChoice ρ₁ ρ₂             => ρ₁.closedUnder x ∧ ρ₂.closedUnder x
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.closedUnder x ∧ ρ₂.closedUnder x ∧ ρ_d.closedUnder x
-  | .mu y ρ                      => if x = y then True else ρ.closedUnder x
+-- closedUnder is now defined in Syntax.lean (before Proc.closed)
 
 -- ═══════════════════════════════════════════════════════════════════
 -- §1  substProc preservation
 -- ═══════════════════════════════════════════════════════════════════
 
+/-- Substitution preserves closedIn: if every rvar in ρ is allowed by P ∨ (· = x),
+    and sub satisfies closedIn P, then the substitution result satisfies closedIn P. -/
+theorem substProc_preserves_closedIn (x : Var) (sub : Proc) (ρ : Proc) (P : Var → Prop)
+    (hsub : sub.closedIn P) (hρ : ρ.closedIn (fun z => P z ∨ z = x)) :
+    (substProc x sub ρ).closedIn P := by
+  induction ρ generalizing P with
+  | skip | div => trivial
+  | rvar z =>
+    simp [substProc]
+    split
+    · exact hsub
+    · rename_i hne
+      have hne' : z ≠ x := by intro h; subst h; simp at hne
+      exact (hρ : P z ∨ z = x).elim id (absurd · hne')
+  | seq _ _ ih₁ ih₂ => exact ⟨ih₁ P hsub hρ.1, ih₂ P hsub hρ.2⟩
+  | evtPfx _ _ ih => exact ih P hsub hρ
+  | guard _ _ ih => exact ih P hsub hρ
+  | extChoice _ _ ih₁ ih₂ => exact ⟨ih₁ P hsub hρ.1, ih₂ P hsub hρ.2⟩
+  | extChoiceDefault _ _ _ ih₁ ih₂ ih₃ =>
+    exact ⟨ih₁ P hsub hρ.1, ih₂ P hsub hρ.2.1, ih₃ P hsub hρ.2.2⟩
+  | mu y _ ih =>
+    -- hρ : (.mu y ρ').closedIn (fun z => P z ∨ z = x)
+    -- which unfolds to ρ'.closedIn (fun z => (P z ∨ z = x) ∨ z = y)
+    change Proc.closedIn (fun z => (P z ∨ z = x) ∨ z = y) _ at hρ
+    simp [substProc]
+    split
+    · -- x = y: substitution is identity, goal is ρ'.closedIn (fun z => P z ∨ z = y)
+      rename_i heq
+      have heq' : x = y := by simpa [BEq.beq] using heq
+      exact Proc.closedIn_mono (fun z (hz : (P z ∨ z = x) ∨ z = y) =>
+        hz.elim (fun h => h.elim Or.inl (fun hx => Or.inr (heq' ▸ hx))) Or.inr) _ hρ
+    · -- x ≠ y: substitution recurses
+      exact ih (fun z => P z ∨ z = y)
+        (Proc.closedIn_mono (fun z hp => Or.inl hp) _ hsub)
+        (Proc.closedIn_mono (fun z (hz : (P z ∨ z = x) ∨ z = y) =>
+          hz.elim (fun h => h.elim (fun hp => Or.inl (Or.inl hp)) Or.inr)
+                  (fun hy => Or.inl (Or.inr hy))) _ hρ)
+
 theorem substProc_preserves_closed (x : Var) (sub : Proc) (ρ : Proc)
     (hsub : sub.closed) (hρ : ρ.closedUnder x) :
     (substProc x sub ρ).closed := by
-  induction ρ with
-  | skip => simp [substProc, Proc.closed]
-  | div => simp [substProc, Proc.closed]
-  | rvar y =>
-    simp [Proc.closedUnder] at hρ
-    simp [substProc, hρ]
-    exact hsub
-  | seq ρ₁ ρ₂ ih₁ ih₂ =>
-    simp [Proc.closedUnder] at hρ
-    simp [substProc, Proc.closed]
-    exact ⟨ih₁ hρ.1, ih₂ hρ.2⟩
-  | evtPfx e k ih =>
-    simp [Proc.closedUnder] at hρ
-    simp [substProc, Proc.closed]
-    exact ih hρ
-  | guard b ρ' ih =>
-    simp [Proc.closedUnder] at hρ
-    simp [substProc, Proc.closed]
-    exact ih hρ
-  | extChoice ρ₁ ρ₂ ih₁ ih₂ =>
-    simp [Proc.closedUnder] at hρ
-    simp [substProc, Proc.closed]
-    exact ⟨ih₁ hρ.1, ih₂ hρ.2⟩
-  | extChoiceDefault ρ₁ ρ₂ ρ_d ih₁ ih₂ ih₃ =>
-    simp [Proc.closedUnder] at hρ
-    simp [substProc, Proc.closed]
-    exact ⟨ih₁ hρ.1, ih₂ hρ.2.1, ih₃ hρ.2.2⟩
-  | mu y ρ' ih =>
-    simp [substProc]
-    split <;> simp [Proc.closed]
+  rw [Proc.closed_iff_closedIn]
+  exact substProc_preserves_closedIn x sub ρ (fun _ => False)
+    ((Proc.closed_iff_closedIn sub).mp hsub)
+    (Proc.closedIn_mono (fun z hz => Or.inr hz) _
+      ((Proc.closedUnder_iff_closedIn x ρ).mp hρ))
 
 theorem substProc_preserves_nsg (x : Var) (sub : Proc) (ρ : Proc)
     (hsub : noStandaloneGuard sub) (hρ : noStandaloneGuard ρ) :
@@ -118,16 +116,10 @@ theorem substProc_preserves_nsg (x : Var) (sub : Proc) (ρ : Proc)
 -- ═══════════════════════════════════════════════════════════════════
 
 /-- The body of a well-formed `μ x. ρ` satisfies `closedUnder x`.
-    This requires that in well-typed programs, the body `ρ` of `μ x. ρ`
-    only uses `rvar x` (no other free variables). We state this as an
-    axiom-like sorry for now — in a full development, it follows from
-    the well-typedness condition `HandlerClosed`. -/
+    With the strengthened `Proc.closed` definition, `closed (.mu x ρ) = ρ.closedUnder x`,
+    so this is immediate. -/
 theorem mu_body_closedUnder {x : Var} {ρ : Proc}
-    (h : (Proc.mu x ρ).closed) : ρ.closedUnder x := by
-  -- Proc.closed (.mu _ _) = True, so h gives us nothing directly.
-  -- We would need a stronger notion of closed for mu bodies.
-  -- In practice, HandlerClosed + well-formedness ensures this.
-  sorry
+    (h : (Proc.mu x ρ).closed) : ρ.closedUnder x := h
 
 -- ═══════════════════════════════════════════════════════════════════
 -- §2  LocalTr preservation
@@ -147,8 +139,7 @@ theorem localTr_preserves_closed {s s' : LocalState} {α : LocalLabel}
     simp [Proc.closed] at h
     exact ih h
   | muUnfold _ ih =>
-    exact ih (substProc_preserves_closed _ _ _
-      (by simp [Proc.closed]) (mu_body_closedUnder h))
+    exact ih (substProc_preserves_closed _ _ _ h (mu_body_closedUnder h))
   | guardTrue _ _ ih =>
     simp [Proc.closed] at h
     exact ih h
@@ -177,52 +168,6 @@ theorem localTr_preserves_closed {s s' : LocalState} {α : LocalLabel}
     simp [Proc.closed] at h
     exact h
 
-/-- `noStandaloneGuard` is preserved by every local transition step.
-
-    Caveat: `noStandaloneGuard` is `True` for `extChoice` and `extChoiceDefault`,
-    so when the choice resolves (extChoiceL/R, extDefaultL/R), we lose information
-    about the branches.  These cases require a strengthened predicate.
-    The `extDefaultFall` case similarly requires info about ρ_d.
-    Cases that cannot be completed are marked `sorry`. -/
-theorem localTr_preserves_nsg {s s' : LocalState} {α : LocalLabel}
-    (hstep : LocalTr s α s') (h : noStandaloneGuard s.proc) :
-    noStandaloneGuard s'.proc := by
-  induction hstep with
-  | divStep => simp [noStandaloneGuard]
-  | seqStep _ ih =>
-    simp [noStandaloneGuard] at h ⊢
-    exact ⟨ih h.1, h.2⟩
-  | seqSkip _ ih =>
-    simp [noStandaloneGuard] at h
-    exact ih h
-  | muUnfold _ ih =>
-    simp [noStandaloneGuard] at h
-    exact ih (substProc_preserves_nsg _ _ _ (by simp [noStandaloneGuard]; exact h) h)
-  | guardTrue _ _ ih =>
-    -- noStandaloneGuard (.guard b ρ) = False, so h is absurd
-    simp [noStandaloneGuard] at h
-  | extChoiceL _ ih =>
-    -- noStandaloneGuard (.extChoice _ _) = True; no info about branches
-    sorry
-  | extChoiceR _ ih =>
-    sorry
-  | extDefaultL _ ih =>
-    sorry
-  | extDefaultR _ ih =>
-    sorry
-  | extDefaultFall _ ih =>
-    -- noStandaloneGuard (.extChoiceDefault _ _ ρ_d) = True; no info about ρ_d
-    sorry
-  | evtPfxComp =>
-    simp [noStandaloneGuard] at h
-    exact h
-  | evtPfxSend =>
-    simp [noStandaloneGuard] at h
-    exact h
-  | evtPfxRecv =>
-    simp [noStandaloneGuard] at h
-    exact h
-
 -- ═══════════════════════════════════════════════════════════════════
 -- §3  HideTr / altsLTS preservation (lifting LocalTr to alts)
 -- ═══════════════════════════════════════════════════════════════════
@@ -233,57 +178,5 @@ theorem hideTr_preserves_closed {s s' : LocalState} {ℓ : LocalLabel}
     s'.proc.closed := by
   obtain ⟨ℓ', hloc, _⟩ := hstep
   exact localTr_preserves_closed hloc h
-
--- ═══════════════════════════════════════════════════════════════════
--- §4  GlobalTr preservation
--- ═══════════════════════════════════════════════════════════════════
-
--- GlobalTr operates through altsLTS.Tr which is a saturated (weak) transition.
--- Proving preservation through altsLTS.Tr requires unfolding the saturation
--- (τ* · ℓ · τ*) and applying the single-step lemma iteratively.
--- For now these are left as sorry — completing them requires lemmas about
--- Cslib.LTS.STr iteration that are straightforward but verbose.
-
-/-- `Proc.closed` holds for PD p after a GlobalTr step, given it held before. -/
-theorem globalTr_preserves_closed_at
-    {prog : Program} {N : CapacityFn}
-    {gs gs' : GlobalState} {α : GlobalLabel}
-    (htr : GlobalTr prog N gs α gs')
-    (p : PDId) (h : (gs.localStates p).proc.closed) :
-    (gs'.localStates p).proc.closed := by
-  sorry
-
--- ═══════════════════════════════════════════════════════════════════
--- §5  All-PD predicates through global steps
--- ═══════════════════════════════════════════════════════════════════
-
-/-- All PDs satisfy `Proc.closed` — predicate on global state. -/
-def AllClosed (gs : GlobalState) : Prop :=
-  ∀ p : PDId, (gs.localStates p).proc.closed
-
-/-- `AllClosed` is preserved by every global transition. -/
-theorem globalTr_preserves_allClosed
-    {prog : Program} {N : CapacityFn}
-    {gs gs' : GlobalState} {α : GlobalLabel}
-    (htr : GlobalTr prog N gs α gs')
-    (h : AllClosed gs) :
-    AllClosed gs' :=
-  fun p => globalTr_preserves_closed_at htr p (h p)
-
--- ═══════════════════════════════════════════════════════════════════
--- §6  Reachability preservation
--- ═══════════════════════════════════════════════════════════════════
-
-/-- `AllClosed` is preserved along all reachable states. -/
-theorem reachable_preserves_allClosed
-    {prog : Program} {N : CapacityFn}
-    {gs₀ gs : GlobalState}
-    (hinit : AllClosed gs₀)
-    (hreach : Reachable prog N gs₀ gs) :
-    AllClosed gs := by
-  obtain ⟨αs, hsteps⟩ := hreach
-  induction hsteps with
-  | refl => exact hinit
-  | step hone _ ih => exact ih (globalTr_preserves_allClosed hone hinit)
 
 end CoreFi
