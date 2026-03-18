@@ -146,8 +146,13 @@ structure PDDecl where
   priority    : Priority
   /-- Named process definitions (for recursive unrolling). -/
   procs       : Finmap (fun _ : Var => Proc)
-  /-- Entry process. -/
+  /-- Constructor process: runs once at startup to initialise the PD's local store.
+      After the constructor completes, the PD enters the event loop (`handler`). -/
   init        : Proc
+  /-- Event-loop handler: the main process that runs after the constructor.
+      Typically a μ-loop over a recv-choice: `μX. (c₁?x₁ → body₁ ; X) ⊓ …`.
+      May also terminate (reach `.skip`) if the PD is done. -/
+  handler     : Proc
   /-- Memory mappings: the region IDs accessible to this PD.
       Access rights are enforced by the seL4 kernel (capability-based),
       not tracked here. The Map rule (DeclWf.mapWf) ensures no duplicates. -/
