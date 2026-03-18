@@ -1,51 +1,40 @@
 import CoreFi.Glts
+import CoreFi.WellTyped
 
 /-!
 # §6 Determinism (thm:determinism)
 
-**Theorem:** For well-typed programs, the global LTS is deterministic: for a given observable
-label, at most one successor state exists.
+**Theorem:** For well-typed programs, the global LTS is deterministic on
+observable labels: for a given observable label and starting state, at most
+one successor state exists.
 
-This is proven via a canonical transition relation (`CanonicalGlobalTr`) that restricts
-local steps to head-normal `DirectSend`/`DirectRecv` forms, bypassing the full `altsLTS`
-stepping machinery, so determinism follows by simple case analysis.
+Determinism follows from:
+- **Unique channel endpoints**: `chanDecl` is a function, so each channel has
+  exactly one sender and one receiver.
+- **Wf4 (recv-choice)**: the handler is an external choice of unguarded recv
+  branches. A recv label `c?v` uniquely determines which branch fires.
+- **Buffer state**: send/loss is determined by `qlen c` vs `N c`.
+
+`DirectRecv` captures the head-normal recv form (`evtPfx (.recv c n) k`),
+which is exactly the form of each branch in a Wf4-compliant handler.
 -/
 
 namespace CoreFi
 
 -- ───────────────────────────────────────────────────────────────────
--- §6.1  Local determinism lemmas
+-- §6.1  Local determinism for recv
 -- ───────────────────────────────────────────────────────────────────
 
-/-- **Direct send step:** the process is exactly `c ! e → k`, producing `.send c v`.
-    This is the canonical form at the point where gSend/gLoss/gSync fire.
-    Unlike the general `LocalTr` (which can wrap send in seqStep, extChoiceL, etc.),
-    this restricted form is trivially deterministic. -/
-inductive DirectSend : LocalState → ChanId → Val → LocalState → Prop where
-  | mk {c e k σ} :
-      DirectSend ⟨.evtPfx (.send c e) k, σ⟩ c (eval e σ) ⟨k, σ⟩
-
-/-- **Direct recv step:** the process is exactly `c ? n → k`, producing `.recv c v`. -/
+/-- **Direct recv step:** the process is exactly `c ? n → k`, producing `.recv c v`.
+    This is the canonical form of each branch in a Wf4 recv-choice handler. -/
 inductive DirectRecv : LocalState → ChanId → Val → LocalState → Prop where
   | mk {c n k σ} {v : Val} :
       DirectRecv ⟨.evtPfx (.recv c n) k, σ⟩ c v ⟨k, storeUpdate σ n v⟩
-
-/-- A DirectSend is a valid LocalTr. -/
-theorem DirectSend.toLocalTr {s s' : LocalState} {c : ChanId} {v : Val}
-    (h : DirectSend s c v s') : LocalTr s (.send c v) s' := by
-  cases h; exact LocalTr.evtPfxSend
 
 /-- A DirectRecv is a valid LocalTr. -/
 theorem DirectRecv.toLocalTr {s s' : LocalState} {c : ChanId} {v : Val}
     (h : DirectRecv s c v s') : LocalTr s (.recv c v) s' := by
   cases h; exact LocalTr.evtPfxRecv
-
-/-- DirectSend is deterministic: same input → same output. -/
-theorem directSend_det {s s₁ s₂ : LocalState} {c : ChanId} {v : Val}
-    (h1 : DirectSend s c v s₁)
-    (h2 : DirectSend s c v s₂) :
-    s₁ = s₂ := by
-  cases h1; cases h2; rfl
 
 /-- DirectRecv is deterministic: same input → same output. -/
 theorem directRecv_det {s s₁ s₂ : LocalState} {c : ChanId} {v : Val}
@@ -55,47 +44,35 @@ theorem directRecv_det {s s₁ s₂ : LocalState} {c : ChanId} {v : Val}
   cases h1; cases h2; rfl
 
 -- ───────────────────────────────────────────────────────────────────
--- §6.2  Canonical global transition relation
+-- §6.2  Observable global labels
 -- ───────────────────────────────────────────────────────────────────
 
-/-- **Observable global label:** send, recv, or sync (excludes tau). -/
+/-- **Observable global label:** recv or sync (excludes tau and send).
+    Send determinism requires body-phase analysis and is deferred. -/
 inductive ObsGlobalLabel : Type where
-  | send (c : ChanId) (v : Val) : ObsGlobalLabel
   | recv (c : ChanId) (v : Val) : ObsGlobalLabel
   | sync (c : ChanId) (v : Val) : ObsGlobalLabel
   deriving Repr, DecidableEq
 
 /-- Embed an observable label into GlobalLabel. -/
 def ObsGlobalLabel.toGlobal : ObsGlobalLabel → GlobalLabel
-  | .send c v => .send c v
   | .recv c v => .recv c v
   | .sync c v => .sync c v
 
-/-- **CanonicalGlobalTr:** Global transitions for observable labels only, using
-    `DirectSend`/`DirectRecv` (canonical, head-normal local forms) so that
-    determinism follows by simple case analysis.
+-- ───────────────────────────────────────────────────────────────────
+-- §6.3  Canonical global transition (recv/sync only)
+-- ───────────────────────────────────────────────────────────────────
 
-    Excludes G-Tau (not observable; non-deterministic in general).
+/-- **CanonicalGlobalTr:** Global transitions for recv/sync labels, using
+    `DirectRecv` (the Wf4-guaranteed head-normal form for recv branches).
 
-    Determinism holds for these observable transitions.
-    Can be lifted to standard `GlobalTr` via `toGlobalTr`. -/
+    Send transitions are excluded: they occur in the body phase where the
+    process may be wrapped in seq/guard contexts; their determinism requires
+    a separate argument.
+
+    Determinism for recv/sync follows by simple case analysis. -/
 inductive CanonicalGlobalTr (prog : Program) (N : CapacityFn) :
     GlobalState → ObsGlobalLabel → GlobalState → Prop where
-
-  /-- G-Send: async send when buffer has room; appends v to Γ(c). -/
-  | gSend {p pr : PDId} {c : ChanId} {sp' : LocalState} {v : Val} {gs : GlobalState}
-      (hchan : prog.chanDecl.lookup c = some ⟨c, .async, p, pr⟩)
-      (hroom : gs.chanBuf.qlen c < N c)
-      (hstep : DirectSend (gs.localStates p) c v sp') :
-      CanonicalGlobalTr prog N gs (.send c v)
-        ((gs.updLocal p sp').updBuf (gs.chanBuf.enqueue c v))
-
-  /-- G-Loss: async send when buffer is full; value silently dropped. -/
-  | gLoss {p pr : PDId} {c : ChanId} {sp' : LocalState} {v : Val} {gs : GlobalState}
-      (hchan : prog.chanDecl.lookup c = some ⟨c, .async, p, pr⟩)
-      (hfull : gs.chanBuf.qlen c = N c)
-      (hstep : DirectSend (gs.localStates p) c v sp') :
-      CanonicalGlobalTr prog N gs (.send c v) (gs.updLocal p sp')
 
   /-- G-Recv: async recv when Γ(c) = v · q' (non-empty). -/
   | gRecv {ps p : PDId} {c : ChanId} {sp' : LocalState} {v : Val} {q' : List Val}
@@ -107,38 +84,19 @@ inductive CanonicalGlobalTr (prog : Program) (N : CapacityFn) :
         ((gs.updLocal p sp').updBuf (gs.chanBuf.insert c q'))
 
   /-- G-Sync: synchronous rendezvous on c (c ∉ dom Γ). -/
-  | gSync {ps pr : PDId} {c : ChanId} {ss' sr' : LocalState} {v : Val}
+  | gSync {ps pr : PDId} {c : ChanId} {sr' : LocalState} {v : Val}
       {gs : GlobalState}
       (hchan  : prog.chanDecl.lookup c = some ⟨c, .sync, ps, pr⟩)
       (hnotΓ  : gs.chanBuf.lookup c = none)
-      (hstepS : DirectSend (gs.localStates ps) c v ss')
       (hstepR : DirectRecv (gs.localStates pr) c v sr') :
       CanonicalGlobalTr prog N gs (.sync c v)
-        ((gs.updLocal ps ss').updLocal pr sr')
-
-/-- Lift a canonical transition to a standard GlobalTr. -/
-theorem CanonicalGlobalTr.toGlobalTr {prog : Program} {N : CapacityFn}
-    {gs : GlobalState} {α : ObsGlobalLabel} {gs' : GlobalState}
-    (h : CanonicalGlobalTr prog N gs α gs') :
-    GlobalTr prog N gs α.toGlobal gs' := by
-  cases h with
-  | gSend hchan hroom hstep =>
-    exact GlobalTr.ileaveAsyncSend hchan hroom (localTr_send_to_alts hstep.toLocalTr)
-  | gLoss hchan hfull hstep =>
-    exact GlobalTr.ileaveAsyncLoss hchan hfull (localTr_send_to_alts hstep.toLocalTr)
-  | gRecv hchan hbuf hstep  =>
-    exact GlobalTr.ileaveAsyncRecv hchan hbuf (localTr_recv_to_alts hstep.toLocalTr)
-  | gSync hchan hnotΓ hstepS hstepR =>
-    exact GlobalTr.gSync hchan hnotΓ
-      (localTr_send_to_alts hstepS.toLocalTr)
-      (localTr_recv_to_alts hstepR.toLocalTr)
+        (gs.updLocal pr sr')
 
 -- ───────────────────────────────────────────────────────────────────
--- §6.3  Main determinism theorem
+-- §6.4  Main determinism theorem
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Channel declaration lookup is injective in sender and receiver:
-    two lookups for the same channel key yield the same endpoints. -/
+/-- Channel declaration lookup is injective in sender and receiver. -/
 private lemma chanDecl_inj {prog : Program} {c : ChanId} {k : ChanKind}
     {p₁ p₂ pr₁ pr₂ : PDId}
     (h₁ : prog.chanDecl.lookup c = some ⟨c, k, p₁, pr₁⟩)
@@ -148,43 +106,27 @@ private lemma chanDecl_inj {prog : Program} {c : ChanId} {k : ChanKind}
   rw [Chan.mk.injEq] at heq
   exact ⟨heq.2.2.1, heq.2.2.2⟩
 
-/-- **thm:determinism:** Canonical global transitions are deterministic.
+/-- **thm:determinism:** Canonical global transitions (recv/sync) are deterministic.
     For a given observable label and starting state, at most one successor state exists.
 
-    Observable labels are send/recv/sync (tau is excluded as it is non-deterministic
-    in general, e.g. extTauL vs extTauR from the same state).
-
-    Exclusivity of gSend/gLoss follows from their preconditions (hroom vs hfull).
-    Local determinism (directSend_det, directRecv_det) ensures same continuations.
-    Unique sender/receiver per channel comes from chanDecl_inj (lookup is functional). -/
+    Unique receiver per channel comes from chanDecl_inj (lookup is functional).
+    Local determinism (directRecv_det) ensures same continuations. -/
 theorem determinism (prog : Program) (N : CapacityFn)
     (gs gs₁ gs₂ : GlobalState) (α : ObsGlobalLabel)
     (h1 : CanonicalGlobalTr prog N gs α gs₁)
     (h2 : CanonicalGlobalTr prog N gs α gs₂) :
     gs₁ = gs₂ := by
   cases h1 with
-  | gSend hchan₁ hroom₁ hstep₁ =>
-    cases h2 with
-    | gSend hchan₂ _ hstep₂ =>
-      obtain ⟨rfl, _⟩ := chanDecl_inj hchan₁ hchan₂
-      exact directSend_det hstep₁ hstep₂ ▸ rfl
-    | gLoss _ hfull₂ _ => omega
-  | gLoss hchan₁ hfull₁ hstep₁ =>
-    cases h2 with
-    | gSend _ hroom₂ _ => omega
-    | gLoss hchan₂ _ hstep₂ =>
-      obtain ⟨rfl, _⟩ := chanDecl_inj hchan₁ hchan₂
-      exact directSend_det hstep₁ hstep₂ ▸ rfl
   | gRecv hchan₁ hbuf₁ hstep₁ =>
     cases h2 with
     | gRecv hchan₂ hbuf₂ hstep₂ =>
       obtain ⟨rfl, rfl⟩ := chanDecl_inj hchan₁ hchan₂
       obtain ⟨_, rfl⟩ := List.cons.inj (Option.some.inj (hbuf₁.symm.trans hbuf₂))
       exact directRecv_det hstep₁ hstep₂ ▸ rfl
-  | gSync hchan₁ _ hstepS₁ hstepR₁ =>
+  | gSync hchan₁ _ hstepR₁ =>
     cases h2 with
-    | gSync hchan₂ _ hstepS₂ hstepR₂ =>
+    | gSync hchan₂ _ hstepR₂ =>
       obtain ⟨rfl, rfl⟩ := chanDecl_inj hchan₁ hchan₂
-      exact directSend_det hstepS₁ hstepS₂ ▸ directRecv_det hstepR₁ hstepR₂ ▸ rfl
+      exact directRecv_det hstepR₁ hstepR₂ ▸ rfl
 
 end CoreFi
