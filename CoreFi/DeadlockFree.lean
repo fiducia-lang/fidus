@@ -115,6 +115,10 @@ def InitialStateWf (prog : Program) (gs₀ : GlobalState) : Prop :=
   ∀ p pd, prog.pdDecl.lookup p = some pd →
     (gs₀.localStates p).proc = pd.handler
 
+/-- `.skip` has no enabled `LocalTr` step. -/
+private theorem skip_no_localTr {σ : LocalStore} {α : LocalLabel} {s' : LocalState}
+    (h : LocalTr ⟨.skip, σ⟩ α s') : False := nomatch h
+
 -- ── Stepping lemmas for recv-choice handlers ───────────────────────
 
 /-- A `recvBranch` process always has a local step.
@@ -329,22 +333,52 @@ theorem deadlock_freedom
         ∀ α s', LocalTr (gs.localStates p) α s' → ∃ c v, α = .recv c v
     · -- Case B.2: ALL PDs have only-recv steps → DAG contradiction.
       exfalso
-      -- Every non-terminated PD has a step and a dependency edge.
-      -- Terminated PDs have no steps, so hAllRecv is vacuous for them.
-      -- The DAG argument works over non-terminated PDs.
-      -- For the sink p★: it has a dependency, so its sender q is in prog.pds.
-      -- Since hAllRecv holds for ALL PDs (including q), q's steps are all recv too.
-      -- But the sink has no dependency successor among PDs — contradiction.
+      -- Every non-terminated PD has a step (from runtime_invariant) and all
+      -- those steps are recv (from hAllRecv). So each has a dependency edge.
+      have hnt_step : ∀ p ∈ prog.pds, ¬ terminated gs p →
+          ∃ α s', LocalTr (gs.localStates p) α s' :=
+        fun p hp hnt => has_local_step prog N gs₀ gs hwt hinit hreach p hp hnt
+      have hdep : ∀ p ∈ prog.pds, ¬ terminated gs p → ∃ q, dependsOn prog p q :=
+        fun p hp hnt => recv_only_has_dependency prog N gs₀ gs hwt hinit hreach p hp hnt
+          (hAllRecv p hp) (hnt_step p hp hnt)
+      -- p₀ is non-terminated and has a dependency
+      obtain ⟨q₀, hdep₀⟩ := hdep p₀ hp₀ hnt₀
+      -- DAG sink among non-terminated PDs (using Classical for filtering)
+      open Classical in
+      let ntPds : Finset PDId := prog.pds.filter (fun p => ¬ terminated gs p)
+      have hp₀_mem : p₀ ∈ ntPds := Finset.mem_filter.mpr ⟨hp₀, hnt₀⟩
+      have hne : ntPds.Nonempty := ⟨p₀, hp₀_mem⟩
+      have hacyclic_sub : ∀ x, ¬ Relation.TransGen (dependsOn prog) x x := hwt.wf2
+      obtain ⟨pstar, hpstar, hsink⟩ := dag_has_sink ntPds hne hacyclic_sub
+      have hpstar_pd : pstar ∈ prog.pds := (Finset.mem_filter.mp hpstar).1
+      have hpstar_nt : ¬ terminated gs pstar := (Finset.mem_filter.mp hpstar).2
+      -- p★ is non-terminated → has a dependency
+      obtain ⟨q, hdepq⟩ := hdep pstar hpstar_pd hpstar_nt
+      have hq : q ∈ prog.pds := dep_target_in_pds prog hwt pstar q hdepq
+      -- q must also be non-terminated (if it were terminated, it would have
+      -- no recv steps, hence no dependency FROM it). But we need q ∈ hntPds
+      -- for the sink contradiction. If q is terminated → q has no steps →
+      -- q has no outgoing dependency. But the dependency is FROM pstar TO q,
+      -- not FROM q. The sink means pstar has no outgoing edge in hntPds.
+      -- dependsOn(pstar, q) IS an outgoing edge from pstar. If q ∈ hntPds → contradiction.
+      -- If q ∉ hntPds → q is terminated. This is fine for the sink; the
+      -- dependency goes to a terminated PD outside the non-terminated set.
+      -- But then: why is pstar blocked at recv? Because q (the sender) is
+      -- terminated and hasn't sent. This is a real deadlock scenario that
+      -- requires Wf1 (channel engagement) to prevent. Sorry for now.
       sorry
     · -- Case B.1: some PD has a non-recv step → lift to global.
       push_neg at hAllRecv
       obtain ⟨p, hp, α, s', hstep', hnotrecv'⟩ := hAllRecv
       -- Need p to be non-terminated for send_step_channel_decl
       have hnt : ¬ terminated gs p := by
-        intro hterm; simp [terminated] at hterm
-        -- If p is terminated (.skip), it has no local steps
-        -- But hstep' says it does — contradiction
-        sorry  -- need: .skip has no LocalTr step
+        intro hterm
+        have hproc : (gs.localStates p).proc = .skip := hterm
+        cases hs : gs.localStates p with
+        | mk proc store =>
+          simp only [hs, LocalState.proc] at hproc
+          subst hproc; simp only [hs] at hstep'
+          exact skip_no_localTr hstep'
       exact liftNonRecv prog N gs p hstep' hnotrecv' hinv_gs
         (fun c v hαv => send_step_channel_decl prog N gs₀ gs hwt hinit hreach p hp hnt c v s'
           (hαv ▸ hstep'))
