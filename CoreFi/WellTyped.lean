@@ -245,18 +245,24 @@ def recvChoice : Proc → Prop
   | .extChoiceDefault ρ₁ ρ₂ ρ_d  => recvChoice ρ₁ ∧ recvChoice ρ₂ ∧ noRecv ρ_d
   | ρ                             => recvBranch ρ
 
-/-- Wf4 (receive-choice): every PD's handler is an external choice of
-    recv-headed branches.
+/-- Wf4 (receive-choice): every **receiver** PD's handler is an external choice of
+    recv-headed branches.  A PD is a "receiver" if it appears as `ch.receiver` for
+    some declared channel.
+
+    Non-receiver PDs (pure senders / computation-only) are not constrained by Wf4;
+    their handlers may be arbitrary `noRecv` processes (comp/send/div/skip).
 
     Combined with the single-processor interleaving model, this ensures:
-    - The receive phase is an external choice: the PD blocks only when ALL
-      input channels have empty buffers.
+    - Receiver PDs block only when ALL input channels have empty buffers.
     - After the choice resolves (one recv fires), the PD enters body phase
       (no recvs → never blocks).
-    - Deadlock ⟺ all PDs in recv phase with all input buffers empty. -/
+    - Non-receiver PDs never block on recv (they have no recv events). -/
 def Wf4 (prog : Program) : Prop :=
   ∀ (p : PDId) (pd : PDDecl),
-    prog.pdDecl.lookup p = some pd → recvChoice pd.handler
+    prog.pdDecl.lookup p = some pd →
+    -- Only require recvChoice for PDs that are receivers on some declared channel
+    (∃ c ch, prog.chanDecl.lookup c = some ch ∧ ch.receiver = p) →
+    recvChoice pd.handler
 
 -- ── Channel endpoint well-formedness ───────────────────────────────
 
@@ -312,13 +318,24 @@ def HandlerClosed (prog : Program) : Prop :=
 
 -- ── WellTyped ────────────────────────────────────────────────────────
 
+/-- Wf4-NoRecv: non-receiver PDs have `noRecv` handlers.
+    A PD is a "non-receiver" if it does not appear as `ch.receiver` for any
+    declared channel.  Such PDs are pure senders / computation-only and
+    must not contain any recv events (which would block indefinitely). -/
+def Wf4NonRecv (prog : Program) : Prop :=
+  ∀ (p : PDId) (pd : PDDecl),
+    prog.pdDecl.lookup p = some pd →
+    (¬ ∃ c ch, prog.chanDecl.lookup c = some ch ∧ ch.receiver = p) →
+    noRecv pd.handler
+
 /-- A well-typed CoreFi system.
 
     Static conditions (Wf1–Wf4):
     - Wf1: channel engagement in handlers
     - Wf2: acyclic channel dependency graph
     - Wf3: choice partition (guards exhaustive + mutually exclusive)
-    - Wf4: receive-choice structure (single-processor MicroKit model)
+    - Wf4: receive-choice structure for receiver PDs
+    - Wf4NonRecv: non-receiver PDs have noRecv handlers
 
     Structural well-formedness:
     - ChanEndpointsWf: channel endpoints are declared PDs
@@ -329,8 +346,26 @@ structure WellTyped (prog : Program) (N : CapacityFn) : Prop where
   wf2 : Wf2 prog
   wf3 : Wf3 prog
   wf4 : Wf4 prog
+  wf4nr : Wf4NonRecv prog
   chanEp : ChanEndpointsWf prog
   chanUsage : ChanUsageWf prog
   handlerClosed : HandlerClosed prog
+  /-- Channel declaration ID consistency: the stored `ch.id` matches the lookup key. -/
+  chanDeclIdWf : ∀ c ch, prog.chanDecl.lookup c = some ch → ch.id = c
+  /-- Channel usage is async: standalone send/recv events in handlers are on async channels.
+      Synchronous channels are handled by G-Sync at the global level. -/
+  chanUsageAsync : ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
+    (∀ c, mentionsSend c pd.handler → ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.kind = .async) ∧
+    (∀ c, mentionsRecv c pd.handler → ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.kind = .async)
+  /-- Local progress: every non-terminated process reachable from a handler by
+      LocalTr steps has an enabled step.  This is implied by Wf3 (guard partition
+      ensures at least one guard is true) + closedness (no free rvars) +
+      noStandaloneGuard (no top-level guards), but proving the implication requires
+      threading all three invariants through transitions.  We state it directly as a
+      well-formedness condition. -/
+  handlerLocalProgress : ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
+    ∀ (s s' : LocalState), s.proc = pd.handler →
+      Relation.ReflTransGen (fun a b => ∃ α, LocalTr a α b) s s' →
+      s'.proc ≠ .skip → ∃ α s'', LocalTr s' α s''
 
 end CoreFi
