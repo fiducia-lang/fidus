@@ -3,7 +3,7 @@ import Mathlib.Data.Finset.Basic
 import Mathlib.Logic.Relation
 
 /-!
-# §6 Well-Typedness (Wf1–Wf3)
+# §6 Well-Typedness (Wf1–Wf4)
 
 Unique endpoints are guaranteed by construction:
 Chan-Async requires p₁ ≠ p₂; Chan-Sync requires p₁.pri < p₂.pri.
@@ -29,6 +29,13 @@ Wf3 (choice partition): Three parts:
   2. Branch disjointness: same-event guarded branches have mutually exclusive guards.
   3. Guard partition: among explicitly guarded branches (.guard b ρ), guards are
      exhaustive (≥1 true) and mutually exclusive (≤1 true) in every state.
+
+Wf4 (receive-choice): Every PD's loop body is an external choice of recv-headed
+  branches.  Each branch has the form `[b] c?x → body` or `c?x → body` where
+  `body` contains no recv events.  This captures the MicroKit single-processor
+  event-driven model: a PD is notified, checks which input channel has data
+  (external choice of recvs), processes the message (body phase), and yields.
+  The body phase never blocks because it contains no receives.
 
 Note: Map and Chan-Async (memory accessibility) are static declaration rules in
 Declaration.lean, used by Context.lean to define accessible region sets.
@@ -190,14 +197,166 @@ def Wf3 (prog : Program) : Prop :=
       let branches := guardBranches sub
       branches ≠ [] → branchDisjoint branches ∧ guardPartition branches)
 
+-- ── Wf4: Receive-choice structure ──────────────────────────────────
+
+/-- A process contains **no** channel receive events.
+    This characterises the "body phase" of a PD: after the external choice
+    resolves (consuming one recv), the continuation has only τ / comp / send
+    steps and can never block on an empty channel buffer. -/
+def noRecv : Proc → Prop
+  | .skip | .div | .rvar _       => True
+  | .seq ρ₁ ρ₂                   => noRecv ρ₁ ∧ noRecv ρ₂
+  | .evtPfx (.recv _ _) _        => False
+  | .evtPfx _ k                  => noRecv k
+  | .guard _ ρ                   => noRecv ρ
+  | .extChoice ρ₁ ρ₂             => noRecv ρ₁ ∧ noRecv ρ₂
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => noRecv ρ₁ ∧ noRecv ρ₂ ∧ noRecv ρ_d
+  | .mu _ ρ                      => noRecv ρ
+
+/-- A single branch of the receive choice: `c?x → body` or `[b] c?x → body`,
+    where `body` satisfies `noRecv`.
+    The recv is the **first event** in the branch — no computation or sends
+    precede it.  Guards are allowed (external choice resolution uses them). -/
+def recvBranch : Proc → Prop
+  | .evtPfx (.recv _ _) k => noRecv k
+  | .guard _ ρ             => recvBranch ρ
+  | _                      => False
+
+/-- The loop body is an **external choice of recv branches**: each branch of
+    the (possibly nested binary) `extChoice` tree starts with exactly one recv
+    event (possibly guarded), and the continuation has no recvs.
+
+    Structure:
+    ```
+    μX. (c₁?x₁ → body₁ → X) ⊓ (c₂?x₂ → body₂ → X) ⊓ …
+    ```
+    or with guards:
+    ```
+    μX. ([b₁] c₁?x₁ → body₁ → X) ⊓ ([b₂] c₂?x₂ → body₂ → X) ⊓ …
+    ```
+
+    This captures the MicroKit event-driven model on a **single-processor**
+    system: when a PD is notified, it checks which input channel has data
+    (external choice of recvs), processes the message (body phase), and yields.
+
+    A single-branch case (no external choice) is also valid:
+    `c?x → body` satisfies `recvChoice` via `recvBranch`. -/
+def recvChoice : Proc → Prop
+  | .extChoice ρ₁ ρ₂             => recvChoice ρ₁ ∧ recvChoice ρ₂
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => recvChoice ρ₁ ∧ recvChoice ρ₂ ∧ noRecv ρ_d
+  | ρ                             => recvBranch ρ
+
+/-- Wf4 (receive-choice): every PD's loop body is an external choice of
+    recv-headed branches.
+
+    Combined with the single-processor interleaving model, this ensures:
+    - The receive phase is an external choice: the PD blocks only when ALL
+      input channels have empty buffers.
+    - After the choice resolves (one recv fires), the PD enters body phase
+      (no recvs → never blocks).
+    - Deadlock ⟺ all PDs in recv phase with all input buffers empty. -/
+def Wf4 (prog : Program) : Prop :=
+  ∀ (p : PDId) (ρ : Proc),
+    (prog.pdDecl.lookup p).map (·.init) = some ρ →
+    ∀ body, loopBody ρ = some body → recvChoice body
+
+-- ── Channel endpoint well-formedness ───────────────────────────────
+
+/-- Channel endpoints are declared PDs: for every declared channel,
+    its sender and receiver are in `prog.pds`. -/
+def ChanEndpointsWf (prog : Program) : Prop :=
+  ∀ c : ChanId, ∀ ch : Chan, prog.chanDecl.lookup c = some ch →
+    ch.sender ∈ prog.pds ∧ ch.receiver ∈ prog.pds
+
+-- ── Channel usage well-formedness ─────────────────────────────────
+
+/-- Does process ρ mention a recv on channel c? -/
+def mentionsRecv (c : ChanId) : Proc → Prop
+  | .skip | .div | .rvar _       => False
+  | .seq ρ₁ ρ₂                   => mentionsRecv c ρ₁ ∨ mentionsRecv c ρ₂
+  | .evtPfx (.recv c' _) k       => c' = c ∨ mentionsRecv c k
+  | .evtPfx _ k                  => mentionsRecv c k
+  | .guard _ ρ                   => mentionsRecv c ρ
+  | .extChoice ρ₁ ρ₂             => mentionsRecv c ρ₁ ∨ mentionsRecv c ρ₂
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => mentionsRecv c ρ₁ ∨ mentionsRecv c ρ₂ ∨ mentionsRecv c ρ_d
+  | .mu _ ρ                      => mentionsRecv c ρ
+
+/-- Does process ρ mention a send on channel c? -/
+def mentionsSend (c : ChanId) : Proc → Prop
+  | .skip | .div | .rvar _       => False
+  | .seq ρ₁ ρ₂                   => mentionsSend c ρ₁ ∨ mentionsSend c ρ₂
+  | .evtPfx (.send c' _) k       => c' = c ∨ mentionsSend c k
+  | .evtPfx _ k                  => mentionsSend c k
+  | .guard _ ρ                   => mentionsSend c ρ
+  | .extChoice ρ₁ ρ₂             => mentionsSend c ρ₁ ∨ mentionsSend c ρ₂
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => mentionsSend c ρ₁ ∨ mentionsSend c ρ₂ ∨ mentionsSend c ρ_d
+  | .mu _ ρ                      => mentionsSend c ρ
+
+/-- Channel usage well-formedness: each PD's process only sends on channels where
+    it is the declared sender, and only receives on channels where it is the
+    declared receiver.  This is a fundamental rule of the MicroKit platform:
+    channel endpoints are statically assigned and enforced by the kernel. -/
+def ChanUsageWf (prog : Program) : Prop :=
+  ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
+    (∀ c, mentionsSend c pd.init →
+      ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.sender = p) ∧
+    (∀ c, mentionsRecv c pd.init →
+      ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.receiver = p)
+
+-- ── Init process structural conditions ─────────────────────────────
+
+/-- All init processes are closed (no free recursion variables).
+    Local PD LTSes are closed systems — the only open interactions are
+    channel events, which are resolved at the global level. -/
+def InitClosed (prog : Program) : Prop :=
+  ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
+    pd.init.closed
+
+/-- A process contains no `.skip` subterm — every execution path continues
+    or loops back.  Used to ensure non-termination of μ-structured processes. -/
+def noSkip : Proc → Prop
+  | .skip                        => False
+  | .div | .rvar _               => True
+  | .seq ρ₁ ρ₂                   => noSkip ρ₁ ∧ noSkip ρ₂
+  | .evtPfx _ k                  => noSkip k
+  | .guard _ ρ                   => noSkip ρ
+  | .extChoice ρ₁ ρ₂             => noSkip ρ₁ ∧ noSkip ρ₂
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => noSkip ρ₁ ∧ noSkip ρ₂ ∧ noSkip ρ_d
+  | .mu _ ρ                      => noSkip ρ
+
+/-- All init processes are non-terminating: each is a `μ`-term whose body
+    contains no `.skip` on any path.  Every execution path hits `rvar X`
+    and loops back, so the process never reaches `.skip`.
+
+    This captures the MicroKit model where PDs are persistent event loops
+    that run forever once started. -/
+def InitNonTerminating (prog : Program) : Prop :=
+  ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
+    ∃ x body, pd.init = .mu x body ∧ noSkip body
+
 -- ── WellTyped ────────────────────────────────────────────────────────
 
-/-- A well-typed CoreFi system satisfies Wf1–Wf3.
-    Unique endpoints are guaranteed by construction (Chan-Async/Chan-Sync rules).
-    Wf1 requires buffer capacities N. Wf2 covers acyclicity for all channels (async + sync). -/
+/-- A well-typed CoreFi system.
+
+    Static conditions (Wf1–Wf4):
+    - Wf1: channel engagement in loops
+    - Wf2: acyclic channel dependency graph
+    - Wf3: choice partition (guards exhaustive + mutually exclusive)
+    - Wf4: receive-choice structure (single-processor MicroKit model)
+
+    Structural well-formedness:
+    - ChanEndpointsWf: channel endpoints are declared PDs
+    - ChanUsageWf: PDs only send/recv on their own declared channels
+    - InitClosed: init processes have no free recursion variables
+    - InitNonTerminating: init processes are μ-loops with no skip paths -/
 structure WellTyped (prog : Program) (N : CapacityFn) : Prop where
   wf1 : Wf1 prog N
   wf2 : Wf2 prog
   wf3 : Wf3 prog
+  wf4 : Wf4 prog
+  chanEp : ChanEndpointsWf prog
+  chanUsage : ChanUsageWf prog
+  initClosed : InitClosed prog
+  initNonTerm : InitNonTerminating prog
 
 end CoreFi

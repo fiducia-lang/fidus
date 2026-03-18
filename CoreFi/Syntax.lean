@@ -218,4 +218,22 @@ def hasAccess (prog : Program) (p : PDId) (m : RegionId) : Prop :=
   | some pd => m ∈ pd.memMappings
   | none    => False
 
+-- ───────────────────────────────────────────────────────────────────
+-- Process structural predicates
+-- ───────────────────────────────────────────────────────────────────
+
+/-- A process term is *closed* (no free recursion variables).
+    Closed terms never reach `.rvar` at top level because `muUnfold`
+    substitutes the binding before exposing the body.
+    For `.mu x ρ`, closedness is automatic (the binding closes x). -/
+def Proc.closed : Proc → Prop
+  | .skip | .div                  => True
+  | .rvar _                       => False
+  | .seq ρ₁ ρ₂                   => ρ₁.closed ∧ ρ₂.closed
+  | .evtPfx _ k                  => k.closed
+  | .guard _ ρ                   => ρ.closed
+  | .extChoice ρ₁ ρ₂             => ρ₁.closed ∧ ρ₂.closed
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.closed ∧ ρ₂.closed ∧ ρ_d.closed
+  | .mu _ _                      => True
+
 end CoreFi

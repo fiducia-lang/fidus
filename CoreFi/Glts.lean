@@ -165,6 +165,33 @@ def Reachable (prog : Program) (N : CapacityFn) (gs₀ gs : GlobalState) : Prop 
   ∃ αs, GlobalTrs prog N gs₀ αs gs
 
 -- ───────────────────────────────────────────────────────────────────
+-- §5.4.6a  Post-constructor initial state
+-- ───────────────────────────────────────────────────────────────────
+
+/-- Initial local store: the result of running a PD's constructor.
+    Abstractly, this is a given assignment from slot indices to values.
+    In the mechanisation, each PD declaration carries an `init` process;
+    the initial store is the store produced after the constructor finishes.
+
+    For the formal model, we parameterise by an `initStore` function
+    that maps each PD to its post-constructor local store. -/
+abbrev InitStoreFn := PDId → LocalStore
+
+/-- Post-constructor initial global state.
+    - Each PD `p` starts at its declared `init` process with its post-constructor store.
+    - Channel buffers start at `Γ₀` (the post-constructor buffer state — may be non-empty
+      if constructors enqueue initial values).
+
+    On a single-processor system, constructors run sequentially before the main loop
+    begins, so `gs₀` is fully determined. -/
+def initGlobalState (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) : GlobalState where
+  localStates := fun p =>
+    match prog.pdDecl.lookup p with
+    | some pd => ⟨pd.init, initStore p⟩
+    | none    => ⟨.skip, LocalStore.empty⟩
+  chanBuf := Γ₀
+
+-- ───────────────────────────────────────────────────────────────────
 -- §5.4.7  (G-Coh) — channel buffer coherence
 -- ───────────────────────────────────────────────────────────────────
 
