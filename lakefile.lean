@@ -14,10 +14,10 @@ package «CoreFi»
     lake build             -- compiles the project
 -/
 require mathlib from git
-  "https://github.com/leanprover-community/mathlib4" @ "v4.29.0-rc6"
+  "https://github.com/leanprover-community/mathlib4" @ "6cf3ab1c11e19e328c2e535bdd32d66dc7842fb5"
 
 require cslib from git
-  "https://github.com/leanprover/cslib" @ "v4.29.0-rc6"
+  "https://github.com/fiducia-lang/cslib" @ "feat/timed-automata"
 
 lean_lib «CoreFi» where
   roots := #[`CoreFi]

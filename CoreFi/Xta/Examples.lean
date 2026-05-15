@@ -1,5 +1,7 @@
 import CoreFi.Xta.Syntax
 import CoreFi.Xta.Semantics
+import Mathlib.Tactic.FinCases
+open Cslib.TimedAutomata
 
 /-!
 # XTA Smoke Test: Two PDs + One Async Channel Buffer
@@ -46,11 +48,11 @@ def c_out : XtaChanId := ⟨1⟩   -- Buffer → PD
 /-- Sender: Idle →[c_in!]→ Done. No clock constraints. -/
 def senderTemplate : XtaTemplate 1 SenderLoc where
   locKind   := fun _ => .normal
-  invariant := fun _ => ClockConstraint.top 1
+  invariant := fun _ => ClockConstraint.top
   init      := .Idle
   edges     := [{
     source     := .Idle
-    clockGuard := ClockConstraint.top 1
+    clockGuard := ClockConstraint.top
     dataGuard  := fun _ => true
     sync       := some (c_in, .send)
     updates    := []
@@ -59,17 +61,17 @@ def senderTemplate : XtaTemplate 1 SenderLoc where
 /-- Buffer: Empty →[c_in?]→ Full →[c_out!]→ Empty. -/
 def bufferTemplate : XtaTemplate 1 BufferLoc where
   locKind   := fun _ => .normal
-  invariant := fun _ => ClockConstraint.top 1
+  invariant := fun _ => ClockConstraint.top
   init      := .Empty
   edges     := [
     { source     := .Empty
-      clockGuard := ClockConstraint.top 1
+      clockGuard := ClockConstraint.top
       dataGuard  := fun _ => true
       sync       := some (c_in, .recv)
       updates    := []
       target     := .Full },
     { source     := .Full
-      clockGuard := ClockConstraint.top 1
+      clockGuard := ClockConstraint.top
       dataGuard  := fun _ => true
       sync       := some (c_out, .send)
       updates    := []
@@ -78,11 +80,11 @@ def bufferTemplate : XtaTemplate 1 BufferLoc where
 /-- Receiver: Idle →[c_out?]→ Done. -/
 def receiverTemplate : XtaTemplate 1 ReceiverLoc where
   locKind   := fun _ => .normal
-  invariant := fun _ => ClockConstraint.top 1
+  invariant := fun _ => ClockConstraint.top
   init      := .Idle
   edges     := [{
     source     := .Idle
-    clockGuard := ClockConstraint.top 1
+    clockGuard := ClockConstraint.top
     dataGuard  := fun _ => true
     sync       := some (c_out, .recv)
     updates    := []
@@ -128,23 +130,25 @@ def eRecv    : Fin (pingPongNet.instances.get iBuffer).template.edges.length  :=
 /-- The `SyncEnabled` witness for the c_in sync at `s₀`. -/
 def sync_enabled_s₀ : SyncEnabled s₀ iSender iBuffer eSend eRecv where
   hNeq    := by decide
-  hSrcI   := by decide
-  hSrcJ   := by decide
+  hSrcI   := by rfl
+  hSrcJ   := by rfl
   hSync   := by decide
-  hClkGI  := trivial  -- ClockConstraint.top always satisfied
-  hClkGJ  := trivial
+  hClkGI  := ClockConstraint.sat_top _  -- ClockConstraint.top always satisfied
+  hClkGJ  := ClockConstraint.sat_top _
   hDatGI  := by decide
   hDatGJ  := by decide
   hComm   := by
-    intro ⟨i, hi⟩
-    -- s₀ has all normal locations; no template is committed.
-    fin_cases i <;>
-      simp [XtaTemplate.isCommitted, senderTemplate, bufferTemplate, receiverTemplate,
-            XtaState.init] at hi
+    intro ⟨k, hk⟩
+    -- s₀ has all normal locations; no template is committed → hk is False by simp.
+    fin_cases k <;> simp [XtaTemplate.isCommitted, pingPongNet, senderTemplate, bufferTemplate,
+                          receiverTemplate, XtaState.init, s₀] at hk
 
 /-- Target invariants both hold after the c_in sync (all invariants are ⊤). -/
 def sync_tgt_inv_s₀ : tgtInvSatSynced pingPongNet s₀ iSender iBuffer eSend eRecv := by
-  constructor <;> exact trivial
+  unfold tgtInvSatSynced
+  simp only [pingPongNet, iSender, iBuffer, eSend, eRecv, s₀, XtaState.init,
+             applyUpdates, senderTemplate, bufferTemplate]
+  exact ⟨ClockConstraint.sat_top _, ClockConstraint.sat_top _⟩
 
 /-- From `s₀`, the Sender and Buffer can synchronise on `c_in`. -/
 theorem sync_sender_buffer :
@@ -156,8 +160,9 @@ theorem sync_sender_buffer :
 theorem after_sync_locs :
     let s₁ := afterSynced pingPongNet s₀ iSender iBuffer eSend eRecv
     s₁.locs iSender = SenderLoc.Done ∧ s₁.locs iBuffer = BufferLoc.Full := by
-  constructor <;> simp [afterSynced, XtaState.updateTwoInstances, applyUpdates,
-                         senderTemplate, bufferTemplate, iSender, iBuffer, eSend, eRecv,
-                         XtaState.init, s₀]
+  constructor <;>
+    simp [afterSynced, XtaState.updateTwoInstances, applyUpdates,
+          pingPongNet, senderTemplate, bufferTemplate, iSender, iBuffer, eSend, eRecv,
+          XtaState.init, s₀]
 
 end CoreFi.Xta.Examples
