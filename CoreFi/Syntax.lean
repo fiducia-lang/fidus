@@ -69,6 +69,27 @@ def Expr.var (n : ℕ) : Expr := fun σ => σ n
 def Expr.boolE (b : Bool) : Expr := fun _ => if b then "1" else ""
 
 -- ───────────────────────────────────────────────────────────────────
+-- Computation-event blocks (§4 ¶Comp events)
+-- ───────────────────────────────────────────────────────────────────
+
+/-- A single statement in a computation-event block.
+
+    Represents the normal form produced by *function summarisation*: each
+    external C call is pre-lowered to a sequence of assignments before
+    reaching CoreFi syntax.  No `call` constructor — CoreFi sees only the
+    summarised form.
+
+    See Lean4Corefi#6 (syntax) and fic#149 (compiler-side summarisation stage). -/
+inductive BlockStmt : Type where
+  /-- Assign the value of `e` (evaluated at the current local store) to slot `slot`. -/
+  | assign (slot : ℕ) (e : Expr) : BlockStmt
+  -- Note: no `deriving Repr, DecidableEq` — BlockStmt contains Expr (a function type).
+
+/-- A computation-event block: a sequence of `BlockStmt`s applied left-to-right.
+    Named blocks live in `PDDecl.comps` and are referenced by name via `Evt.comp α`. -/
+abbrev Block := List BlockStmt
+
+-- ───────────────────────────────────────────────────────────────────
 -- Channels
 -- ───────────────────────────────────────────────────────────────────
 
@@ -144,6 +165,11 @@ inductive Proc : Type where
 structure PDDecl where
   pd          : PDId
   priority    : Priority
+  /-- Named computation-event blocks: the bodies of `comp α` events in this PD.
+      Each `Evt.comp α` in `init` or `handler` must reference a key in this map.
+      Blocks contain only assignments (function calls pre-lowered by summarisation).
+      Well-formedness: see `compsWf` in `Declaration.lean`. -/
+  comps       : Finmap (fun _ : Var => Block)
   /-- Named process definitions (for recursive unrolling). -/
   procs       : Finmap (fun _ : Var => Proc)
   /-- Constructor process: runs once at startup to initialise the PD's local store.

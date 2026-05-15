@@ -3,19 +3,41 @@ import CoreFi.Syntax
 /-!
 # §5.2 Declarations — well-formedness
 
-Three declaration rules, using the `ℕ → Val` memory abstraction.
+Four declaration rules, using the `ℕ → Val` memory abstraction.
 Access rights (read/write) are enforced by the seL4 kernel, not tracked here.
 
-Each rule is a standalone predicate; `DeclWf` bundles all three:
+Each rule is a standalone predicate; `DeclWf` bundles all four:
 
 | Predicate        | Rule        | Condition                                               |
 |------------------|-------------|---------------------------------------------------------|
 | `mapWf`          | Map         | No duplicate regions in a PD's mapping list             |
 | `chanAsyncMemWf` | Chan-Async  | Sender and receiver both have access to the buffer region |
 | `chanSyncPriWf`  | Chan-Sync   | Sender priority < receiver priority                     |
+| `compsWf`        | Comps-Wf    | Every `comp α` references a declared block body         |
 -/
 
 namespace CoreFi
+
+-- ── Comps well-formedness ─────────────────────────────────────────────
+
+/-- Every `comp α` event occurring in a process `ρ` references a name in `keys`. -/
+def Proc.compsReferenced (keys : Finset Var) : Proc → Prop
+  | .skip | .div | .rvar _               => True
+  | .evtPfx (.comp α) ρ                  => α ∈ keys ∧ ρ.compsReferenced keys
+  | .evtPfx _ ρ                          => ρ.compsReferenced keys
+  | .guard _ ρ                           => ρ.compsReferenced keys
+  | .seq ρ₁ ρ₂                           => ρ₁.compsReferenced keys ∧ ρ₂.compsReferenced keys
+  | .extChoice ρ₁ ρ₂                     => ρ₁.compsReferenced keys ∧ ρ₂.compsReferenced keys
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d          =>
+      ρ₁.compsReferenced keys ∧ ρ₂.compsReferenced keys ∧ ρ_d.compsReferenced keys
+  | .mu _ ρ                              => ρ.compsReferenced keys
+
+/-- **Comps-Wf**: every `comp α` event in every PD's `init` and `handler` references
+    a block declared in that PD's `comps` map. -/
+def compsWf (prog : Program) : Prop :=
+  ∀ p : PDId, ∀ pd : PDDecl, prog.pdDecl.lookup p = some pd →
+    pd.init.compsReferenced pd.comps.keys ∧
+    pd.handler.compsReferenced pd.comps.keys
 
 -- ── Map rule ──────────────────────────────────────────────────────────
 
@@ -51,7 +73,7 @@ def chanSyncPriWf (prog : Program) : Prop :=
 
 -- ── Declaration well-formedness ────────────────────────────────────────
 
-/-- Declaration well-formedness: the three static declaration rules. -/
+/-- Declaration well-formedness: the four static declaration rules. -/
 structure DeclWf (prog : Program) : Prop where
   /-- Map: no duplicate region in any PD's mapping list. -/
   map_wf         : mapWf prog
@@ -59,5 +81,7 @@ structure DeclWf (prog : Program) : Prop where
   chan_async_mem : chanAsyncMemWf prog
   /-- Chan-Sync (priority): caller priority < callee priority. -/
   chan_sync      : chanSyncPriWf prog
+  /-- Comps-Wf: every `comp α` in every PD references a declared block body. -/
+  comps_wf       : compsWf prog
 
 end CoreFi
