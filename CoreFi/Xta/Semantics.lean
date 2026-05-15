@@ -1,11 +1,6 @@
 import CoreFi.Xta.Syntax
-
--- NOTE: Once fiducia-lang/cslib feat/timed-automata is merged, replace with:
--- import Cslib.Languages.TimedAutomata.Basic
--- import Cslib.Languages.TimedAutomata.Semantics
--- import Cslib.Foundations.Semantics.LTS.Basic
--- import Cslib.Foundations.Semantics.LTS.HasTau
--- and replace `ClockConstraint`, `ClockVal` with the real cslib types.
+import Cslib.Languages.TimedAutomata.Semantics
+import Cslib.Foundations.Semantics.LTS.Basic
 
 /-!
 # XTA Semantics
@@ -41,29 +36,9 @@ Three rules:
 -/
 
 open CoreFi.Xta
+open Cslib.TimedAutomata
 
 namespace CoreFi.Xta
-
--- ─────────────────────────────────────────────────────────────────────────────
--- §1  Clock valuation placeholders
--- ─────────────────────────────────────────────────────────────────────────────
--- NOTE: Replace with Cslib.TA.ClockVal, ClockVal.reset, ClockVal.elapse
--- once Classic TA (cslib feat/timed-automata) is available.
-
-/-- Clock valuation: total function from clock index to non-negative rational.
-    (Placeholder for `NNReal` from Classic TA.) -/
-abbrev ClockVal (n : ℕ) := Fin n → ℚ
-
-/-- Advance all clocks by `Δt`. -/
-def ClockVal.elapse {n : ℕ} (v : ClockVal n) (Δt : ℚ) : ClockVal n :=
-  fun i => v i + Δt
-
-/-- Reset the listed clocks to zero. -/
-def ClockVal.reset {n : ℕ} (v : ClockVal n) (resets : List (Fin n)) : ClockVal n :=
-  fun i => if resets.contains i then 0 else v i
-
-/-- Satisfaction of a `ClockConstraint` by a `ClockVal`. -/
-def ClockConstraint.sat {n : ℕ} (φ : ClockConstraint n) (v : ClockVal n) : Prop := φ v
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- §2  Data state update
@@ -78,8 +53,8 @@ def applyUpdateStep {n : ℕ} (step : UpdateStep)
   | .clockReset k =>
     -- Saturate k to Fin n; if n = 0, no-op.
     if hn : 0 < n then
-      let fi : Fin n := ⟨k % n, Nat.mod_lt k hn⟩
-      (ClockVal.reset v [fi], d)
+      let fi : Clock n := ⟨k % n, Nat.mod_lt k hn⟩
+      (v.reset [fi], d)
     else
       (v, d)
 
@@ -111,9 +86,9 @@ def init (net : XtaNetwork) : XtaState net where
   data := net.dataInit
 
 /-- Advance all clock valuations by `Δt`. -/
-def elapseClocks {net : XtaNetwork} (s : XtaState net) (Δt : ℚ) : XtaState net where
+def elapseClocks {net : XtaNetwork} (s : XtaState net) (Δt : NNReal) : XtaState net where
   locs := s.locs
-  clks := fun i => ClockVal.elapse (s.clks i) Δt
+  clks := fun i => (s.clks i).elapse Δt
   data := s.data
 
 /-- Update the location, clocks, and data for template `i`, leaving others unchanged. -/
@@ -154,7 +129,8 @@ end XtaState
 - `internal i eidx`: template `i` fires unsynced edge `eidx`.
 - `synced i j eidx_i eidx_j`: templates `i` and `j` fire complementary sync edges. -/
 inductive XtaLabel (net : XtaNetwork) : Type where
-  | elapse (Δt : ℚ) (hΔt : 0 ≤ Δt) : XtaLabel net
+  /-- Time elapse by `Δt : NNReal` (always ≥ 0 by construction). -/
+  | elapse (Δt : NNReal) : XtaLabel net
   | internal
       (i    : Fin net.instances.length)
       (eidx : Fin (net.instances.get i).template.edges.length)
@@ -166,7 +142,7 @@ inductive XtaLabel (net : XtaNetwork) : Type where
       : XtaLabel net
 
 /-- τ for XTA: zero-duration time elapse (the silent step). -/
-def XtaLabel.τ {net : XtaNetwork} : XtaLabel net := .elapse 0 le_refl
+def XtaLabel.τ {net : XtaNetwork} : XtaLabel net := .elapse 0
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- §5  Enabledness and state-update functions
@@ -190,7 +166,7 @@ def anyCommitted (s : XtaState net) : Prop :=
 @[inline]
 def clkSat (s : XtaState net) (i : Fin net.instances.length)
     (φ : ClockConstraint (net.instances.get i).n) : Prop :=
-  ClockConstraint.sat φ (s.clks i)
+  ClockConstraint.sat (s.clks i) φ
 
 /-- True iff all location invariants hold in state `s`. -/
 def allInvSat (s : XtaState net) : Prop :=
@@ -201,13 +177,13 @@ structure InternalEnabled (s : XtaState net)
     (i : Fin net.instances.length)
     (eidx : Fin (net.instances.get i).template.edges.length) : Prop where
   /-- Source location matches current location of template `i`. -/
-  hSrc    : (net.instances.get i).template.edges.get eidx |>.source = s.locs i
+  hSrc    : ((net.instances.get i).template.edges.get eidx).source = s.locs i
   /-- Edge has no sync action. -/
-  hNoSync : (net.instances.get i).template.edges.get eidx |>.sync = none
+  hNoSync : ((net.instances.get i).template.edges.get eidx).sync = none
   /-- Clock guard satisfied. -/
-  hClkG   : clkSat s i ((net.instances.get i).template.edges.get eidx |>.clockGuard)
+  hClkG   : clkSat s i ((net.instances.get i).template.edges.get eidx).clockGuard
   /-- Data guard satisfied. -/
-  hDatG   : (net.instances.get i).template.edges.get eidx |>.dataGuard s.data = true
+  hDatG   : ((net.instances.get i).template.edges.get eidx).dataGuard s.data = true
   /-- Committed constraint: if any template is committed, template `i` must be committed. -/
   hComm   : anyCommitted s →
             (net.instances.get i).template.isCommitted (s.locs i) = true
@@ -220,18 +196,18 @@ structure SyncEnabled (s : XtaState net)
   /-- Distinct templates. -/
   hNeq    : i ≠ j
   /-- Source locations match. -/
-  hSrcI   : (net.instances.get i).template.edges.get eidx_i |>.source = s.locs i
-  hSrcJ   : (net.instances.get j).template.edges.get eidx_j |>.source = s.locs j
+  hSrcI   : ((net.instances.get i).template.edges.get eidx_i).source = s.locs i
+  hSrcJ   : ((net.instances.get j).template.edges.get eidx_j).source = s.locs j
   /-- Sync actions are complementary on the same channel. -/
   hSync   : SyncAction.complement
-              ((net.instances.get i).template.edges.get eidx_i |>.sync)
-              ((net.instances.get j).template.edges.get eidx_j |>.sync) = true
+              ((net.instances.get i).template.edges.get eidx_i).sync
+              ((net.instances.get j).template.edges.get eidx_j).sync = true
   /-- Clock guards satisfied. -/
-  hClkGI  : clkSat s i ((net.instances.get i).template.edges.get eidx_i |>.clockGuard)
-  hClkGJ  : clkSat s j ((net.instances.get j).template.edges.get eidx_j |>.clockGuard)
+  hClkGI  : clkSat s i ((net.instances.get i).template.edges.get eidx_i).clockGuard
+  hClkGJ  : clkSat s j ((net.instances.get j).template.edges.get eidx_j).clockGuard
   /-- Data guards satisfied. -/
-  hDatGI  : (net.instances.get i).template.edges.get eidx_i |>.dataGuard s.data = true
-  hDatGJ  : (net.instances.get j).template.edges.get eidx_j |>.dataGuard s.data = true
+  hDatGI  : ((net.instances.get i).template.edges.get eidx_i).dataGuard s.data = true
+  hDatGJ  : ((net.instances.get j).template.edges.get eidx_j).dataGuard s.data = true
   /-- Committed constraint. -/
   hComm   : anyCommitted s →
             (net.instances.get i).template.isCommitted (s.locs i) = true ∨
@@ -270,9 +246,8 @@ def tgtInvSatInternal (net : XtaNetwork) (s : XtaState net)
     (eidx : Fin (net.instances.get i).template.edges.length) : Prop :=
   let edge := (net.instances.get i).template.edges.get eidx
   let ⟨newClks, _⟩ := applyUpdates edge.updates (s.clks i) s.data
-  ClockConstraint.sat
+  ClockConstraint.sat newClks
     ((net.instances.get i).template.invariant edge.target)
-    newClks
 
 /-- True iff both target invariants hold after the sync pair `i`/`j` fires. -/
 def tgtInvSatSynced (net : XtaNetwork) (s : XtaState net)
@@ -283,8 +258,8 @@ def tgtInvSatSynced (net : XtaNetwork) (s : XtaState net)
   let edgeJ := (net.instances.get j).template.edges.get eidx_j
   let ⟨newClksI, dataAfterI⟩ := applyUpdates edgeI.updates (s.clks i) s.data
   let ⟨newClksJ, _⟩          := applyUpdates edgeJ.updates (s.clks j) dataAfterI
-  ClockConstraint.sat ((net.instances.get i).template.invariant edgeI.target) newClksI ∧
-  ClockConstraint.sat ((net.instances.get j).template.invariant edgeJ.target) newClksJ
+  ClockConstraint.sat newClksI ((net.instances.get i).template.invariant edgeI.target) ∧
+  ClockConstraint.sat newClksJ ((net.instances.get j).template.invariant edgeJ.target)
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- §7  Transition relation
@@ -293,15 +268,15 @@ def tgtInvSatSynced (net : XtaNetwork) (s : XtaState net)
 /-- The transition relation for the XTA product LTS. -/
 inductive Tr (net : XtaNetwork) : XtaState net → XtaLabel net → XtaState net → Prop where
 
-  /-- **Time elapse** by `Δt ≥ 0`.
+  /-- **Time elapse** by `Δt : NNReal` (non-negative by type).
   Preconditions:
   1. No template is in a committed or urgent location.
   2. All location invariants hold at the advanced clock valuation. -/
   | elapse
-      {s : XtaState net} {Δt : ℚ} {hΔt : 0 ≤ Δt}
+      {s : XtaState net} {Δt : NNReal}
       (hUnblocked : ¬ anyTimeBlocked s)
       (hInv : allInvSat (s.elapseClocks Δt))
-      : Tr net s (.elapse Δt hΔt) (s.elapseClocks Δt)
+      : Tr net s (.elapse Δt) (s.elapseClocks Δt)
 
   /-- **Internal (unsynced) edge** fired by template `i`.
   Preconditions captured by `InternalEnabled`.
@@ -330,13 +305,9 @@ inductive Tr (net : XtaNetwork) : XtaState net → XtaLabel net → XtaState net
 -- §8  LTS instance
 -- ─────────────────────────────────────────────────────────────────────────────
 
--- NOTE: Replace with `@[lts xta_lts]` once cslib is available:
--- @[lts xta_lts]
--- def xta_lts (net : XtaNetwork) : LTS (XtaState net) (XtaLabel net) := { Tr := Tr net }
-
+open Cslib in
 /-- The XTA product LTS for a given network. -/
-def xta_lts (net : XtaNetwork) :
-    { Tr : XtaState net → XtaLabel net → XtaState net → Prop } :=
-  ⟨Tr net⟩
+def xta_lts (net : XtaNetwork) : LTS (XtaState net) (XtaLabel net) :=
+  { Tr := Tr net }
 
 end CoreFi.Xta

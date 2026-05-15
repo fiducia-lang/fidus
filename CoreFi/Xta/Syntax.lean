@@ -1,5 +1,6 @@
 import CoreFi.Util
 import Mathlib.Data.Int.Basic
+import Cslib.Languages.TimedAutomata.Basic
 
 /-!
 # XTA: UPPAAL-Flavoured Timed Automata Fragment
@@ -41,26 +42,7 @@ The following UPPAAL features are **not** needed for CoreFi and are excluded:
 * [K. G. Larsen, P. Pettersson, W. Yi, *UPPAAL in a Nutshell*][LarsenPetterssonYi97]
 -/
 
--- NOTE: Once fiducia-lang/cslib feat/timed-automata is merged, replace this section
--- with `import Cslib.Languages.TimedAutomata.Basic` and use `Cslib.TA.ClockConstraint`.
--- Until then, we provide a local placeholder that mirrors the planned API.
-section ClockConstraintPlaceholder
-
-/-- Placeholder for `Cslib.TA.ClockConstraint`.
-    Replace with the real type once Classic TA (cslib issue #1) is available.
-    A clock constraint is a conjunction of atomic constraints of the form
-    `xᵢ ⊲ c` or `xᵢ − xⱼ ⊲ c` where `⊲ ∈ {<, ≤, =, ≥, >}` and `c : ℤ`. -/
-def ClockConstraint (n : ℕ) : Type :=
-  (Fin n → ℚ) → Prop   -- checked against clock valuation; placeholder
-
-/-- Placeholder: constraint satisfied by all valuations (⊤). -/
-def ClockConstraint.top (n : ℕ) : ClockConstraint n := fun _ => True
-
-/-- Placeholder: conjunction of two constraints. -/
-def ClockConstraint.and {n : ℕ} (p q : ClockConstraint n) : ClockConstraint n :=
-  fun v => p v ∧ q v
-
-end ClockConstraintPlaceholder
+open Cslib.TimedAutomata
 
 namespace CoreFi.Xta
 
