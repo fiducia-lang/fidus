@@ -91,6 +91,17 @@ already present for Ext-Default); replace Seq-Skip with Seq-Term and drop Seq's
 `ℓ ≠ ✓` side-condition; re-word thm:deadlock-freedom's "non-terminated" via the
 predicate; note that `default Skip` is the termination idiom.
 
+**Lifecycle (grammar-enforced, Yan's preference, 2026-06-12):** the top-level
+notified loop is part of the *syntax*, not a Wf condition — the developer writes
+the notified *body*; the handler is the wrapper `handler^p ≜ μX. (ρ_notified; X)`
+(`PDDecl.handler` derives it from `PDDecl.notifiedBody`). PD retirement is
+impossible by construction; `default Skip` ends an invocation (Seq-Term recurs);
+an idle body blocks the loop top — MicroKit's wait-for-notification. The wrapper
+is exempt from `recGuarded` (not user syntax; a zero-event iteration leaves
+(σ, γ) unchanged, so the loop blocks rather than spins; `canStep`'s mu-descent
+stays sound for it). When the scheduler model lands, the wrapper migrates into a
+kernel-level G-Restart keyed on `terminated` (the paper's tracker comments).
+
 ## Side note: no STG layer between syntax and llts
 
 Considered and rejected (matches the paper's settled stance from the paper's tracker):

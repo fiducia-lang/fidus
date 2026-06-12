@@ -216,6 +216,11 @@ inductive Proc : Type where
 -- Programs and declarations
 -- ───────────────────────────────────────────────────────────────────
 
+/-- Reserved recursion variable for the grammar-enforced notified loop.
+    Not user-writable (`rvar` is not surface syntax); μ-shadowing in
+    `substProc` keeps user binders from capturing it. -/
+def notifiedVar : Var := "_notified"
+
 /-- A protection domain declaration. The paper's `(pri, irq, β, δ)` attributes:
     `irq` is modelled as an ordinary channel-shaped event in the process
     language; β and δ (budget, period) are unused by the formalism (reserved
@@ -227,13 +232,28 @@ structure PDDecl where
   procs       : Finmap (fun _ : Var => Proc)
   /-- Constructor process: runs once at startup to initialise σ₀. -/
   init        : Proc
-  /-- Event-loop handler: the process running after the constructor
-      (paper s₀ = ⟨handler, σ₀, γ₀⟩, def:local-automaton). -/
-  handler     : Proc
+  /-- Body of the `notified` entry point — what the developer writes.
+      The event-loop handler is derived by the grammar-enforced wrapper
+      `PDDecl.handler = μX. (notifiedBody; X)`: the top-level loop is part of
+      the syntax, not a well-typedness condition (decided Yan, 2026-06-12).
+      A PD therefore never retires; `default Skip` in the body ends the
+      *invocation* (Seq-Term passes to the next iteration), mirroring
+      MicroKit's `notified()` returning to the kernel. -/
+  notifiedBody : Proc
   /-- Memory mappings: the region IDs accessible to this PD.
       Access rights ω are enforced by the seL4 kernel (capability-based),
       not tracked here (paper §5.1: separation of concerns). -/
   memMappings : List RegionId
+
+/-- The event-loop handler `handler^p ≜ μX. (ρ_notified; X)` (paper
+    def:local-automaton, s₀ = ⟨handler, σ₀, γ₀⟩). Every iteration runs the
+    notified body; when the body is `terminated` (e.g. via `default Skip`),
+    Seq-Term recurs — the kernel's re-invocation, folded into the term
+    (DD-1 merged-recursion model). The wrapper is exempt from `recGuarded`
+    (it is not user syntax; a zero-event iteration leaves (σ, γ) unchanged,
+    so the loop blocks rather than spins). -/
+def PDDecl.handler (d : PDDecl) : Proc :=
+  .mu notifiedVar (.seq d.notifiedBody (.rvar notifiedVar))
 
 /-- A CoreFi program. -/
 structure Program where
