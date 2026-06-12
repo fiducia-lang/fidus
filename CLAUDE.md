@@ -27,9 +27,11 @@ Cross-repo file-name parity is load-bearing: `CoreFi/Llts.lean` ↔ `fic/src/vir
 
 CoreFi's operational semantics is stratified (paper §5.3, mirrored in code):
 
-- **`localLTS`** (`CoreFi/Llts.lean`) — per-PD local LTS. State = `(Proc, LocalStore)`. Labels = `tau | comp α | send c v | recv c v`. **No local rule produces τ** — structural reductions (`Seq-Skip`, `Rec`, `Guard-T`, `Ext-Default-Fall`) fold into the next observable event. This design choice is load-bearing for #4's bisim being one-sided in τs.
+- **`localLTS`** (`CoreFi/Llts.lean`) — per-PD local LTS, paper-faithful (reconstructed 2026-06, PR #8). State = `⟨Proc, LocalStore, ChanView⟩` (the paper's `⟨ρ, σ, γ⟩` — γ is part of the *local* state; Send/Loss/Recv are local rules over γ, lifted globally by Ileave). Labels = `Λ^p`: `PrimEvent` (`comp | send | recv | tick`) plus guarded labels `[b]ℓ` (`LocalLabel.gev`; `gmerge` flattens nesting). **There is no τ constructor at all** — τ ∉ Λ^p by definition; structural reductions (`Seq-Skip`, `Rec`, `Guard-T`, `Ext-Default`) fold into the next observable event. Ext-Default's negative premises use the stratified `canStep` (agreement lemma = metatheory-PR obligation). Parameterised by `FnEnv` (opaque `⟦g⟧`) and capacities `N : ChanId → ℕ` (source of truth `Program.capacity`). Expressions/guards are deep-embedded and evaluate over `(σ, γ)`. This design is load-bearing for #4's bisim being one-sided in τs.
 - **`altsLTS`** (`CoreFi/Alts.lean`) — abstracted local LTS. Computation events `comp α` re-labelled as τ (Hide rule), then τ-saturated.
 - **`globalLTS`** (`CoreFi/Glts.lean`) — network of PDs + channel buffers. State = `GlobalState = (LocalStates, ChanState)`. This is the **source LTS for translation validity** (#4); it is already a `Cslib.LTS` instance, no lifting needed.
+
+⚠️ **Re-alignment in progress (PR #8 onward):** `Alts`, `Glts`, and all metatheory modules predate the local-layer reconstruction and are temporarily excluded from the build (see the table in `CoreFi.lean`). Their descriptions above reflect the *old* simplified semantics until their own re-alignment PRs land. Glts must be reworked to *lift* the now-local Send/Loss/Recv (Ileave) rather than own them.
 
 ## Verification stack
 
