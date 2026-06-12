@@ -6,16 +6,36 @@ import Mathlib.Data.Finmap
 
 Paper BNF (§4 ¶Processes):
 ```
-ρ ::= Ω | Skip | evt → ρ | [b] ρ
-    | ρ₁ ⊓ ρ₂ | (ρ₁ ⊓ ρ₂) default ρ_d
+ρ ::= Ω | Skip | Stop | evt → ρ | [b] ρ
+    | ρ₁ □ ρ₂ | (ρ₁ □ ρ₂) default ρ_d
     | ρ₁; ρ₂ | μX. ρ
 ```
 where `evt ::= α | c?x | c!e` (unified event: computation event or channel event).
 
-Note: `X` (the recursion variable) is not a surface-syntax form; it appears only
-bound inside `μX.ρ`. In this mechanisation, `Proc.rvar` represents a reference to
-such a bound variable and is used solely to express the body of a `μX.ρ` term during
-substitution-based unfolding. It does not appear in any closed (well-typed) program.
+## Design notes (llts-alignment-audit.md)
+
+* **Expressions are deep-embedded** (`Expr`, `BExpr` inductives) so that guard
+  formulas can appear on transition labels (`[b]ℓ`, paper Λ^p) and syntactic
+  well-typedness (Wf3) can inspect them. Evaluation is over `(σ, γ)` — the paper's
+  `⟦e⟧_{σ,γ}` (§5.3 ¶Notation): an expression may read a value held in a channel
+  buffer in place, but never the communication state of a channel.
+* **`Stop` is operational-only**: it arises from `Skip` via the ✓-emitting Skip rule
+  and is not user-writable — mirrored by `Proc.userWritable`.
+* **`Ω` (`Proc.div`) is primitive**, standing for `μX. X`; it is the sole unguarded
+  recursion (paper §4), with its own Div rule. All other recursion must be guarded:
+  `Proc.recGuarded` requires every `rvar` to sit beneath an event prefix. The
+  predicate is conservative at `seq` (it does not credit the left component's
+  events to the right); write loops prefix-headed, `μX. evt → (…; X)`, as in all
+  paper examples.
+* **`X` (`Proc.rvar`)** is not surface syntax; it appears only bound inside `μX.ρ`
+  and is used during substitution-based unfolding.
+* The **local store** is mechanised as a total function `ℕ → Val` with default `""`,
+  standing for the paper's partial `σ : ℕ ⇀ Val` with
+  `dom(σ) = { paddr(m,i) | m ∈ M^{p,l}, i ∈ dom(m) }`; the domain discipline is
+  recovered by the Context/Declaration invariants, not by the function type.
+* The **channel-buffer view** `γ : ChanView` is a finite map from (async) channel
+  ids to FIFO queues — the paper's `γ_p : C_p ⇀ Val*` (def:local-store). Sync
+  channels are never in its domain.
 -/
 
 namespace CoreFi
@@ -38,11 +58,12 @@ structure ChanId where
 abbrev Priority := ℕ
 
 -- ───────────────────────────────────────────────────────────────────
--- Local store (simplified: ℕ → Val)
+-- Local store σ and channel-buffer view γ
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Local store: total function from slot index to value.
-    Uninitialised slots return the default value "". -/
+/-- Local store σ: total function from slot index (physical address) to value.
+    Uninitialised slots return the default value `""`.
+    Stands for the paper's partial `σ : ℕ ⇀ Val` (see module header). -/
 abbrev LocalStore := ℕ → Val
 
 /-- The empty local store. -/
@@ -52,21 +73,71 @@ def LocalStore.empty : LocalStore := fun _ => ""
 def storeUpdate (σ : LocalStore) (n : ℕ) (v : Val) : LocalStore :=
   fun m => if m = n then v else σ m
 
+/-- Channel-buffer view γ: per-channel FIFO queue over the async channels of a PD
+    (paper `γ_p : C_p ⇀ Val*`, def:local-store). Front of the list = next dequeue.
+    Sync channels are never in the domain. -/
+abbrev ChanView := Finmap (fun _ : ChanId => List Val)
+
 -- ───────────────────────────────────────────────────────────────────
--- Expressions and boolean guards
+-- Expressions and boolean guards (deep embedding)
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Expression: a function from the local store to a value. -/
-abbrev Expr := LocalStore → Val
+/-- Expression syntax. Evaluated over `(σ, γ)` — paper `⟦e⟧_{σ,γ}`. -/
+inductive Expr : Type where
+  /-- Constant value. -/
+  | const (v : Val) : Expr
+  /-- Read store slot `x`. -/
+  | var (x : ℕ) : Expr
+  /-- Read the `i`-th buffered value on channel `c` in place (head = 0).
+      Buffer contents only — never the communication state of a channel. -/
+  | bufNth (c : ChanId) (i : ℕ) : Expr
+  deriving DecidableEq, Repr
 
-/-- Constant expression. -/
-def Expr.const (v : Val) : Expr := fun _ => v
+/-- Evaluate an expression in `(σ, γ)`. Out-of-domain reads default to `""`. -/
+def Expr.eval (σ : LocalStore) (γ : ChanView) : Expr → Val
+  | .const v   => v
+  | .var x     => σ x
+  | .bufNth c i => (((γ.lookup c).getD []).getD i "")
 
-/-- Variable lookup at store slot `n`. -/
-def Expr.var (n : ℕ) : Expr := fun σ => σ n
+/-- Boolean guard syntax. Deep-embedded so guards can appear on labels (`[b]ℓ`)
+    and be inspected by Wf3 (disjointness/exhaustiveness). -/
+inductive BExpr : Type where
+  | tt  : BExpr
+  | ff  : BExpr
+  /-- Value equality of two expressions. -/
+  | eq  (e₁ e₂ : Expr) : BExpr
+  | not (b : BExpr) : BExpr
+  | and (b₁ b₂ : BExpr) : BExpr
+  | or  (b₁ b₂ : BExpr) : BExpr
+  deriving DecidableEq, Repr
 
-/-- Boolean literal as an expression ("1" = true, "" = false). -/
-def Expr.boolE (b : Bool) : Expr := fun _ => if b then "1" else ""
+/-- Evaluate a guard in `(σ, γ)` — paper `⟦b⟧_{σ,γ}`. -/
+def BExpr.eval (σ : LocalStore) (γ : ChanView) : BExpr → Bool
+  | .tt        => true
+  | .ff        => false
+  | .eq e₁ e₂  => e₁.eval σ γ == e₂.eval σ γ
+  | .not b     => !(b.eval σ γ)
+  | .and b₁ b₂ => b₁.eval σ γ && b₂.eval σ γ
+  | .or  b₁ b₂ => b₁.eval σ γ || b₂.eval σ γ
+
+-- ───────────────────────────────────────────────────────────────────
+-- Computation event bodies (paper Table 1: Block α)
+-- ───────────────────────────────────────────────────────────────────
+
+/-- One statement of a computation event block (paper `Block α` BNF):
+    assignment or external function call. -/
+inductive Stmt : Type where
+  /-- `x ← e`: assign expression `e` to store slot `x` (Evt-Assign). -/
+  | assign (x : ℕ) (e : Expr) : Stmt
+  /-- `call(g, x̄)`: external function call; `g` names the function in the
+      external implementation, `args` are slot addresses passed by reference
+      (Evt-Call; the semantics of `g` is an opaque parameter of the LTS). -/
+  | call (g : Var) (args : List ℕ) : Stmt
+  deriving DecidableEq, Repr
+
+/-- A computation event body: a sequence of statements (Evt-Seq threads the
+    store left-to-right; γ is read-only for computation). -/
+abbrev Block := List Stmt
 
 -- ───────────────────────────────────────────────────────────────────
 -- Channels
@@ -86,28 +157,30 @@ inductive ChanKind : Type where
   | .async => false
   | .sync  => true
 
-/-- A declared channel. -/
+/-- A declared channel. `capacity` is the buffer bound N_c (async; Wf1 requires
+    `N_c ≥ 1`). Sync channels have no buffer; their capacity field is unused. -/
 structure Chan where
   id       : ChanId
   kind     : ChanKind
   sender   : PDId
   receiver : PDId
+  capacity : ℕ
   deriving DecidableEq, Repr
 
 -- ───────────────────────────────────────────────────────────────────
 -- Unified event (evt)
 -- ───────────────────────────────────────────────────────────────────
 
-/-- A unified event: either a computation event or a channel event.
-    Matches the paper BNF: `evt ::= α | c?x | c!e`. -/
+/-- A unified event: computation event or channel event.
+    Paper BNF: `evt ::= α | c?x | c!e`. -/
 inductive Evt : Type where
-  /-- Computation event `α` (abstract named statement block). -/
-  | comp : Var → Evt
+  /-- Computation event `α`: a named statement block. -/
+  | comp (name : Var) (body : Block) : Evt
   /-- Channel send `c ! e`. -/
-  | send : ChanId → Expr → Evt
-  /-- Channel receive `c ? n`; binds received value to store slot `n`. -/
-  | recv : ChanId → ℕ → Evt
-  -- Note: no `deriving Repr, DecidableEq` — Evt contains Expr (a function type)
+  | send (c : ChanId) (e : Expr) : Evt
+  /-- Channel receive `c ? x`; binds the received value to store slot `x`. -/
+  | recv (c : ChanId) (x : ℕ) : Evt
+  deriving DecidableEq, Repr
 
 -- ───────────────────────────────────────────────────────────────────
 -- Process syntax (ρ)
@@ -115,47 +188,50 @@ inductive Evt : Type where
 
 /-- CoreFi process terms. -/
 inductive Proc : Type where
-  /-- Skip (terminated). -/
+  /-- Skip — successful termination; emits ✓ and becomes `stop`. -/
   | skip : Proc
-  /-- Ω — divergence (≜ μX. X). -/
+  /-- Stop — terminated process. Operational-only: arises from `skip` via the
+      Skip rule; not user-writable (`Proc.userWritable`). -/
+  | stop : Proc
+  /-- Ω — divergence (≜ μX. X), the sole unguarded recursion; emits `hang`. -/
   | div  : Proc
   /-- Sequential composition `ρ₁; ρ₂`. -/
   | seq  : Proc → Proc → Proc
-  /-- Event prefixing `evt → ρ` (computation event or channel event). -/
+  /-- Event prefixing `evt → ρ`. -/
   | evtPfx : Evt → Proc → Proc
-  /-- Guarded process `[b] ρ`: fires τ when b evaluates to true. -/
-  | guard : Expr → Proc → Proc
-  /-- Binary external choice `ρ₁ ⊓ ρ₂`. -/
+  /-- Guarded process `[b] ρ`: fires only when `b` holds, atomically with the
+      first event of `ρ` (Guard-T, label `[b]·ℓ`); blocks while `b` is false. -/
+  | guard : BExpr → Proc → Proc
+  /-- Binary external choice `ρ₁ □ ρ₂`. -/
   | extChoice : Proc → Proc → Proc
-  /-- Default external choice `(ρ₁ ⊓ ρ₂) default ρ_d`. -/
+  /-- Default external choice `(ρ₁ □ ρ₂) default ρ_d`. -/
   | extChoiceDefault : Proc → Proc → Proc → Proc
-  /-- Named recursion `μX. ρ`. -/
+  /-- Named recursion `μX. ρ`. Must be guarded (`Proc.recGuarded`). -/
   | mu : Var → Proc → Proc
-  /-- Bound variable reference `X` inside `μX.ρ`.
-      Not a surface-syntax form; used only as the body of a μ-term during unfolding.
-      Does not appear in any closed (well-typed) program. -/
+  /-- Bound variable reference `X` inside `μX.ρ`. Not surface syntax. -/
   | rvar : Var → Proc
 
 -- ───────────────────────────────────────────────────────────────────
 -- Programs and declarations
 -- ───────────────────────────────────────────────────────────────────
 
-/-- A protection domain declaration. -/
+/-- A protection domain declaration. The paper's `(pri, irq, β, δ)` attributes:
+    `irq` is modelled as an ordinary channel-shaped event in the process
+    language; β and δ (budget, period) are unused by the formalism (reserved
+    for the timing extension) and therefore not carried here. -/
 structure PDDecl where
   pd          : PDId
   priority    : Priority
   /-- Named process definitions (for recursive unrolling). -/
   procs       : Finmap (fun _ : Var => Proc)
-  /-- Constructor process: runs once at startup to initialise the PD's local store.
-      After the constructor completes, the PD enters the event loop (`handler`). -/
+  /-- Constructor process: runs once at startup to initialise σ₀. -/
   init        : Proc
-  /-- Event-loop handler: the main process that runs after the constructor.
-      Typically a μ-loop over a recv-choice: `μX. (c₁?x₁ → body₁ ; X) ⊓ …`.
-      May also terminate (reach `.skip`) if the PD is done. -/
+  /-- Event-loop handler: the process running after the constructor
+      (paper s₀ = ⟨handler, σ₀, γ₀⟩, def:local-automaton). -/
   handler     : Proc
   /-- Memory mappings: the region IDs accessible to this PD.
-      Access rights are enforced by the seL4 kernel (capability-based),
-      not tracked here. The Map rule (DeclWf.mapWf) ensures no duplicates. -/
+      Access rights ω are enforced by the seL4 kernel (capability-based),
+      not tracked here (paper §5.1: separation of concerns). -/
   memMappings : List RegionId
 
 /-- A CoreFi program. -/
@@ -170,6 +246,12 @@ structure Program where
 /-- Set of declared PD ids. -/
 @[simp] def Program.pds (prog : Program) : Finset PDId :=
   prog.pdDecl.keys
+
+/-- Buffer bound N_c of channel `c` (0 when undeclared). -/
+def Program.capacity (prog : Program) (c : ChanId) : ℕ :=
+  match prog.chanDecl.lookup c with
+  | some ch => ch.capacity
+  | none    => 0
 
 def asyncFilter (decl : Finmap (fun _ : ChanId => Chan)) (c : ChanId) : Bool :=
   match decl.lookup c with
@@ -227,11 +309,50 @@ def hasAccess (prog : Program) (p : PDId) (m : RegionId) : Prop :=
 -- Process structural predicates
 -- ───────────────────────────────────────────────────────────────────
 
+/-- User-writable terms: everything except the operational-only `stop`
+    (and the unfolding-only `rvar`, which may appear only μ-bound — that side
+    is covered by `closed`). -/
+def Proc.userWritable : Proc → Prop
+  | .skip | .div | .rvar _       => True
+  | .stop                        => False
+  | .seq ρ₁ ρ₂                   => ρ₁.userWritable ∧ ρ₂.userWritable
+  | .evtPfx _ k                  => k.userWritable
+  | .guard _ ρ                   => ρ.userWritable
+  | .extChoice ρ₁ ρ₂             => ρ₁.userWritable ∧ ρ₂.userWritable
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.userWritable ∧ ρ₂.userWritable ∧ ρ_d.userWritable
+  | .mu _ ρ                      => ρ.userWritable
+
+/-- Guarded recursion (paper §4): every `rvar` lies beneath an event prefix, so
+    each unfolding performs at least one event before recurring. Conservative at
+    `seq`: the left component's events are not credited to the right — write
+    loops prefix-headed (`μX. evt → (…; X)`), as the paper's examples do. -/
+def Proc.recGuarded : Proc → Prop
+  | .skip | .stop | .div         => True
+  | .rvar _                      => False
+  | .evtPfx _ _                  => True
+  | .guard _ ρ                   => ρ.recGuarded
+  | .seq ρ₁ ρ₂                   => ρ₁.recGuarded ∧ ρ₂.recGuarded
+  | .extChoice ρ₁ ρ₂             => ρ₁.recGuarded ∧ ρ₂.recGuarded
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.recGuarded ∧ ρ₂.recGuarded ∧ ρ_d.recGuarded
+  | .mu _ ρ                      => ρ.recGuarded
+
+/-- All μ-binders in the term have guarded bodies (`recGuarded` checked at every
+    `mu`, recursively). This is the grammatical guardedness condition of §4;
+    it stratifies Ext-Default's negative premises (Bol–Groote). -/
+def Proc.allMuGuarded : Proc → Prop
+  | .skip | .stop | .div | .rvar _ => True
+  | .seq ρ₁ ρ₂                   => ρ₁.allMuGuarded ∧ ρ₂.allMuGuarded
+  | .evtPfx _ k                  => k.allMuGuarded
+  | .guard _ ρ                   => ρ.allMuGuarded
+  | .extChoice ρ₁ ρ₂             => ρ₁.allMuGuarded ∧ ρ₂.allMuGuarded
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.allMuGuarded ∧ ρ₂.allMuGuarded ∧ ρ_d.allMuGuarded
+  | .mu _ ρ                      => ρ.recGuarded ∧ ρ.allMuGuarded
+
 /-- Every `rvar` in ρ belongs to the allowed set (given as a predicate).
     This is the core notion for tracking free recursion variables through
     mu bindings: at each `μ y. ρ`, the binder `y` is added to the allowed set. -/
 def Proc.closedIn (allowed : Var → Prop) : Proc → Prop
-  | .skip | .div                  => True
+  | .skip | .stop | .div          => True
   | .rvar y                       => allowed y
   | .seq ρ₁ ρ₂                   => ρ₁.closedIn allowed ∧ ρ₂.closedIn allowed
   | .evtPfx _ k                  => k.closedIn allowed
@@ -240,11 +361,9 @@ def Proc.closedIn (allowed : Var → Prop) : Proc → Prop
   | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.closedIn allowed ∧ ρ₂.closedIn allowed ∧ ρ_d.closedIn allowed
   | .mu y ρ                      => ρ.closedIn (fun z => allowed z ∨ z = y)
 
-/-- A process is *closed under* variable `x`: every free `rvar` is `x`.
-    Non-mu cases match the old definition exactly; the mu case properly
-    adds the binder to the allowed set via `closedIn`. -/
+/-- A process is *closed under* variable `x`: every free `rvar` is `x`. -/
 def Proc.closedUnder (x : Var) : Proc → Prop
-  | .skip | .div                  => True
+  | .skip | .stop | .div          => True
   | .rvar y                       => y = x
   | .seq ρ₁ ρ₂                   => ρ₁.closedUnder x ∧ ρ₂.closedUnder x
   | .evtPfx _ k                  => k.closedUnder x
@@ -253,10 +372,9 @@ def Proc.closedUnder (x : Var) : Proc → Prop
   | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.closedUnder x ∧ ρ₂.closedUnder x ∧ ρ_d.closedUnder x
   | .mu y ρ                      => ρ.closedIn (fun z => z = x ∨ z = y)
 
-/-- A process term is *closed* (no free recursion variables).
-    For `.mu x ρ`, closedness requires the body to have at most `rvar x`. -/
+/-- A process term is *closed* (no free recursion variables). -/
 def Proc.closed : Proc → Prop
-  | .skip | .div                  => True
+  | .skip | .stop | .div          => True
   | .rvar _                       => False
   | .seq ρ₁ ρ₂                   => ρ₁.closed ∧ ρ₂.closed
   | .evtPfx _ k                  => k.closed
@@ -270,7 +388,7 @@ def Proc.closed : Proc → Prop
 theorem Proc.closedIn_mono {P Q : Var → Prop} (hPQ : ∀ z, P z → Q z)
     (ρ : Proc) (h : ρ.closedIn P) : ρ.closedIn Q := by
   induction ρ generalizing P Q with
-  | skip | div => trivial
+  | skip | stop | div => trivial
   | rvar y => exact hPQ y h
   | seq _ _ ih₁ ih₂ => exact ⟨ih₁ hPQ h.1, ih₂ hPQ h.2⟩
   | evtPfx _ _ ih => exact ih hPQ h
@@ -280,12 +398,11 @@ theorem Proc.closedIn_mono {P Q : Var → Prop} (hPQ : ∀ z, P z → Q z)
   | mu y _ ih =>
     exact ih (fun z hz => hz.elim (fun hp => Or.inl (hPQ z hp)) Or.inr) h
 
-/-- `closedUnder x ρ` is equivalent to `closedIn (· = x) ρ`. They are defined
-    by separate recursions but compute the same predicate. -/
+/-- `closedUnder x ρ` is equivalent to `closedIn (· = x) ρ`. -/
 theorem Proc.closedUnder_iff_closedIn (x : Var) (ρ : Proc) :
     ρ.closedUnder x ↔ ρ.closedIn (· = x) := by
   induction ρ with
-  | skip | div | rvar _ => simp [closedUnder, closedIn]
+  | skip | stop | div | rvar _ => simp [closedUnder, closedIn]
   | seq _ _ ih₁ ih₂ => simp [closedUnder, closedIn, ih₁, ih₂]
   | evtPfx _ _ ih => simp [closedUnder, closedIn, ih]
   | guard _ _ ih => simp [closedUnder, closedIn, ih]
@@ -297,16 +414,13 @@ theorem Proc.closedUnder_iff_closedIn (x : Var) (ρ : Proc) :
 theorem Proc.closed_iff_closedIn (ρ : Proc) :
     ρ.closed ↔ ρ.closedIn (fun _ => False) := by
   induction ρ with
-  | skip | div | rvar _ => simp [closed, closedIn]
+  | skip | stop | div | rvar _ => simp [closed, closedIn]
   | seq _ _ ih₁ ih₂ => simp [closed, closedIn, ih₁, ih₂]
   | evtPfx _ _ ih => simp [closed, closedIn, ih]
   | guard _ _ ih => simp [closed, closedIn, ih]
   | extChoice _ _ ih₁ ih₂ => simp [closed, closedIn, ih₁, ih₂]
   | extChoiceDefault _ _ _ ih₁ ih₂ ih₃ => simp [closed, closedIn, ih₁, ih₂, ih₃]
   | mu y _ _ =>
-    -- closed (.mu y ρ) = closedUnder y ρ ↔ closedIn (· = y) ρ  (closedUnder_iff_closedIn)
-    -- closedIn (fun _ => False) (.mu y ρ) = closedIn (fun z => False ∨ z = y) ρ
-    --   = closedIn (· = y) ρ
     simp only [closed, closedIn]
     constructor
     · intro h
@@ -320,7 +434,7 @@ theorem Proc.closed_iff_closedIn (ρ : Proc) :
 theorem Proc.closed_implies_closedUnder {x : Var} {ρ : Proc} (h : ρ.closed) :
     ρ.closedUnder x := by
   induction ρ with
-  | skip | div => trivial
+  | skip | stop | div => trivial
   | rvar _ => exact absurd h id
   | seq _ _ ih₁ ih₂ => exact ⟨ih₁ h.1, ih₂ h.2⟩
   | evtPfx _ _ ih => exact ih h
@@ -328,9 +442,6 @@ theorem Proc.closed_implies_closedUnder {x : Var} {ρ : Proc} (h : ρ.closed) :
   | extChoice _ _ ih₁ ih₂ => exact ⟨ih₁ h.1, ih₂ h.2⟩
   | extChoiceDefault _ _ _ ih₁ ih₂ ih₃ => exact ⟨ih₁ h.1, ih₂ h.2.1, ih₃ h.2.2⟩
   | mu y _ _ =>
-    -- h : closedUnder y ρ_body
-    -- Goal : closedIn (fun z => z = x ∨ z = y) ρ_body
-    -- Step: closedUnder y → closedIn (· = y) → closedIn (fun z => z = x ∨ z = y)
     have h' := (Proc.closedUnder_iff_closedIn y _).mp h
     exact Proc.closedIn_mono (fun z hz => Or.inr hz) _ h'
 
