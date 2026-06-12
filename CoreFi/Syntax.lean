@@ -230,7 +230,10 @@ structure PDDecl where
   priority    : Priority
   /-- Named process definitions (for recursive unrolling). -/
   procs       : Finmap (fun _ : Var => Proc)
-  /-- Constructor process: runs once at startup to initialise σ₀. -/
+  /-- Constructor (`init` entry point): executes *before* `notified` and
+      exactly once — **not** wrapped in a loop. It is outside the llts:
+      σ₀ is the store it produces (paper def:local-automaton,
+      s₀ = ⟨handler, σ₀, γ₀⟩). -/
   init        : Proc
   /-- Body of the `notified` entry point — what the developer writes.
       The event-loop handler is derived by the grammar-enforced wrapper
