@@ -5,7 +5,8 @@ import Cslib.Foundations.Semantics.LTS.Basic
 # §5.3 Local Labelled Transition System (llts)
 
 Paper-faithful local LTS for a single protection domain (def:local-automaton,
-def:local-store, Tables 1–2). Reconstruction per `llts-alignment-audit.md`.
+def:local-store, Tables 1–2), reconstructed per `llts-alignment-audit.md` and
+the ✓-removal decision (Yan, 2026-06-12; see below).
 
 ## Local state (def:local-store)
 
@@ -13,27 +14,48 @@ def:local-store, Tables 1–2). Reconstruction per `llts-alignment-audit.md`.
 γ is *part of the local state*: Send/Loss/Recv are **local** rules over γ
 (lifted to the global level by Ileave-L/R; G-Coh keeps γ_p = Γ|_{C_p}).
 
-## Labels (Λ^p = Σ^p ∪ { [b]ℓ }) — τ ∉ Λ^p
+## Labels (Λ^p = Σ^p ∪ { [b]ℓ }) — no unobservable events at all
 
 ```
-ℓ  ::= α | c!v | c?v | ✓        (PrimEvent, the paper's Σ^p)
+ℓ  ::= α | c!v | c?v             (PrimEvent, the paper's Σ^p)
 λ  ::= ℓ | [b]ℓ                  (LocalLabel, the paper's Λ^p)
 ```
 
-There is **no τ constructor at all**: the paper's alphabet excludes τ by
-definition (§5.3), and every structural reduction (Seq-Skip, Rec, Guard-T,
-Ext-Default) folds into the first event of its continuation. τ first appears
-at the alts level, where the Hide rule re-labels computation events — the alts
-will use its own label type.
+Neither τ **nor ✓** exists in the label set (✓-removal decided Yan,
+2026-06-12, superseding audit items B2/C6/D1 and questions Q1/Q2):
+
+* τ ∉ Λ^p — every structural reduction (Seq-Term, Rec, Guard-T, Ext-Default)
+  folds into the first event of its continuation; τ first appears at the alts
+  level (Hide rule, own label type).
+* ✓ ∉ Λ^p — **termination is a predicate, not an event** (`terminated`).
+  `Skip` is simply a terminal term with no transitions. Sequential composition
+  detects left-termination by the predicate (Seq-Term), so Seq needs no
+  `ℓ ≠ ✓` side-condition, and no `Stop` term exists.
 
 Guard-T produces the *guarded label* `[b]·ℓ`; nested guards flatten by
 conjunction via the guard merge (`gmerge`): `[b]·([b']ℓ) = [b∧b']ℓ`.
 
-## Rules (paper Table 2)
+## Terminated vs stuck
 
-Skip (✓ → Stop), Div, Evt, Send, Loss, Recv, Guard-T,
+Three disjoint classes of quiet-ness for a local state ⟨ρ, σ, γ⟩:
+
+1. **can step** — `canStep` holds: some rule fires.
+2. **terminated** — `terminated` holds: the process has *successfully
+   finished*; no transition is expected. `terminated → ¬canStep`
+   (`terminated_not_canStep`). A top-level `(ρ₁ □ ρ₂) default Skip` whose
+   branches are stuck is *terminated*, not deadlocked — Deadlock Freedom
+   quantifies over non-terminated configurations only.
+3. **blocked** — neither: e.g. a recv on an empty buffer, or a send on a sync
+   channel awaiting rendezvous. Locally quiet, resolved (or indicted) at the
+   global level: a blocked recv is re-enabled when a sender fills the buffer;
+   a configuration of non-terminated, permanently blocked PDs is exactly what
+   thm:deadlock-freedom rules out for well-typed programs.
+
+## Rules (paper Table 2, post ✓-removal)
+
+Div, Evt, Send, Loss, Recv, Guard-T,
 ExtL, ExtR, ExtDefault-L, ExtDefault-R, Ext-Default,
-Seq (ℓ ≠ ✓), Seq-Skip, Rec.
+Seq, Seq-Term, Rec.   (No Skip rule — `Skip` is terminal.)
 
 Sync channels have **no local rule** (paper: deferred to G-Sync, which matches
 both endpoints' terms at the rendezvous). The local Send/Loss/Recv rules require
@@ -47,28 +69,21 @@ The transition relation is parameterised by:
 * `N : ChanId → ℕ` — buffer bounds N_c (single source of truth:
   `Program.capacity`).
 
-## Negative premises (Ext-Default)
+## Stratified predicates (Ext-Default, Seq-Term)
 
-`Ext-Default` requires both branches stuck (`⟨ρᵢ⟩ -̸→`). A direct negative
+`Ext-Default` requires both branches stuck (`⟨ρᵢ⟩ -̸→`); a direct negative
 occurrence of `LocalTr` in its own constructor is not a valid inductive, so —
-exactly as the paper argues via Bol–Groote stratification — stuck-ness is
-decided by structural descent: `canStep` computes enabledness by recursion on
-the term (guardedness of recursion makes the `mu` case sound). The agreement
-lemma `canStep ↔ ∃ λ s', LocalTr …` (under `recGuarded`/`userWritable`) is a
-proof obligation for the metatheory PR.
+exactly as the paper argues via Bol–Groote stratification — enabledness
+(`canStep`) and termination (`terminated`) are computed by mutual structural
+descent on the term (guardedness of recursion makes the `mu` cases sound).
+Per the design decision, termination *propagates through a default choice*:
+`(ρ₁ □ ρ₂) default ρ_d` is terminated iff both branches are stuck and ρ_d is
+terminated — the "nothing enabled → done" exit idiom. Plain `□` never
+terminates: termination through a choice goes only via the default escape.
 
-## Paper questions surfaced by this reconstruction (to raise on the paper's repository)
-
-* **Q1 (Seq-Skip shape)**: Seq-Skip handles a *syntactically* `Skip` left
-  component only. A left component that merely *terminates* without being the
-  literal `Skip` — e.g. the residual `(Skip; Skip); ρ`, or `[b] Skip; ρ` — emits
-  ✓-shaped labels that Seq's `ℓ ≠ ✓` side-condition blocks, leaving a stuck
-  state the paper presumably does not intend. Mirrored faithfully here;
-  `canStep` follows the same reading.
-* **Q2 (Seq side-condition vs guarded ✓)**: with guarded labels, `[b]✓` (from
-  `[b] Skip`) is syntactically ≠ ✓ but semantically a termination signal. We
-  read the side-condition as "the *base* of ℓ is not ✓" (`¬ℓ.isTick`); the
-  paper should say so explicitly.
+The agreement lemma `canStep ↔ ∃ λ s', LocalTr …` (under `recGuarded`) is a
+proof obligation for the metatheory PR; `terminated_not_canStep` is proved
+here.
 -/
 
 namespace CoreFi
@@ -92,13 +107,12 @@ def LocalState.init (ρ₀ : Proc) (σ₀ : LocalStore) (γ₀ : ChanView) : Loc
 -- §5.3.2  Labels:  Σ^p (PrimEvent) and Λ^p (LocalLabel)
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The paper's event alphabet Σ^p: computation events, channel events,
-    and termination ✓. No τ — by definition (§5.3). -/
+/-- The paper's event alphabet Σ^p: computation and channel events only.
+    No τ and no ✓ — the llts has no unobservable events (see header). -/
 inductive PrimEvent : Type where
   | comp (name : Var)           : PrimEvent
   | send (c : ChanId) (v : Val) : PrimEvent
   | recv (c : ChanId) (v : Val) : PrimEvent
-  | tick                        : PrimEvent   -- ✓
   deriving DecidableEq, Repr
 
 /-- The paper's label set Λ^p = Σ^p ∪ { [b]ℓ }: plain or guard-annotated events.
@@ -113,12 +127,6 @@ inductive LocalLabel : Type where
 def LocalLabel.base : LocalLabel → PrimEvent
   | .ev ℓ    => ℓ
   | .gev _ ℓ => ℓ
-
-/-- Whether the label's base event is termination ✓ (see header Q2). -/
-def LocalLabel.isTick (l : LocalLabel) : Prop := l.base = .tick
-
-instance : DecidablePred LocalLabel.isTick := fun l =>
-  inferInstanceAs (Decidable (l.base = .tick))
 
 /-- Guard merge `[b]·ℓ` (paper §5.3 ¶Notation): annotate, flattening nested
     guards by conjunction — `[b]·ℓ = [b]ℓ`, `[b]·([b']ℓ₀) = [b∧b']ℓ₀`. -/
@@ -153,7 +161,6 @@ def Block.effect (env : FnEnv) (blk : Block) (σ : LocalStore) (γ : ChanView) :
 /-- Substitute `X ↦ ρ_sub` in `ρ`. -/
 def substProc (x : Var) (ρ_sub : Proc) : Proc → Proc
   | .skip                       => .skip
-  | .stop                       => .stop
   | .div                        => .div
   | .seq ρ₁ ρ₂                  => .seq (substProc x ρ_sub ρ₁) (substProc x ρ_sub ρ₂)
   | .evtPfx e k                 => .evtPfx e (substProc x ρ_sub k)
@@ -169,50 +176,100 @@ def substProc (x : Var) (ρ_sub : Proc) : Proc → Proc
   | .rvar y                     => if x == y then ρ_sub else .rvar y
 
 -- ───────────────────────────────────────────────────────────────────
--- §5.3.5  Enabledness (stratified stuck-ness for Ext-Default)
+-- §5.3.5  Enabledness and termination (mutually stratified)
 -- ───────────────────────────────────────────────────────────────────
 
-/-- `canStep N σ γ tickOK ρ`: ρ has an enabled transition in `(σ, γ)`;
-    when `tickOK = false`, only transitions whose base label is not ✓ count
-    (Seq's side-condition). Structural-descent rendering of the paper's
-    `⟨ρ, σ, γ⟩ -̸→` (Bol–Groote stratification): the `mu` case descends into
-    the body without unfolding, which is sound for guarded recursion
-    (`recGuarded`: no `rvar` at a branch head). Agreement with `LocalTr` is a
-    stated obligation for the metatheory PR (see module header). -/
-def canStep (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) :
-    (tickOK : Bool) → Proc → Prop
-  | tickOK, .skip => tickOK = true
-  | _, .stop      => False
-  | _, .div       => True
-  | _, .rvar _    => False
-  | _, .evtPfx (.comp _ _) _ => True
-  | _, .evtPfx (.send c _) _ => ∃ q, γ.lookup c = some q ∧ q.length ≤ N c
-  | _, .evtPfx (.recv c _) _ => ∃ v q', γ.lookup c = some (v :: q')
-  | tickOK, .guard b ρ => b.eval σ γ = true ∧ canStep N σ γ tickOK ρ
-  | tickOK, .extChoice ρ₁ ρ₂ =>
-      canStep N σ γ tickOK ρ₁ ∨ canStep N σ γ tickOK ρ₂
-  | tickOK, .extChoiceDefault ρ₁ ρ₂ ρ_d =>
-      canStep N σ γ tickOK ρ₁ ∨ canStep N σ γ tickOK ρ₂ ∨ canStep N σ γ tickOK ρ_d
-  | tickOK, .seq ρ₁ ρ₂ =>
-      match ρ₁ with
-      | .skip => canStep N σ γ tickOK ρ₂   -- Seq-Skip: label comes from ρ₂
-      | ρ₁'   => canStep N σ γ false ρ₁'   -- Seq: ℓ ≠ ✓
-  | tickOK, .mu _ ρ => canStep N σ γ tickOK ρ
+mutual
+
+/-- `canStep N σ γ ρ`: ρ has an enabled transition in `(σ, γ)`.
+    Structural-descent rendering of the paper's `⟨ρ, σ, γ⟩ -̸→` negation
+    (Bol–Groote stratification); the `mu` case descends into the body without
+    unfolding, sound for guarded recursion (`recGuarded`). Agreement with
+    `LocalTr` is a stated obligation for the metatheory PR. -/
+def canStep (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Prop
+  | .skip     => False
+  | .div      => True
+  | .rvar _   => False
+  | .evtPfx (.comp _ _) _ => True
+  | .evtPfx (.send c _) _ => ∃ q, γ.lookup c = some q ∧ q.length ≤ N c
+  | .evtPfx (.recv c _) _ => ∃ v q', γ.lookup c = some (v :: q')
+  | .guard b ρ => b.eval σ γ = true ∧ canStep N σ γ ρ
+  | .extChoice ρ₁ ρ₂ => canStep N σ γ ρ₁ ∨ canStep N σ γ ρ₂
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d =>
+      canStep N σ γ ρ₁ ∨ canStep N σ γ ρ₂ ∨ canStep N σ γ ρ_d
+  | .seq ρ₁ ρ₂ => canStep N σ γ ρ₁ ∨ (terminated N σ γ ρ₁ ∧ canStep N σ γ ρ₂)
+  | .mu _ ρ => canStep N σ γ ρ
+
+/-- `terminated N σ γ ρ`: ρ has *successfully finished* in `(σ, γ)` — the
+    ✓-replacement (termination is a predicate, not an event). State-dependent:
+    `[b] Skip` is terminated when b holds; `(ρ₁ □ ρ₂) default Skip` is
+    terminated when both branches are stuck (stratified default — the
+    "nothing enabled → done" exit idiom; decided Yan, 2026-06-12). Plain
+    external choice never terminates: termination through a choice goes only
+    via the default escape. -/
+def terminated (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Prop
+  | .skip     => True
+  | .div      => False
+  | .rvar _   => False
+  | .evtPfx _ _ => False
+  | .guard b ρ => b.eval σ γ = true ∧ terminated N σ γ ρ
+  | .extChoice _ _ => False
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d =>
+      ¬ canStep N σ γ ρ₁ ∧ ¬ canStep N σ γ ρ₂ ∧ terminated N σ γ ρ_d
+  | .seq ρ₁ ρ₂ => terminated N σ γ ρ₁ ∧ terminated N σ γ ρ₂
+  | .mu _ ρ => terminated N σ γ ρ
+
+end
+
+/-- Termination and enabledness are disjoint: a successfully finished process
+    has no transitions. (With the agreement lemma, this says terminated states
+    are quiet by *success*, not by deadlock.) -/
+theorem terminated_not_canStep {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
+    ∀ ρ : Proc, terminated N σ γ ρ → ¬ canStep N σ γ ρ := by
+  intro ρ
+  induction ρ with
+  | skip => intro _ h; exact h
+  | div => intro h; exact absurd h (by simp [terminated])
+  | rvar _ => intro h; exact absurd h (by simp [terminated])
+  | evtPfx _ _ _ => intro h; exact absurd h (by simp [terminated])
+  | guard b ρ ih =>
+    intro ht hc
+    rw [terminated] at ht
+    rw [canStep] at hc
+    exact ih ht.2 hc.2
+  | extChoice ρ₁ ρ₂ ih₁ ih₂ => intro h; exact absurd h (by simp [terminated])
+  | extChoiceDefault ρ₁ ρ₂ ρ_d ih₁ ih₂ ih₃ =>
+    intro ht hc
+    rw [terminated] at ht
+    rw [canStep] at hc
+    rcases hc with h₁ | h₂ | hd
+    · exact ht.1 h₁
+    · exact ht.2.1 h₂
+    · exact ih₃ ht.2.2 hd
+  | seq ρ₁ ρ₂ ih₁ ih₂ =>
+    intro ht hc
+    rw [terminated] at ht
+    rw [canStep] at hc
+    rcases hc with h₁ | ⟨_, h₂⟩
+    · exact ih₁ ht.1 h₁
+    · exact ih₂ ht.2 h₂
+  | mu _ ρ ih =>
+    intro ht hc
+    rw [terminated] at ht
+    rw [canStep] at hc
+    exact ih ht hc
 
 -- ───────────────────────────────────────────────────────────────────
 -- §5.3.6  Local transition relation (paper Table 2)
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Local transition relation (paper Table 2).
+/-- Local transition relation (paper Table 2, post ✓-removal).
     `LocalTr env N s λ s'` asserts that local state `s` steps to `s'` under
-    label `λ ∈ Λ^p`. No rule produces a τ — there is no τ in `LocalLabel`. -/
+    label `λ ∈ Λ^p`. Every label is a meaningful event: no rule produces τ
+    or ✓ — neither exists in `LocalLabel`. `Skip` has no rule (terminal;
+    `terminated` holds of it). -/
 inductive LocalTr (env : FnEnv) (N : ChanId → ℕ) :
     LocalState → LocalLabel → LocalState → Prop where
-
-  -- ── Termination ───────────────────────────────────────────────
-  /-- Skip: `⟨Skip, σ, γ⟩ —✓→ ⟨Stop, σ, γ⟩`. -/
-  | skipTick {σ γ} :
-      LocalTr env N ⟨.skip, σ, γ⟩ (.ev .tick) ⟨.stop, σ, γ⟩
 
   -- ── Divergence ────────────────────────────────────────────────
   /-- Div: Ω emits the designated computation event `hang ∈ Σ_α` and spins. -/
@@ -281,23 +338,25 @@ inductive LocalTr (env : FnEnv) (N : ChanId → ℕ) :
       first event of the default process ρ_d. Negative premises rendered by the
       stratified `canStep` (see module header). -/
   | extDefault {ρ₁ ρ₂ ρ_d ρ_d' σ σ' γ γ'} {l}
-      (h₁ : ¬ canStep N σ γ true ρ₁)
-      (h₂ : ¬ canStep N σ γ true ρ₂)
+      (h₁ : ¬ canStep N σ γ ρ₁)
+      (h₂ : ¬ canStep N σ γ ρ₂)
       (hd : LocalTr env N ⟨ρ_d, σ, γ⟩ l ⟨ρ_d', σ', γ'⟩) :
       LocalTr env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ l ⟨ρ_d', σ', γ'⟩
 
   -- ── Sequential composition ────────────────────────────────────
-  /-- Seq: run the left process; its label must not be ✓-based (Q2). -/
+  /-- Seq: run the left process. No side-condition: there is no ✓ to filter. -/
   | seqStep {ρ₁ ρ₁' ρ₂ σ σ' γ γ'} {l}
-      (hnt : ¬ l.isTick)
       (hstep : LocalTr env N ⟨ρ₁, σ, γ⟩ l ⟨ρ₁', σ', γ'⟩) :
       LocalTr env N ⟨.seq ρ₁ ρ₂, σ, γ⟩ l ⟨.seq ρ₁' ρ₂, σ', γ'⟩
 
-  /-- Seq-Skip: `Skip; ρ₂` fires the first event of ρ₂ directly —
-      structural reduction, no intermediate step. -/
-  | seqSkip {ρ₂ ρ₂' σ σ' γ γ'} {l} :
-      LocalTr env N ⟨ρ₂, σ, γ⟩ l ⟨ρ₂', σ', γ'⟩ →
-      LocalTr env N ⟨.seq .skip ρ₂, σ, γ⟩ l ⟨ρ₂', σ', γ'⟩
+  /-- Seq-Term: when the left process has successfully finished (`terminated`,
+      not a syntactic `Skip` match), fire the first event of ρ₂ directly —
+      structural reduction, no intermediate step. Disjoint from Seq by
+      `terminated_not_canStep`. -/
+  | seqTerm {ρ₁ ρ₂ ρ₂' σ σ' γ γ'} {l}
+      (hterm : terminated N σ γ ρ₁)
+      (hstep : LocalTr env N ⟨ρ₂, σ, γ⟩ l ⟨ρ₂', σ', γ'⟩) :
+      LocalTr env N ⟨.seq ρ₁ ρ₂, σ, γ⟩ l ⟨ρ₂', σ', γ'⟩
 
   -- ── Recursion ────────────────────────────────────────────────
   /-- Rec: substitute the body and fire the first event of the unfolded
@@ -311,9 +370,9 @@ inductive LocalTr (env : FnEnv) (N : ChanId → ℕ) :
 -- ───────────────────────────────────────────────────────────────────
 
 open Cslib in
-/-- The llts as a CSLib `LTS`. No `HasTau` instance: τ ∉ Λ^p by definition;
-    τ (and weak transitions) enter only at the alts level with its own
-    label type. -/
+/-- The llts as a CSLib `LTS`. No `HasTau` instance: the llts has no
+    unobservable events at all; τ (and weak transitions) enter only at the
+    alts level with its own label type. -/
 def localLTS (env : FnEnv) (N : ChanId → ℕ) : LTS LocalState LocalLabel :=
   ⟨LocalTr env N⟩
 
