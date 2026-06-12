@@ -6,7 +6,7 @@ import Mathlib.Data.Finmap
 
 Paper BNF (§4 ¶Processes):
 ```
-ρ ::= Ω | Skip | Stop | evt → ρ | [b] ρ
+ρ ::= Ω | Skip | evt → ρ | [b] ρ
     | ρ₁ □ ρ₂ | (ρ₁ □ ρ₂) default ρ_d
     | ρ₁; ρ₂ | μX. ρ
 ```
@@ -19,8 +19,11 @@ where `evt ::= α | c?x | c!e` (unified event: computation event or channel even
   well-typedness (Wf3) can inspect them. Evaluation is over `(σ, γ)` — the paper's
   `⟦e⟧_{σ,γ}` (§5.3 ¶Notation): an expression may read a value held in a channel
   buffer in place, but never the communication state of a channel.
-* **`Stop` is operational-only**: it arises from `Skip` via the ✓-emitting Skip rule
-  and is not user-writable — mirrored by `Proc.userWritable`.
+* **No ✓ label, no `Stop` term** (decided Yan, 2026-06-12): termination is a
+  *predicate* (`terminated` in `Llts.lean`), not an event. `Skip` is simply a
+  terminal term, and Λ^p contains only meaningful events — computation and
+  communication. Sequential composition detects left-termination via the
+  predicate (Seq-Term), with no `ℓ ≠ ✓` side-condition anywhere.
 * **`Ω` (`Proc.div`) is primitive**, standing for `μX. X`; it is the sole unguarded
   recursion (paper §4), with its own Div rule. All other recursion must be guarded:
   `Proc.recGuarded` requires every `rvar` to sit beneath an event prefix. The
@@ -188,11 +191,9 @@ inductive Evt : Type where
 
 /-- CoreFi process terms. -/
 inductive Proc : Type where
-  /-- Skip — successful termination; emits ✓ and becomes `stop`. -/
+  /-- Skip — successful termination. A terminal term: it has no transitions;
+      `terminated` (Llts.lean) holds of it. -/
   | skip : Proc
-  /-- Stop — terminated process. Operational-only: arises from `skip` via the
-      Skip rule; not user-writable (`Proc.userWritable`). -/
-  | stop : Proc
   /-- Ω — divergence (≜ μX. X), the sole unguarded recursion; emits `hang`. -/
   | div  : Proc
   /-- Sequential composition `ρ₁; ρ₂`. -/
@@ -309,25 +310,12 @@ def hasAccess (prog : Program) (p : PDId) (m : RegionId) : Prop :=
 -- Process structural predicates
 -- ───────────────────────────────────────────────────────────────────
 
-/-- User-writable terms: everything except the operational-only `stop`
-    (and the unfolding-only `rvar`, which may appear only μ-bound — that side
-    is covered by `closed`). -/
-def Proc.userWritable : Proc → Prop
-  | .skip | .div | .rvar _       => True
-  | .stop                        => False
-  | .seq ρ₁ ρ₂                   => ρ₁.userWritable ∧ ρ₂.userWritable
-  | .evtPfx _ k                  => k.userWritable
-  | .guard _ ρ                   => ρ.userWritable
-  | .extChoice ρ₁ ρ₂             => ρ₁.userWritable ∧ ρ₂.userWritable
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.userWritable ∧ ρ₂.userWritable ∧ ρ_d.userWritable
-  | .mu _ ρ                      => ρ.userWritable
-
 /-- Guarded recursion (paper §4): every `rvar` lies beneath an event prefix, so
     each unfolding performs at least one event before recurring. Conservative at
     `seq`: the left component's events are not credited to the right — write
     loops prefix-headed (`μX. evt → (…; X)`), as the paper's examples do. -/
 def Proc.recGuarded : Proc → Prop
-  | .skip | .stop | .div         => True
+  | .skip | .div                 => True
   | .rvar _                      => False
   | .evtPfx _ _                  => True
   | .guard _ ρ                   => ρ.recGuarded
@@ -340,7 +328,7 @@ def Proc.recGuarded : Proc → Prop
     `mu`, recursively). This is the grammatical guardedness condition of §4;
     it stratifies Ext-Default's negative premises (Bol–Groote). -/
 def Proc.allMuGuarded : Proc → Prop
-  | .skip | .stop | .div | .rvar _ => True
+  | .skip | .div | .rvar _       => True
   | .seq ρ₁ ρ₂                   => ρ₁.allMuGuarded ∧ ρ₂.allMuGuarded
   | .evtPfx _ k                  => k.allMuGuarded
   | .guard _ ρ                   => ρ.allMuGuarded
@@ -352,7 +340,7 @@ def Proc.allMuGuarded : Proc → Prop
     This is the core notion for tracking free recursion variables through
     mu bindings: at each `μ y. ρ`, the binder `y` is added to the allowed set. -/
 def Proc.closedIn (allowed : Var → Prop) : Proc → Prop
-  | .skip | .stop | .div          => True
+  | .skip | .div                  => True
   | .rvar y                       => allowed y
   | .seq ρ₁ ρ₂                   => ρ₁.closedIn allowed ∧ ρ₂.closedIn allowed
   | .evtPfx _ k                  => k.closedIn allowed
@@ -363,7 +351,7 @@ def Proc.closedIn (allowed : Var → Prop) : Proc → Prop
 
 /-- A process is *closed under* variable `x`: every free `rvar` is `x`. -/
 def Proc.closedUnder (x : Var) : Proc → Prop
-  | .skip | .stop | .div          => True
+  | .skip | .div                  => True
   | .rvar y                       => y = x
   | .seq ρ₁ ρ₂                   => ρ₁.closedUnder x ∧ ρ₂.closedUnder x
   | .evtPfx _ k                  => k.closedUnder x
@@ -374,7 +362,7 @@ def Proc.closedUnder (x : Var) : Proc → Prop
 
 /-- A process term is *closed* (no free recursion variables). -/
 def Proc.closed : Proc → Prop
-  | .skip | .stop | .div          => True
+  | .skip | .div                  => True
   | .rvar _                       => False
   | .seq ρ₁ ρ₂                   => ρ₁.closed ∧ ρ₂.closed
   | .evtPfx _ k                  => k.closed
@@ -388,7 +376,7 @@ def Proc.closed : Proc → Prop
 theorem Proc.closedIn_mono {P Q : Var → Prop} (hPQ : ∀ z, P z → Q z)
     (ρ : Proc) (h : ρ.closedIn P) : ρ.closedIn Q := by
   induction ρ generalizing P Q with
-  | skip | stop | div => trivial
+  | skip | div => trivial
   | rvar y => exact hPQ y h
   | seq _ _ ih₁ ih₂ => exact ⟨ih₁ hPQ h.1, ih₂ hPQ h.2⟩
   | evtPfx _ _ ih => exact ih hPQ h
@@ -402,7 +390,7 @@ theorem Proc.closedIn_mono {P Q : Var → Prop} (hPQ : ∀ z, P z → Q z)
 theorem Proc.closedUnder_iff_closedIn (x : Var) (ρ : Proc) :
     ρ.closedUnder x ↔ ρ.closedIn (· = x) := by
   induction ρ with
-  | skip | stop | div | rvar _ => simp [closedUnder, closedIn]
+  | skip | div | rvar _ => simp [closedUnder, closedIn]
   | seq _ _ ih₁ ih₂ => simp [closedUnder, closedIn, ih₁, ih₂]
   | evtPfx _ _ ih => simp [closedUnder, closedIn, ih]
   | guard _ _ ih => simp [closedUnder, closedIn, ih]
@@ -414,7 +402,7 @@ theorem Proc.closedUnder_iff_closedIn (x : Var) (ρ : Proc) :
 theorem Proc.closed_iff_closedIn (ρ : Proc) :
     ρ.closed ↔ ρ.closedIn (fun _ => False) := by
   induction ρ with
-  | skip | stop | div | rvar _ => simp [closed, closedIn]
+  | skip | div | rvar _ => simp [closed, closedIn]
   | seq _ _ ih₁ ih₂ => simp [closed, closedIn, ih₁, ih₂]
   | evtPfx _ _ ih => simp [closed, closedIn, ih]
   | guard _ _ ih => simp [closed, closedIn, ih]
@@ -434,7 +422,7 @@ theorem Proc.closed_iff_closedIn (ρ : Proc) :
 theorem Proc.closed_implies_closedUnder {x : Var} {ρ : Proc} (h : ρ.closed) :
     ρ.closedUnder x := by
   induction ρ with
-  | skip | stop | div => trivial
+  | skip | div => trivial
   | rvar _ => exact absurd h id
   | seq _ _ ih₁ ih₂ => exact ⟨ih₁ h.1, ih₂ h.2⟩
   | evtPfx _ _ ih => exact ih h

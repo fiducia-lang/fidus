@@ -14,8 +14,12 @@ manuscripts#11; gap analysis in `llts-alignment-audit.md`).
 The local layer (§4 syntax, §5.3 llts) has been rebuilt paper-faithfully:
 deep-embedded `Expr`/`BExpr`, local state `⟨ρ, σ, γ⟩` with the channel-buffer
 view, guarded labels `[b]ℓ` with guard merge, local Send/Loss/Recv over γ,
-✓/`Stop`, computation-event effects, Ext-Default with stratified negative
-premises, and guarded recursion.
+computation-event effects, Ext-Default with stratified negative premises, and
+guarded recursion. Per the ✓-removal decision (Yan, 2026-06-12), the llts has
+**no unobservable events at all**: no τ and no ✓ — termination is the
+`terminated` predicate (with stratified propagation through default choices),
+`Skip` is a terminal term, `Stop` does not exist, and Seq needs no
+side-condition.
 
 The downstream modules below are **temporarily excluded from the build** until
 they are re-aligned on top of the new local layer (each in its own PR — no

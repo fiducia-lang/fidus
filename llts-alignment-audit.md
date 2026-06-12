@@ -65,6 +65,32 @@ compile until step 5. This PR keeps them compiling via a temporary shim only if 
 otherwise they are explicitly excluded from `lakefile` targets until their own PRs —
 no silently `sorry`-ed adapters.
 
+## Addendum (2026-06-12): ✓ removed as well — termination is a predicate
+
+Decided by Yan after reviewing Q1: rather than adding a ✓-consuming Seq rule,
+**remove ✓ from the alphabet entirely** ("no unobservable events"), restoring the
+original design intent. This supersedes B2, C6, D1 (no ✓, no `Stop`, no Skip rule)
+and dissolves Q1 and Q2 (no ✓ label → no literal-Skip mismatch, no `[b]✓`):
+
+- Σ^p = Σ_α ∪ Σ_c only; `Skip` is a terminal term; `Stop` deleted from the BNF.
+- Termination is the structural, state-dependent predicate `terminated(ρ, σ, γ)`
+  (mutually stratified with `canStep`): `Skip` ✓; `[b]ρ` when b holds and ρ
+  terminated; `ρ₁;ρ₂` when both; `(ρ₁ □ ρ₂) default ρ_d` when both branches are
+  stuck and ρ_d terminated (stratified default — the "nothing enabled → done"
+  exit idiom; plain `□` never terminates). Disjointness `terminated → ¬canStep`
+  is proved (`terminated_not_canStep`).
+- Seq has no side-condition; Seq-Skip generalises to Seq-Term (left `terminated`).
+- A terminated top-level process is **not** stuck: Deadlock Freedom quantifies
+  over non-terminated configurations; locally quiet states split three ways —
+  can-step / terminated (success) / blocked (awaiting communication).
+
+**Paper changes required** (tracked as a manuscripts issue): drop `Stop` from the
+§4 BNF and ✓ from Σ^p (def:local-automaton, §5.3.2 Events); delete the Skip rule;
+define *terminated* (a short definition, mirroring the stratification remark
+already present for Ext-Default); replace Seq-Skip with Seq-Term and drop Seq's
+`ℓ ≠ ✓` side-condition; re-word thm:deadlock-freedom's "non-terminated" via the
+predicate; note that `default Skip` is the termination idiom.
+
 ## Side note: no STG layer between syntax and llts
 
 Considered and rejected (matches the paper's settled stance from manuscripts PR #7):
