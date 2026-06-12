@@ -1,54 +1,63 @@
 import CoreFi.Util
 import CoreFi.Syntax
-import CoreFi.Declaration
-import CoreFi.Context
 import CoreFi.Llts
-import CoreFi.Alts
-import CoreFi.Glts
-import CoreFi.WellTyped
-import CoreFi.Invariants
-import CoreFi.Preservation
-import CoreFi.DeadlockFree
-import CoreFi.Determinism
-import CoreFi.Refinement
-import CoreFi.SubjectReduction
 
 /-!
 # CoreFi — Lean 4 Mechanisation
 
-Mechanisation of the CoreFi orchestration language for seL4 MicroKit embedded systems.
-Covers all structural invariants, LTS rules, and the theorems of §6 of the paper
-(Preservation, Deadlock Freedom, Progress).
+Mechanisation of the CoreFi orchestration language for seL4 MicroKit embedded
+systems, faithful to the paper's semantics (reconstruction tracked by
+manuscripts#11; gap analysis in `llts-alignment-audit.md`).
+
+## Reconstruction status
+
+The local layer (§4 syntax, §5.3 llts) has been rebuilt paper-faithfully:
+deep-embedded `Expr`/`BExpr`, local state `⟨ρ, σ, γ⟩` with the channel-buffer
+view, guarded labels `[b]ℓ` with guard merge, local Send/Loss/Recv over γ,
+computation-event effects, Ext-Default with stratified negative premises, and
+guarded recursion. Per the ✓-removal decision (Yan, 2026-06-12), the llts has
+**no unobservable events at all**: no τ and no ✓ — termination is the
+`terminated` predicate (with stratified propagation through default choices),
+`Skip` is a terminal term, `Stop` does not exist, and Seq needs no
+side-condition.
+
+The downstream modules below are **temporarily excluded from the build** until
+they are re-aligned on top of the new local layer (each in its own PR — no
+sorry-ed shims):
+
+| Excluded module        | Paper section            | Re-alignment PR |
+|------------------------|--------------------------|-----------------|
+| `CoreFi/Declaration`   | §5.2                     | follow-up       |
+| `CoreFi/Context`       | §5.1                     | follow-up       |
+| `CoreFi/Alts`          | §5.4.2                   | follow-up       |
+| `CoreFi/Glts`          | §5.4.3                   | follow-up       |
+| `CoreFi/WellTyped`     | §6 def:well-typed        | follow-up       |
+| `CoreFi/Invariants`    | §5/§6                    | follow-up       |
+| `CoreFi/Preservation`  | §6 thm:preservation      | follow-up       |
+| `CoreFi/DeadlockFree`  | §6 thm:deadlock-freedom  | follow-up       |
+| `CoreFi/Determinism`   | §6 thm:determinism       | follow-up       |
+| `CoreFi/Refinement`    | §6 thm:refinement        | follow-up       |
+| `CoreFi/SubjectReduction` | §6                    | follow-up       |
 
 ## Simplified memory model
 
 The paper writes `σ_p : ℕ ⇀ Val` (partial function) to emphasise that only
-allocated slots belong to the domain.  In this mechanisation we use the total
+allocated slots belong to the domain. In this mechanisation we use the total
 function `ℕ → Val` — justified because the number of slots is fixed at
-initialisation time, so every index in `{0..N-1}` is always in-domain.  Slots
-that have not yet been written hold the default value `""` (logically empty but
-not absent).  The physical-address arithmetic (regions, mappings, paddr) is
-elided; it does not affect Preservation, Deadlock Freedom, or Determinism.
+initialisation time, so every index is always in-domain; unwritten slots hold
+the default `""`. Physical-address arithmetic (regions, mappings, paddr) is
+elided at the syntax level and recovered by Context/Declaration invariants.
 
-## Structure
+## Built modules
 
-| File               | Paper section      | Contents                               |
-|--------------------|--------------------|----------------------------------------|
-| `CoreFi/Util`      | —                  | Type aliases: Val = String, Var        |
-| `CoreFi/Syntax`    | §4                 | Abstract syntax (Proc, Chan, Program)  |
-| \`CoreFi/Declaration\`   | §5.2          | DeclWf (Map, Chan-Async memory, Chan-Sync priority) |
-| `CoreFi/Context`   | §5.1               | Region sets M^p, M^C, M^{p,l}, M^{p,c}; MemDisj, MemCoh |
-| `CoreFi/Llts`         | §5.3                    | Local LTS (SOS rules)                                         |
-| `CoreFi/Alts`         | §5.4.2                  | alts (τ-saturated llts); Hide/Collapse/Seq; observable traces |
-| `CoreFi/Glts`         | §5.4.3                  | Global LTS (G-Tau, Ileave-Async*, G-Sync) composed from alts  |
-| `CoreFi/Refinement`   | §5.4 thm:refinement     | llts ⊑_T alts (trace inclusion proof)                        |
-| `CoreFi/WellTyped`    | §6 def:well-typed       | Wf1–Wf3                                                       |
-| `CoreFi/Invariants`   | §5 / §6                 | (ΓWf) — channel buffer well-formedness                        |
-| `CoreFi/Preservation` | §6 thm:preservation     | Preservation theorem                                          |
-| `CoreFi/DeadlockFree` | §6 thm:deadlock-freedom | Deadlock Freedom                                              |
-| `CoreFi/Determinism`  | §6 thm:determinism      | Observable-label determinism                                  |
+| File            | Paper section | Contents                                        |
+|-----------------|---------------|-------------------------------------------------|
+| `CoreFi/Util`   | —             | Type aliases: Val = String, Var                 |
+| `CoreFi/Syntax` | §4            | Deep Expr/BExpr, Evt, Proc, Chan (capacity), Program; guardedness |
+| `CoreFi/Llts`   | §5.3          | Local state ⟨ρ, σ, γ⟩; Λ^p with guarded labels; Table 1 effect; Table 2 rules |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
-- **CSLib**: LTS, MTr, STr (saturated transitions), HasTau — used by LLTS, Alts, GLTS, Refinement
+- **CSLib**: LTS (the llts carries no τ and no `HasTau`; weak machinery enters
+  at the alts level)
 -/
