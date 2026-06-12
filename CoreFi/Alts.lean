@@ -1,110 +1,256 @@
 import CoreFi.Llts
-import Cslib.Foundations.Semantics.LTS.Basic
-import Cslib.Foundations.Semantics.LTS.TraceEq
+import Mathlib.Logic.Relation
 
 /-!
 # §5.4.2 Abstracted Local LTS (alts)
 
-The *abstracted local LTS* (alts) for a single protection domain is obtained
-from the llts by the Hide / Collapse / Seq abstraction pipeline:
+The *abstracted local LTS* (alts) of a protection domain is obtained from its
+llts by the Hide/Collapse/Seq abstraction pipeline (paper Table
+`tab:hide-collapse`), rebuilt here on the reconstructed local layer
+(✓-free, guarded labels — see `llts-alignment-audit.md`, Phase 2).
 
-| Rule        | Effect                                                   |
-|-------------|----------------------------------------------------------|
-| Hide        | Re-label computation events (α ∈ Σ_α) as τ              |
-| Hide-G      | Same, preserving a guard annotation [b]                  |
-| Collapse    | Collapse one or more τ-steps into a big-step τ̂           |
-| Collapse-G  | Same, for a guarded τ-chain (Guard-T + body τ⁺)         |
-| Seq-Pre     | Absorb a leading τ-chain into a channel event ℓ ∈ Σ_c  |
-| Seq-Post    | Absorb a trailing τ-chain into a channel event ℓ ∈ Σ_c |
-| Seq-G       | Merge a guard annotation into a channel event [b]ℓ      |
+## Labels
 
-The combined effect is τ-saturation: `altsLTS = hideLTS.saturate`.
-A weak transition `altsLTS.Tr s ℓ s'` ≡ `hideLTS.STr s ℓ s'`
-(zero-or-more τ-steps · one ℓ-step · zero-or-more τ-steps).
+The alts label set is the paper's `{τ, [b]τ} ∪ {ℓ, [b]ℓ | ℓ ∈ Σ_c}`:
 
-The alts is the per-PD component from which the glts is composed (§5.4.3).
+```
+λ̂ ::= τ | [b]τ | ℓ | [b]ℓ
+```
+
+`Hide`/`Hide-G` become the *total label translation* `hideLabel`: computation
+events re-label as τ with their guard preserved; channel events pass through.
+The intermediate "hidden llts" `p^τ` of lem:hide-refinement is `HideTr`.
+
+## Big-step relation
+
+`AltsTr` implements the five big-step rules over `HideTr`:
+
+| Rule       | Shape                          | Conclusion |
+|------------|--------------------------------|------------|
+| Collapse   | τ⁺                             | ⇒ τ        |
+| Collapse-G | [b]τ · τ*                      | ⇒ [b]τ     |
+| Seq-Pre    | τ* · λ        (λ channel)      | ⇒ λ        |
+| Seq-Post   | λ · τ*        (λ channel)      | ⇒ λ        |
+| Seq-G      | [b]τ · λ      (λ channel)      | ⇒ [b]·λ    |
+
+Two generalisations relative to the paper's table, closing audit findings
+A1/A2 (proposed paper-side in the corresponding manuscripts issue):
+
+* **A1**: the channel label λ in the Seq rules is *possibly guarded*
+  (`AltsLabel.isChan`), so a guarded channel event `[b]ℓ` emitted directly by
+  Guard-T is a first-class alts transition; Seq-G merges guards with the
+  guard merge (`agmerge`).
+* **A2**: Collapse-G takes τ\* (zero-or-more) after the `[b]τ` head, so a bare
+  guarded τ-step has a big-step form.
+
+Finding A3 (leading+trailing absorption is two transitions, not one) is
+mirrored as in the paper — trace-equivalent, only affects collapse
+aggressiveness.
+
+The γ→Γ replacement in the paper's conclusions is presentation via (G-Coh):
+the mechanised alts keeps `LocalState`; the glts equates `γ_p = Γ|_{C_p}` at
+composition.
 -/
 
 namespace CoreFi
 
 open Cslib
 
--- ── Observable-label filtering ────────────────────────────────────────
+-- ───────────────────────────────────────────────────────────────────
+-- Alts labels
+-- ───────────────────────────────────────────────────────────────────
 
-/-- Remove silent labels (τ and computation events α ∈ Σ_α) from a label list;
-    keep only observable channel events ℓ ∈ Σ_c (send and recv). -/
-def filterObs : List LocalLabel → List LocalLabel
-  | []              => []
-  | .tau    :: rest => filterObs rest
-  | .comp _  :: rest => filterObs rest
-  | ℓ       :: rest => ℓ :: filterObs rest
+/-- Alts label set: `τ | [b]τ | ℓ | [b]ℓ`. The `ev`/`gev` constructors carry
+    channel events only in derivable transitions (Hide removes computation
+    events); `isChan` states it. -/
+inductive AltsLabel : Type where
+  | tau                              : AltsLabel
+  | gtau (b : BExpr)                 : AltsLabel
+  | ev   (ℓ : PrimEvent)             : AltsLabel
+  | gev  (b : BExpr) (ℓ : PrimEvent) : AltsLabel
+  deriving DecidableEq, Repr
 
-@[simp] theorem filterObs_nil  : filterObs [] = [] := rfl
-@[simp] theorem filterObs_tau  {rest} : filterObs (.tau :: rest) = filterObs rest := rfl
-@[simp] theorem filterObs_comp {α rest} : filterObs (.comp α :: rest) = filterObs rest := rfl
-@[simp] theorem filterObs_send {c v rest} :
-    filterObs (.send c v :: rest) = .send c v :: filterObs rest := rfl
-@[simp] theorem filterObs_recv {c v rest} :
-    filterObs (.recv c v :: rest) = .recv c v :: filterObs rest := rfl
+/-- λ is a (possibly guarded) channel event — the `Λ_c` side-condition of the
+    Seq rules (audit A1: guarded channel labels included). -/
+def AltsLabel.isChan : AltsLabel → Prop
+  | .ev  (.send _ _) | .ev  (.recv _ _) => True
+  | .gev _ (.send _ _) | .gev _ (.recv _ _) => True
+  | _ => False
 
--- ── Hide LTS ──────────────────────────────────────────────────────────
+/-- Hide / Hide-G as a total label translation: computation events become τ
+    (guard preserved); channel events pass through unchanged. -/
+def hideLabel : LocalLabel → AltsLabel
+  | .ev    (.comp _) => .tau
+  | .gev b (.comp _) => .gtau b
+  | .ev  ℓ           => .ev ℓ
+  | .gev b ℓ         => .gev b ℓ
 
-/-- The Hide rule: re-label computation events (α ∈ Σ_α) as τ, pass everything else through.
-    `HideTr s ℓ s'` iff there exists a local step `LocalTr s ℓ' s'` where either
-    `ℓ = ℓ'` (non-comp step preserved) or `ℓ' = .comp α` and `ℓ = .tau` (comp hidden). -/
-def HideTr (s : LocalState) (ℓ : LocalLabel) (s' : LocalState) : Prop :=
-  ∃ ℓ', LocalTr s ℓ' s' ∧ (ℓ = ℓ' ∨ (ℓ = .tau ∧ ∃ α, ℓ' = .comp α))
+/-- Guard merge on alts labels (Seq-G conclusion `[b]·λ`), flattening nested
+    guards by conjunction — the `gmerge` of §5.3 extended to big-step labels. -/
+def agmerge (b : BExpr) : AltsLabel → AltsLabel
+  | .tau      => .gtau b
+  | .gtau b'  => .gtau (.and b b')
+  | .ev ℓ     => .gev b ℓ
+  | .gev b' ℓ => .gev (.and b b') ℓ
 
-/-- The hidden llts: llts with Σ_α re-labelled as τ (the Hide rule). -/
-def hideLTS : LTS LocalState LocalLabel := ⟨HideTr⟩
+-- ───────────────────────────────────────────────────────────────────
+-- The hidden llts p^τ (lem:hide-refinement)
+-- ───────────────────────────────────────────────────────────────────
 
--- ── Alts LTS ──────────────────────────────────────────────────────────
+/-- The hidden llts `p^τ`: every llts step, with its label pushed through
+    `hideLabel`. Channel-event steps are untouched; computation events appear
+    as (guarded) τ-steps. -/
+def HideTr (env : FnEnv) (N : ChanId → ℕ)
+    (s : LocalState) (lab : AltsLabel) (s' : LocalState) : Prop :=
+  ∃ l, LocalTr env N s l s' ∧ lab = hideLabel l
 
-/-- The abstracted local LTS (alts): τ-saturation of the hidden llts.
+/-- A single τ-step of the hidden llts. -/
+def TauStep (env : FnEnv) (N : ChanId → ℕ) (s s' : LocalState) : Prop :=
+  HideTr env N s .tau s'
 
-    Pipeline: llts --[Hide]--> hideLTS --[Collapse+Seq]--> altsLTS
-    - Hide: re-labels α ∈ Σ_α as τ
-    - Saturation: collapses τ-chains around channel events ℓ ∈ Σ_c -/
-def altsLTS : LTS LocalState LocalLabel := hideLTS.saturate
+-- ───────────────────────────────────────────────────────────────────
+-- Big-step abstraction rules (Collapse / Collapse-G / Seq-Pre / Seq-Post / Seq-G)
+-- ───────────────────────────────────────────────────────────────────
 
-@[simp] theorem filterObs_append (xs ys : List LocalLabel) :
-    filterObs (xs ++ ys) = filterObs xs ++ filterObs ys := by
-  induction xs with
-  | nil => simp
-  | cons h t ih => cases h <;> simp [filterObs, ih]
+/-- The alts transition relation: big-step transitions of paper Table
+    `tab:hide-collapse` over the hidden llts (see module header for the
+    A1/A2 generalisations). -/
+inductive AltsTr (env : FnEnv) (N : ChanId → ℕ) :
+    LocalState → AltsLabel → LocalState → Prop where
 
--- ── Lifting lemmas: llts steps → alts steps ──────────────────────────
+  /-- Collapse: a non-empty τ-chain contracts to one big-step τ̂. -/
+  | collapse {s s'}
+      (chain : Relation.TransGen (TauStep env N) s s') :
+      AltsTr env N s .tau s'
 
-/-- A channel send in the llts lifts directly to the alts (label preserved). -/
-lemma localTr_send_to_alts {s s' : LocalState} {c : ChanId} {v : Val}
-    (h : LocalTr s (.send c v) s') : altsLTS.Tr s (.send c v) s' :=
-  LTS.STr.single hideLTS ⟨.send c v, h, Or.inl rfl⟩
+  /-- Collapse-G: a guarded τ-step followed by a (possibly empty) τ-chain
+      contracts to one big-step `[b]τ̂` (audit A2: τ*, not τ⁺). -/
+  | collapseG {s s₁ s' b}
+      (head  : HideTr env N s (.gtau b) s₁)
+      (chain : Relation.ReflTransGen (TauStep env N) s₁ s') :
+      AltsTr env N s (.gtau b) s'
 
-/-- A channel recv in the llts lifts directly to the alts (label preserved). -/
-lemma localTr_recv_to_alts {s s' : LocalState} {c : ChanId} {v : Val}
-    (h : LocalTr s (.recv c v) s') : altsLTS.Tr s (.recv c v) s' :=
-  LTS.STr.single hideLTS ⟨.recv c v, h, Or.inl rfl⟩
+  /-- Seq-Pre: absorb a leading τ-chain into a channel event
+      (zero-step case covers a bare channel event). -/
+  | seqPre {s s₁ s' lab}
+      (chain : Relation.ReflTransGen (TauStep env N) s s₁)
+      (step  : HideTr env N s₁ lab s')
+      (hchan : lab.isChan) :
+      AltsTr env N s lab s'
 
-/-- A τ-step in the llts lifts to a τ-step in the alts. -/
-lemma localTr_tau_to_alts {s s' : LocalState}
-    (h : LocalTr s .tau s') : altsLTS.Tr s .tau s' :=
-  LTS.STr.single hideLTS ⟨.tau, h, Or.inl rfl⟩
+  /-- Seq-Post: absorb a trailing τ-chain into a channel event. -/
+  | seqPost {s s₁ s' lab}
+      (step  : HideTr env N s lab s₁)
+      (hchan : lab.isChan)
+      (chain : Relation.ReflTransGen (TauStep env N) s₁ s') :
+      AltsTr env N s lab s'
 
-/-- A computation-event step in the llts lifts to a τ-step in the alts (Hide rule). -/
-lemma localTr_comp_to_alts {s s' : LocalState} {α : Var}
-    (h : LocalTr s (.comp α) s') : altsLTS.Tr s .tau s' :=
-  LTS.STr.single hideLTS ⟨.comp α, h, Or.inr ⟨rfl, α, rfl⟩⟩
+  /-- Seq-G: merge a guarded τ-step into the immediately following channel
+      event, producing `[b]·λ` (guard merge). -/
+  | seqG {s s₁ s' b lab}
+      (head  : HideTr env N s (.gtau b) s₁)
+      (step  : HideTr env N s₁ lab s')
+      (hchan : lab.isChan) :
+      AltsTr env N s (agmerge b lab) s'
 
--- ── Observable trace sets ─────────────────────────────────────────────
+open Cslib in
+/-- The alts as a CSLib `LTS`. -/
+def altsLTS (env : FnEnv) (N : ChanId → ℕ) : LTS LocalState AltsLabel :=
+  ⟨AltsTr env N⟩
 
-/-- Observable traces of `s` under the llts:
-    image of `localLTS.traces s` under `filterObs` (drops τ and comp labels). -/
-def localObsTraces (s : LocalState) : Set (List LocalLabel) :=
-  filterObs '' localLTS.traces s
+open Cslib in
+/-- τ̂ is the silent label of the alts (weak machinery enters here, not at
+    the llts — the llts has no unobservable events at all). -/
+instance : HasTau AltsLabel := ⟨.tau⟩
 
-/-- Observable traces of `s` under the alts:
-    image of `altsLTS.traces s` under `filterObs` (drops τ labels). -/
-def altsObsTraces (s : LocalState) : Set (List LocalLabel) :=
-  filterObs '' altsLTS.traces s
+-- ───────────────────────────────────────────────────────────────────
+-- Observable (Σ_c) projection — feeds thm:refinement / cor:composition
+-- ───────────────────────────────────────────────────────────────────
+
+/-- Σ_c-projection of an llts label: the underlying channel event, with the
+    guard erased (paper §5.4.2 remark: `[b]ℓ` and `ℓ` are indistinguishable
+    in traces); `none` for computation events. -/
+def LocalLabel.obsC (l : LocalLabel) : Option PrimEvent :=
+  match l.base with
+  | .comp _ => none
+  | ℓ       => some ℓ
+
+/-- Σ_c-projection of an alts label: `none` for τ̂/[b]τ̂, the guard-erased
+    channel event otherwise. -/
+def AltsLabel.obsC : AltsLabel → Option PrimEvent
+  | .tau     => none
+  | .gtau _  => none
+  | .ev ℓ    => some ℓ
+  | .gev _ ℓ => some ℓ
+
+/-- Σ_c-trace of a label sequence (drops silent/computation labels, erases
+    guards). -/
+def obsTraceL (ls : List LocalLabel) : List PrimEvent := ls.filterMap LocalLabel.obsC
+def obsTraceA (ls : List AltsLabel)  : List PrimEvent := ls.filterMap AltsLabel.obsC
+
+-- ───────────────────────────────────────────────────────────────────
+-- Lifting lemmas: llts steps → alts big-steps
+-- ───────────────────────────────────────────────────────────────────
+
+section Lifting
+variable {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState}
+
+/-- An unguarded channel send lifts directly (Seq-Pre, zero-step case). -/
+theorem localTr_send_to_alts {c v}
+    (h : LocalTr env N s (.ev (.send c v)) s') :
+    AltsTr env N s (.ev (.send c v)) s' :=
+  .seqPre .refl ⟨_, h, rfl⟩ trivial
+
+/-- An unguarded channel recv lifts directly. -/
+theorem localTr_recv_to_alts {c v}
+    (h : LocalTr env N s (.ev (.recv c v)) s') :
+    AltsTr env N s (.ev (.recv c v)) s' :=
+  .seqPre .refl ⟨_, h, rfl⟩ trivial
+
+/-- A guarded channel send lifts directly with its guard (audit A1). -/
+theorem localTr_gsend_to_alts {b c v}
+    (h : LocalTr env N s (.gev b (.send c v)) s') :
+    AltsTr env N s (.gev b (.send c v)) s' :=
+  .seqPre .refl ⟨_, h, rfl⟩ trivial
+
+/-- A guarded channel recv lifts directly with its guard (audit A1). -/
+theorem localTr_grecv_to_alts {b c v}
+    (h : LocalTr env N s (.gev b (.recv c v)) s') :
+    AltsTr env N s (.gev b (.recv c v)) s' :=
+  .seqPre .refl ⟨_, h, rfl⟩ trivial
+
+/-- A computation event becomes a big-step τ̂ (Hide then Collapse). -/
+theorem localTr_comp_to_alts {a}
+    (h : LocalTr env N s (.ev (.comp a)) s') :
+    AltsTr env N s .tau s' :=
+  .collapse (.single ⟨_, h, rfl⟩)
+
+/-- A guarded computation event becomes a big-step `[b]τ̂`
+    (Hide-G then Collapse-G, zero-step body — audit A2). -/
+theorem localTr_gcomp_to_alts {b a}
+    (h : LocalTr env N s (.gev b (.comp a)) s') :
+    AltsTr env N s (.gtau b) s' :=
+  .collapseG ⟨_, h, rfl⟩ .refl
+
+/-- Every llts step has an alts counterpart with the same Σ_c-projection:
+    the alts loses no observable behaviour rule-by-rule. -/
+theorem localTr_to_alts {l}
+    (h : LocalTr env N s l s') :
+    ∃ lab, AltsTr env N s lab s' ∧ lab.obsC = l.obsC := by
+  match l with
+  | .ev (.comp a) =>
+      exact ⟨.tau, localTr_comp_to_alts h, rfl⟩
+  | .gev b (.comp a) =>
+      exact ⟨.gtau b, localTr_gcomp_to_alts h, rfl⟩
+  | .ev (.send c v) =>
+      exact ⟨.ev (.send c v), localTr_send_to_alts h, rfl⟩
+  | .ev (.recv c v) =>
+      exact ⟨.ev (.recv c v), localTr_recv_to_alts h, rfl⟩
+  | .gev b (.send c v) =>
+      exact ⟨.gev b (.send c v), localTr_gsend_to_alts h, rfl⟩
+  | .gev b (.recv c v) =>
+      exact ⟨.gev b (.recv c v), localTr_grecv_to_alts h, rfl⟩
+
+end Lifting
 
 end CoreFi

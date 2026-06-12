@@ -114,3 +114,33 @@ Determinism, 5.8 refinement) is stated on llts/alts/glts directly. `Proc` terms 
 edge shape, and `LocalTr` encodes them directly. If the XTA translation (#3) ever needs
 a finite location graph, derive it as a function on `Proc` (reachable-subterm graph),
 not as a new semantic layer with its own metatheory.
+
+---
+
+# Phase 2: Alts vs paper §5.4.2 (tab:hide-collapse)
+
+Audited 2026-06-13 against manuscripts `main` (post PR #17), on top of the
+reconstructed local layer. The paper's seven rules were written when guarded
+labels existed only sparsely; checking them against the full
+`Λ^p = Σ^p ∪ {[b]ℓ}` surfaces three gaps:
+
+| # | Finding | Severity |
+|---|---------|----------|
+| A1 | **Guarded channel events `[b]ℓ` are not producible as alts transitions.** Seq-Pre/Seq-Post require `ℓ ∈ Σ_c` (unguarded); Seq-G requires a *preceding* `[b]τ`. But Guard-T on a channel prefix emits `[b]ℓ` directly (e.g. a guarded recv branch in a choice) — no rule turns it into a big-step. Fix: let the Seq rules range over possibly-guarded channel labels `λ ∈ Λ_c = {ℓ, [b]ℓ}`; Seq-G concludes `[b]·λ` via the guard merge. | 🔴 |
+| A2 | **Bare `[b]τ` has no big-step form.** Hide-G produces small-step `[b]τ`; Collapse-G demands a *non-empty* trailing τ⁺ (its two premises total ≥2 steps). A guarded computation branch whose continuation immediately blocks or offers a channel event leaves an unconvertible `[b]τ`. Fix: Collapse-G with τ\* (zero-or-more). | 🔴 |
+| A3 | **Leading and trailing absorption don't compose in one transition.** Seq-Pre gives `τ*·λ ⇒ λ`, Seq-Post gives `λ·τ* ⇒ λ`, but `τ*·λ·τ*` as a *single* big-step is not derivable (each rule's premises are small-steps; neither consumes the other's output). Trace-equivalent — τ̂-steps are unobservable — so this only affects how aggressively states collapse in figures, not the semantics. Either note it as intentional or merge Pre/Post into one rule `τ*·λ·τ* ⇒ λ`. | 🟡 |
+
+Non-findings worth recording: the ✓-removal does not touch this table (✓ was never
+in Σ_c; refinement is over Σ_c-traces); `terminated` is orthogonal (no abstraction
+rule mentions it — a terminated state simply has no outgoing big-steps); IRQ events
+stay observable automatically (they are channel events, and Hide touches only
+Σ_α); the conclusions' γ→Γ replacement via (G-Coh) is presentation — the per-PD
+mechanisation keeps `LocalState` and the glts equates γ_p = Γ|_{C_p} at
+composition, as before.
+
+**Mechanisation choices (this PR):** `AltsLabel` = {τ, [b]τ, ℓ, [b]ℓ} as the
+paper's alts label set; Hide/Hide-G as a total label translation `hideLabel`
+(comp → τ, guard preserved); the big-step relation `AltsTr` implements
+Collapse/Collapse-G/Seq-Pre/Seq-Post/Seq-G with the A1/A2 generalisations
+(channel labels possibly guarded; Collapse-G with τ\*). A3 is mirrored as-is
+(separate Pre/Post). The paper-side fixes are filed as a manuscripts issue.
