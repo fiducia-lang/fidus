@@ -144,3 +144,23 @@ paper's alts label set; Hide/Hide-G as a total label translation `hideLabel`
 Collapse/Collapse-G/Seq-Pre/Seq-Post/Seq-G with the A1/A2 generalisations
 (channel labels possibly guarded; Collapse-G with τ\*). A3 is mirrored as-is
 (separate Pre/Post). The paper-side fixes are filed as a paper-side issue.
+
+---
+
+# Phase 3: Refinement (§5.4 thm:refinement + lem:alts-completeness)
+
+Done 2026-06-13 (`CoreFi/Refinement.lean`), on the Alts substrate. The llts and
+alts now carry **different label types** (`Λ^p` vs `AltsLabel`), so refinement is
+stated on the shared Σ_c-projection `obsC : · → Option PrimEvent` (guards erased
+per the §5.4.2 trace remark; computation events dropped).
+
+- `refinement` (thm:refinement, `p ⊑_T A_p`): `altsObsTraces ⊆ llObsTraces`.
+  Kernel `altsTr_to_localMTr` — each `AltsTr` big-step unfolds to an llts run
+  with matching projection (per-constructor; τ̂-chains are `.comp` steps via
+  `tauChain_to_localMTr`, channel labels preserved by `hideLabel_obsC`).
+- `alts_completeness` (lem:alts-completeness, paper PR #21 / issue #19):
+  `llObsTraces ⊆ altsObsTraces` — multi-step lift of `localTr_to_alts`.
+- `refinement_trace_eq`: the two Σ_c-trace sets coincide.
+
+Not yet done (needs Glts/interleaving): `cor:composition-refinement`.
+Build green, zero sorries, standard axioms.
