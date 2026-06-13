@@ -1,86 +1,216 @@
 import CoreFi.Alts
-import Cslib.Foundations.Semantics.LTS.Basic
 
 /-!
-# §5.4 Trace Refinement: llts ⊑_T alts  (thm:refinement)
+# §5.4 Trace refinement: `p ⊑_T A_p` and completeness
 
-The local LTS (llts) *trace-refines* the abstracted local LTS (alts):
-  `localObsTraces s ⊆ altsObsTraces s`
+The local LTS (`p`) and its abstracted local LTS (`A_p`) have the **same**
+Σ_c-trace set. Two inclusions, matching the paper:
 
-## Why this direction?
-The alts is obtained from the llts by the Hide / Collapse / Seq abstraction rules,
-which hide internal events (τ) and annotate choices with guards.  The alts therefore
-serves as an **abstract specification**: it expresses only the observable (channel-event)
-behaviour, suppressing internal computation steps.
+* **`thm:refinement`** — `p ⊑_T A_p`: every Σ_c-trace of `A_p` is a Σ_c-trace
+  of `p` (the abstraction adds no observable behaviour). Here `altsObsTraces ⊆
+  llObsTraces`.
+* **`lem:alts-completeness`** (paper PR #21 / issue #19) — every Σ_c-trace of
+  `p` is a Σ_c-trace of `A_p` (the abstraction loses none). Here `llObsTraces ⊆
+  altsObsTraces`.
 
-When `llts ⊑_T alts` holds, any safety property proved on the alts automatically
-transfers to the llts: if no bad observable trace appears in `altsObsTraces s`, then
-none appears in `localObsTraces s` either (because `localObsTraces s ⊆ altsObsTraces s`).
+Together (`refinement_trace_eq`) the two Σ_c-trace sets coincide, so a safety
+property verified on `A_p` transfers to `p` and vice versa.
 
-## Formalisation
-The alts is modelled as `hideLTS.saturate` (CSLib's `LTS.saturate` applied to the hidden llts):
-  - **Hide**: `hideLTS` re-labels `.comp α` as `.tau`; all other steps pass through.
-  - **Saturate**: `altsLTS = hideLTS.saturate` collapses τ-chains around channel events.
+The common ground between the two LTSs is the Σ_c-projection `obsC` (guards
+erased, computation events dropped — §5.4.2 trace remark): the llts label set
+`Λ^p` and the alts label set `AltsLabel` differ, but both project into
+`Option PrimEvent`.
 
-## Proof structure
-1. **`local_tr_to_hide_tr`**: every llts step lifts to a hideLTS step (same label, or
-   `.comp α` becomes `.tau`); observables (filterObs) are preserved.
-2. **`hide_tr_to_alts_tr`**: every hideLTS step embeds into an altsLTS saturated step.
-3. **`local_mtr_to_alts_obs`**: by induction, every llts multi-step path has a corresponding
-   alts path with the same observable trace.
-4. **`llts_refines_alts`**: the observable-trace inclusion follows.
+The completeness direction is the multi-step lift of `localTr_to_alts`
+(Alts.lean). The refinement direction unfolds each `AltsTr` big-step back into
+an llts run: τ̂-chains are `.comp` steps (projecting to nothing), and channel
+labels are preserved by `hideLabel`.
 -/
 
 namespace CoreFi
 
 open Cslib
 
--- ── Step 1: llts → hideLTS ────────────────────────────────────────────
+-- ───────────────────────────────────────────────────────────────────
+-- Label-projection algebra
+-- ───────────────────────────────────────────────────────────────────
 
-/-- Every llts step lifts to a hideLTS step.
-    `.comp α` steps are re-labelled to `.tau`; all other labels are preserved. -/
-private lemma local_tr_to_hide_tr {s s' : LocalState} {ℓ : LocalLabel}
-    (h : localLTS.Tr s ℓ s') :
-    ∃ ℓ', hideLTS.Tr s ℓ' s' ∧ filterObs [ℓ'] = filterObs [ℓ] := by
-  cases ℓ with
-  | comp α => exact ⟨.tau, ⟨.comp α, h, Or.inr ⟨rfl, α, rfl⟩⟩, by simp [filterObs]⟩
-  | _     => exact ⟨_, ⟨_, h, Or.inl rfl⟩, rfl⟩
+/-- Hiding does not change a label's Σ_c-projection: computation events project
+    to `none` whether hidden or not, and channel events pass through. -/
+@[simp] theorem hideLabel_obsC (l : LocalLabel) :
+    (hideLabel l).obsC = l.obsC := by
+  rcases l with ℓ | ⟨b, ℓ⟩ <;> rcases ℓ with a | c | c <;>
+    simp [hideLabel, AltsLabel.obsC, LocalLabel.obsC, LocalLabel.base]
 
--- ── Step 2: hideLTS → altsLTS ─────────────────────────────────────────
+/-- The guard merge does not change an alts label's Σ_c-projection. -/
+@[simp] theorem agmerge_obsC (b : BExpr) (lab : AltsLabel) :
+    (agmerge b lab).obsC = lab.obsC := by
+  rcases lab with _ | _ | ℓ | ⟨b', ℓ⟩ <;> simp [agmerge, AltsLabel.obsC]
 
-/-- Every hideLTS step embeds into an altsLTS saturated step. -/
-private lemma hide_tr_to_alts_tr {s s' : LocalState} {ℓ : LocalLabel}
-    (h : hideLTS.Tr s ℓ s') : altsLTS.Tr s ℓ s' :=
-  LTS.STr.single hideLTS h
+@[simp] theorem obsTraceL_nil : obsTraceL [] = [] := rfl
+@[simp] theorem obsTraceA_nil : obsTraceA [] = [] := rfl
 
--- ── Step 3: lift llts multi-step to alts, preserving observable trace ─
+@[simp] theorem obsTraceL_cons (l : LocalLabel) (ls : List LocalLabel) :
+    obsTraceL (l :: ls) = (l.obsC).toList ++ obsTraceL ls := by
+  simp [obsTraceL, List.filterMap_cons]; cases l.obsC <;> simp
 
-/-- Every llts multi-step path has a corresponding alts multi-step path
-    with the same observable trace. -/
-lemma local_mtr_to_alts_obs {s s' : LocalState} {αs : List LocalLabel}
-    (h : localLTS.MTr s αs s') :
-    ∃ αs', altsLTS.MTr s αs' s' ∧ filterObs αs' = filterObs αs := by
+@[simp] theorem obsTraceA_cons (lab : AltsLabel) (ls : List AltsLabel) :
+    obsTraceA (lab :: ls) = (lab.obsC).toList ++ obsTraceA ls := by
+  simp [obsTraceA, List.filterMap_cons]; cases lab.obsC <;> simp
+
+@[simp] theorem obsTraceL_append (xs ys : List LocalLabel) :
+    obsTraceL (xs ++ ys) = obsTraceL xs ++ obsTraceL ys := by
+  simp [obsTraceL, List.filterMap_append]
+
+-- ───────────────────────────────────────────────────────────────────
+-- τ-chains unfold to llts runs that project to nothing
+-- ───────────────────────────────────────────────────────────────────
+
+section Unfold
+variable {env : FnEnv} {N : ChanId → ℕ}
+
+set_option linter.unnecessarySeqFocus false in
+/-- A single hidden τ-step is backed by a computation-event llts step. -/
+theorem tauStep_to_localTr {s s' : LocalState}
+    (h : TauStep env N s s') :
+    ∃ a, LocalTr env N s (.ev (.comp a)) s' := by
+  obtain ⟨l, hl, heq⟩ := h
+  rcases l with ℓ | ⟨b, ℓ⟩ <;> rcases ℓ with a | c | c <;>
+    simp_all [hideLabel] <;> exact ⟨a, hl⟩
+
+/-- A hidden step whose label projects out (an `hideLabel`-of-`gtau` head) has a
+    backing llts step with empty Σ_c-projection. -/
+theorem hideGtau_obsC_none {lh : LocalLabel} {b : BExpr}
+    (heq : AltsLabel.gtau b = hideLabel lh) : lh.obsC = none := by
+  rcases lh with ℓ | ⟨b', ℓ⟩ <;> rcases ℓ with a | c | c <;>
+    simp_all [hideLabel, LocalLabel.obsC, LocalLabel.base]
+
+/-- A (possibly empty) τ-chain unfolds to an llts run whose Σ_c-trace is empty. -/
+theorem tauChain_to_localMTr {s s' : LocalState}
+    (h : Relation.ReflTransGen (TauStep env N) s s') :
+    ∃ μs, (localLTS env N).MTr s μs s' ∧ obsTraceL μs = [] := by
+  induction h using Relation.ReflTransGen.head_induction_on with
+  | refl => exact ⟨[], .refl, rfl⟩
+  | head hstep _ ih =>
+      obtain ⟨a, hloc⟩ := tauStep_to_localTr hstep
+      obtain ⟨μs, hmtr, hobs⟩ := ih
+      exact ⟨(.ev (.comp a)) :: μs, .stepL hloc hmtr,
+        by simp [hobs, LocalLabel.obsC, LocalLabel.base]⟩
+
+end Unfold
+
+-- ───────────────────────────────────────────────────────────────────
+-- Each AltsTr big-step unfolds to an llts run with matching projection
+-- ───────────────────────────────────────────────────────────────────
+
+section AltsToLocal
+variable {env : FnEnv} {N : ChanId → ℕ}
+
+/-- A hidden step backed by an llts step with the same Σ_c-projection. -/
+theorem hideStep_to_localTr {s s' : LocalState} {lab : AltsLabel}
+    (h : HideTr env N s lab s') :
+    ∃ l, LocalTr env N s l s' ∧ l.obsC = lab.obsC := by
+  obtain ⟨l, hl, heq⟩ := h
+  exact ⟨l, hl, by rw [heq, hideLabel_obsC]⟩
+
+/-- **Refinement kernel.** Every `AltsTr` big-step `s --lab--> s'` is realised by
+    an llts run `s -->* s'` with the same Σ_c-projection. -/
+theorem altsTr_to_localMTr {s s' : LocalState} {lab : AltsLabel}
+    (h : AltsTr env N s lab s') :
+    ∃ μs, (localLTS env N).MTr s μs s' ∧ obsTraceL μs = (lab.obsC).toList := by
+  cases h with
+  | collapse chain =>
+      obtain ⟨μs, hmtr, hobs⟩ := tauChain_to_localMTr chain.to_reflTransGen
+      exact ⟨μs, hmtr, by simp [hobs, AltsLabel.obsC]⟩
+  | collapseG head chain =>
+      obtain ⟨lh, hlh, heqh⟩ := head
+      obtain ⟨μs, hmtr, hobs⟩ := tauChain_to_localMTr chain
+      exact ⟨lh :: μs, .stepL hlh hmtr,
+        by simp [hobs, hideGtau_obsC_none heqh, AltsLabel.obsC]⟩
+  | seqPre chain step _ =>
+      obtain ⟨μs, hmtr, hobs⟩ := tauChain_to_localMTr chain
+      obtain ⟨l, hl, hlobs⟩ := hideStep_to_localTr step
+      exact ⟨μs ++ [l], LTS.MTr.comp _ hmtr (.stepL hl .refl),
+        by simp [hobs, hlobs]⟩
+  | seqPost step _ chain =>
+      obtain ⟨l, hl, hlobs⟩ := hideStep_to_localTr step
+      obtain ⟨μs, hmtr, hobs⟩ := tauChain_to_localMTr chain
+      exact ⟨l :: μs, .stepL hl hmtr, by simp [hobs, hlobs]⟩
+  | seqG head step _ =>
+      obtain ⟨lh, hlh, heqh⟩ := head
+      obtain ⟨l, hl, hlobs⟩ := hideStep_to_localTr step
+      exact ⟨lh :: [l], .stepL hlh (.stepL hl .refl),
+        by simp [hideGtau_obsC_none heqh, hlobs, agmerge_obsC]⟩
+
+end AltsToLocal
+
+-- ───────────────────────────────────────────────────────────────────
+-- Multi-step lifts (both directions)
+-- ───────────────────────────────────────────────────────────────────
+
+section MultiStep
+variable {env : FnEnv} {N : ChanId → ℕ}
+
+/-- Refinement, multi-step: every alts run is realised by an llts run with the
+    same Σ_c-trace. -/
+theorem altsMTr_to_localMTr {s s' : LocalState} {labs : List AltsLabel}
+    (h : (altsLTS env N).MTr s labs s') :
+    ∃ μs, (localLTS env N).MTr s μs s' ∧ obsTraceL μs = obsTraceA labs := by
   induction h with
-  | refl => exact ⟨[], LTS.MTr.refl, rfl⟩
-  | stepL hfirst _ ih =>
-    obtain ⟨ℓ', hhide, hobs⟩ := local_tr_to_hide_tr hfirst
-    obtain ⟨rest', hmtr, hrestobs⟩ := ih
-    refine ⟨ℓ' :: rest', LTS.MTr.stepL (hide_tr_to_alts_tr hhide) hmtr, ?_⟩
-    rw [show ℓ' :: rest' = [ℓ'] ++ rest' from rfl, filterObs_append,
-        hobs, hrestobs, ← filterObs_append]
-    rfl
+  | refl => exact ⟨[], .refl, rfl⟩
+  | stepL hstep _ ih =>
+      obtain ⟨μs₁, hmtr₁, hobs₁⟩ := altsTr_to_localMTr hstep
+      obtain ⟨μs₂, hmtr₂, hobs₂⟩ := ih
+      exact ⟨μs₁ ++ μs₂, LTS.MTr.comp _ hmtr₁ hmtr₂, by simp [hobs₁, hobs₂]⟩
 
--- ── Main refinement theorem ───────────────────────────────────────────
+/-- Completeness, multi-step: every llts run is realised by an alts run with the
+    same Σ_c-trace (the multi-step lift of `localTr_to_alts`). -/
+theorem localMTr_to_altsMTr {s s' : LocalState} {μs : List LocalLabel}
+    (h : (localLTS env N).MTr s μs s') :
+    ∃ labs, (altsLTS env N).MTr s labs s' ∧ obsTraceA labs = obsTraceL μs := by
+  induction h with
+  | refl => exact ⟨[], .refl, rfl⟩
+  | stepL hstep _ ih =>
+      obtain ⟨lab, halts, hlabobs⟩ := localTr_to_alts hstep
+      obtain ⟨labs, hmtr, hobs⟩ := ih
+      exact ⟨lab :: labs, .stepL halts hmtr, by simp [hlabobs, hobs]⟩
 
-/-- **thm:refinement** (§5.4): the llts trace-refines the alts.
-      `localObsTraces s ⊆ altsObsTraces s`
+end MultiStep
 
-    Every observable trace achievable in the llts is also achievable in the alts.
-    Properties proved on the alts carry down to the llts. -/
-theorem llts_refines_alts (s : LocalState) :
-    localObsTraces s ⊆ altsObsTraces s := by
-  intro μs ⟨αs, ⟨s', hmtr_local⟩, hμs⟩
-  obtain ⟨αs', hmtr_alts, hobs⟩ := local_mtr_to_alts_obs hmtr_local
-  exact ⟨αs', ⟨s', hmtr_alts⟩, hobs ▸ hμs⟩
+-- ───────────────────────────────────────────────────────────────────
+-- Trace sets and the refinement theorems
+-- ───────────────────────────────────────────────────────────────────
+
+variable {env : FnEnv} {N : ChanId → ℕ}
+
+/-- Σ_c-traces of the llts from state `s`. -/
+def llObsTraces (env : FnEnv) (N : ChanId → ℕ) (s : LocalState) : Set (List PrimEvent) :=
+  { t | ∃ μs s', (localLTS env N).MTr s μs s' ∧ obsTraceL μs = t }
+
+/-- Σ_c-traces of the alts from state `s`. -/
+def altsObsTraces (env : FnEnv) (N : ChanId → ℕ) (s : LocalState) : Set (List PrimEvent) :=
+  { t | ∃ labs s', (altsLTS env N).MTr s labs s' ∧ obsTraceA labs = t }
+
+/-- **thm:refinement** — `p ⊑_T A_p`: every Σ_c-trace of the alts is a Σ_c-trace
+    of the llts (the abstraction adds no observable behaviour). -/
+theorem refinement (s : LocalState) :
+    altsObsTraces env N s ⊆ llObsTraces env N s := by
+  rintro t ⟨labs, s', hmtr, rfl⟩
+  obtain ⟨μs, hmtr', hobs⟩ := altsMTr_to_localMTr hmtr
+  exact ⟨μs, s', hmtr', hobs⟩
+
+/-- **lem:alts-completeness** — every Σ_c-trace of the llts is a Σ_c-trace of the
+    alts (the abstraction loses no observable behaviour). -/
+theorem alts_completeness (s : LocalState) :
+    llObsTraces env N s ⊆ altsObsTraces env N s := by
+  rintro t ⟨μs, s', hmtr, rfl⟩
+  obtain ⟨labs, hmtr', hobs⟩ := localMTr_to_altsMTr hmtr
+  exact ⟨labs, s', hmtr', hobs⟩
+
+/-- The llts and its alts have the **same** Σ_c-trace set: refinement and
+    completeness together. -/
+theorem refinement_trace_eq (s : LocalState) :
+    llObsTraces env N s = altsObsTraces env N s :=
+  Set.Subset.antisymm (alts_completeness s) (refinement s)
 
 end CoreFi
