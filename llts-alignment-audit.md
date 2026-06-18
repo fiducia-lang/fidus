@@ -164,3 +164,29 @@ per the §5.4.2 trace remark; computation events dropped).
 
 Not yet done (needs Glts/interleaving): `cor:composition-refinement`.
 Build green, zero sorries, standard axioms.
+
+---
+
+# Phase 4: Glts async fragment (§5.4.3, tab:sos-compose)
+
+Done 2026-06-18 (`CoreFi/Glts.lean`), stacked on the Alts/Refinement work.
+Global LTS ζ = |||ₚ A_p over a shared Γ; **asynchronous fragment** (G-Sync deferred).
+
+Key realisations from the reconstruction:
+- **Γ-as-view**: GlobalState stores `⟨(ρ_p,σ_p)_p, Γ⟩` (no per-PD γ); a PD's alts
+  step runs on `⟨ρ_p,σ_p,Γ⟩`. Sound because γ_p = Γ|_{C_p} and steps touch only
+  endpoint channels ⇒ **G-Coh by construction**, and `AltsTr` is reused verbatim.
+- **One gIleave** (not three): the Send/Loss capacity split lives in the local
+  rule over the view.
+- **Sync needs no buffer logic here**: sync ∉ dom(Γ) (`GammaWf`) ⇒ local
+  send/recv can't fire (no buffer entry) ⇒ left to deferred G-Sync. The paper's
+  "sync has no local rule" becomes a consequence.
+- **No G-Restart**; init runs `pd.handler` (the grammar loop), not `pd.init`.
+
+Rules: gTau (silent alts step → global τ), gIleave (channel alts step → glabel,
+guards erased). Plus globalLTS wrapper + HasTau, reachability (Cslib MTr),
+GammaWf invariant.
+
+Deferred: G-Sync + SyncSendReady/SyncRecvReady; GammaWf/G-Coh preservation (§6);
+cor:composition-refinement (parameterise composition over the per-PD relation).
+Build green, zero sorries, standard axioms.
