@@ -8,6 +8,7 @@ import CoreFi.Refinement
 import CoreFi.Glts
 import CoreFi.WellTyped
 import CoreFi.Invariants
+import CoreFi.Preservation
 
 /-!
 # CoreFi — Lean 4 Mechanisation
@@ -34,15 +35,14 @@ sorry-ed shims):
 
 | Excluded module        | Paper section            | Re-alignment PR |
 |------------------------|--------------------------|-----------------|
-| `CoreFi/Preservation`  | §6 thm:preservation      | proofs PR       |
 | `CoreFi/Determinism`   | §6 thm:determinism       | proofs PR       |
 | `CoreFi/DeadlockFree`  | §6 thm:deadlock-freedom  | proofs PR       |
 | `CoreFi/SubjectReduction` | §6                    | proofs PR       |
 
-The four excluded modules are the metatheory **theorems**; they need
-AltsTr/LocalTr buffer-update inversion lemmas (how a channel step transforms the
-view) and are a focused follow-up using the proving workflow. The wellness
-conditions and invariant infrastructure they consume are built below.
+The three excluded modules are the remaining metatheory **theorems**.
+Preservation is built (below): its AltsTr/LocalTr buffer-update inversion
+lemmas (`localTr_view_cases`, `altsChan_view`, `altsSilent_view`) are the shared
+substrate the others will reuse.
 
 ## Simplified memory model
 
@@ -66,7 +66,8 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
 | `CoreFi/WellTyped` | §6 def:well-typed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)); structural by-construction facts. Wf4 dropped (incompatible with the drain idiom; not in paper) |
-| `CoreFi/Invariants` | §5/§6      | ΓBufWf (capacity bound + sync∉dom); send/loss/recv buffer-update preservation lemmas |
+| `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
+| `CoreFi/Preservation` | §6 thm:preservation | LocalTr/AltsTr view-change inversion; ΓBufWf preserved by every global rule; `invariants_reachable` |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
