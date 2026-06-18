@@ -195,6 +195,30 @@ def NotifiedClosed (prog : Program) : Prop :=
   ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
     pd.notifiedBody.closed
 
+/-- A process performs no channel receive anywhere. -/
+def recvFree : Proc → Prop
+  | .skip | .div | .rvar _       => True
+  | .seq ρ₁ ρ₂                   => recvFree ρ₁ ∧ recvFree ρ₂
+  | .evtPfx (.recv _ _) _        => False
+  | .evtPfx _ k                  => recvFree k
+  | .guard _ ρ                   => recvFree ρ
+  | .extChoice ρ₁ ρ₂             => recvFree ρ₁ ∧ recvFree ρ₂
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => recvFree ρ₁ ∧ recvFree ρ₂ ∧ recvFree ρ_d
+  | .mu _ ρ                      => recvFree ρ
+
+/-- Receives occur only in `notified`, never in the constructor: `init` is
+    receive-free. A platform invariant from MicroKit — a receive needs a
+    delivered notification, impossible during the boot-time constructor phase.
+    This is the always-true part of the old Wf4 observation (the receive-choice
+    *shape* of the body is **not** enforced — it would contradict the drain
+    idiom). Sends in `init` are allowed: they populate the initial buffer state
+    Γ₀, which the global model supports. Stated as well-typedness rather than
+    grammar because forbidding only receives (not sends) in `init` would need a
+    separate restricted process type. -/
+def InitRecvFree (prog : Program) : Prop :=
+  ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
+    recvFree pd.init
+
 -- ── WellTyped ────────────────────────────────────────────────────────
 
 /-- A well-typed CoreFi system: the paper's Wf1–Wf3 plus the by-construction
@@ -207,6 +231,10 @@ structure WellTyped (prog : Program) : Prop where
   chanEp : ChanEndpointsWf prog
   chanUsage : ChanUsageWf prog
   notifiedClosed : NotifiedClosed prog
+  /-- Receives occur only in `notified`, never in `init` (MicroKit platform
+      invariant; the always-true part of the old Wf4 — the recv-choice body
+      *shape* is deliberately not enforced, to allow draining). -/
+  initRecvFree : InitRecvFree prog
   /-- Declared `ch.id` matches the lookup key. -/
   chanDeclIdWf : ∀ c ch, prog.chanDecl.lookup c = some ch → ch.id = c
   /-- Standalone channel events in a body are on async channels; sync
