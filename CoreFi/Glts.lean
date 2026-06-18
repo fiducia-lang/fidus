@@ -1,223 +1,198 @@
 import CoreFi.Alts
-import Mathlib.Data.Finmap
 
 /-!
-# §5.4 Global LTS
+# §5.4.3 Global LTS (glts)
 
-Global labeled transition system.
+The global LTS `ζ = |||ₚ A_p` composes the per-PD *alts* (§5.4.2) over a shared
+global channel store `Γ`, reconstructed on the new local layer.
 
-Global state: `Gs = ⟨localStates, Γ⟩`
-  - `localStates : PDId → LocalState`
-  - `Γ : ChanId ⇀ List Val`  (FIFO queues; sync channels NOT in dom)
+## Global state (def:global-store, def:global-lts)
 
-Rules (Table tab:sos-compose — exactly 5 constructors):
-  G-Tau              — lift a local τ-step of PD p
-  Ileave-AsyncSend   — lift local Send when |Γ(c)| < N; enqueue v
-  Ileave-AsyncLoss   — lift local Send when |Γ(c)| = N; value dropped (MicroKit lossy)
-  Ileave-AsyncRecv   — lift local Recv when Γ(c) = v · q'; dequeue v
-  G-Sync             — sync rendezvous (c ∉ dom Γ)
+`⟨ (ρ_p, σ_p)_p , Γ ⟩` — each PD contributes a process term and local store
+(the paper's `s_p = ⟨ρ_p, σ_p⟩`); the channel-buffer view `γ_p` is **not stored**.
 
-Buffer semantics (enqueue/dequeue) are local rules in the paper (Send/Loss/Recv in
-tab:process-rules), lifted here via Ileave-L/R.  Since `LocalState = ⟨ρ, σ⟩` has
-no γ_p field, the buffer update is folded into the corresponding Ileave constructor.
+## Γ as each PD's view — G-Coh by construction
+
+A local channel step touches only a channel `c` of which the PD is an endpoint,
+where `γ_p(c) = Γ(c)` (G-Coh). So running a PD's alts step with `view := Γ`
+gives the identical result on `c`, and the result's view is `Γ` with `c`
+updated. Consequently:
+
+* (G-Coh) holds *by construction* — `γ_p` is never stored, it is `Γ` at the
+  moment a step runs;
+* `AltsTr` is reused verbatim — no buffer logic is re-derived globally;
+* the **Send/Loss split lives in the local rule** (`LocalTr.evtSend`/`evtLoss`
+  already carry the capacity check over the view), so a single `gIleave` rule
+  lifts whatever the local rule decided — no separate send/loss/recv
+  constructors;
+* **sync channels need no global buffer machinery here**: they are `∉ dom(Γ)`
+  (invariant `GammaWf`), so `LocalTr.evtSend`/`evtRecv`, whose premises demand
+  `view.lookup c = some …`, cannot fire for a sync channel — it has no buffer
+  entry. Sync rendezvous is therefore left entirely to `G-Sync`, deferred to a
+  follow-up PR (it needs a structural sync-readiness predicate). This module
+  covers the **asynchronous** fragment: `G-Tau` and `G-Ileave`.
+
+## Rules (paper Table tab:sos-compose)
+
+* **G-Tau** — lift a silent alts step (`τ̂` or `[b]τ̂`) of one PD; `Γ` unchanged.
+* **G-Ileave** — lift a channel alts step of one PD; `Γ ←` the step's result
+  view. The global label erases the guard (`glabel`).
+* **G-Sync** — sync rendezvous; **deferred** (own PR).
+
+No `G-Restart`: removed with the merged recursive handler (DD-1); the
+grammar-derived loop `μX.(ρ_notified; X)` means a PD never reaches a terminal
+state to restart from. The initial process is `pd.handler`, not `pd.init`.
 -/
 
 namespace CoreFi
 
--- ───────────────────────────────────────────────────────────────────
--- §5.4.1  Channel buffer state Γ
--- ───────────────────────────────────────────────────────────────────
-
-/-- Channel capacity assignment: N_c for each channel. -/
-abbrev CapacityFn := ChanId → ℕ
-
-/-- Global channel-buffer state: Γ : ChanId ⇀ List Val (async channels only). -/
-abbrev ChanState := Finmap (fun _ : ChanId => List Val)
-
-/-- Enqueue v at the back of Γ(c). -/
-def ChanState.enqueue (Γ : ChanState) (c : ChanId) (v : Val) : ChanState :=
-  match Γ.lookup c with
-  | none   => Γ.insert c [v]
-  | some q => Γ.insert c (q ++ [v])
-
-/-- Dequeue the front of Γ(c). -/
-def ChanState.dequeue (Γ : ChanState) (c : ChanId) : Option (Val × ChanState) :=
-  match Γ.lookup c with
-  | some (v :: q') => some (v, Γ.insert c q')
-  | _              => none
-
-/-- Queue length for channel c. -/
-def ChanState.qlen (Γ : ChanState) (c : ChanId) : ℕ :=
-  (Γ.lookup c).getD [] |>.length
+open Cslib
 
 -- ───────────────────────────────────────────────────────────────────
--- §5.4.2  Global state
+-- §5.4.1  Global channel store Γ
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Global state. -/
+/-- Global channel-buffer state `Γ : ChanId ⇀ Val*` (async channels only;
+    sync channels are not in the domain). Reuses the local `ChanView` type. -/
+abbrev ChanState := ChanView
+
+-- ───────────────────────────────────────────────────────────────────
+-- §5.4  Global configuration
+-- ───────────────────────────────────────────────────────────────────
+
+/-- Global configuration `⟨ (ρ_p, σ_p)_p , Γ ⟩`. The per-PD channel view is not
+    stored; it is `Γ` when a step runs (G-Coh by construction). -/
 structure GlobalState where
-  localStates : PDId → LocalState
-  chanBuf     : ChanState
+  proc  : PDId → Proc
+  store : PDId → LocalStore
+  chan  : ChanState
 
-/-- Update the local state of PD p. -/
-def GlobalState.updLocal (gs : GlobalState) (p : PDId) (s : LocalState) : GlobalState :=
-  { gs with localStates := fun p' => if p' == p then s else gs.localStates p' }
+/-- The local state of PD `p`, synthesised with `Γ` as its channel view. -/
+def GlobalState.localStateOf (gs : GlobalState) (p : PDId) : LocalState :=
+  ⟨gs.proc p, gs.store p, gs.chan⟩
 
-/-- Update the channel buffer. -/
-def GlobalState.updBuf (gs : GlobalState) (Γ' : ChanState) : GlobalState :=
-  { gs with chanBuf := Γ' }
+/-- Write back a local step's result `sp' = ⟨ρ', σ', Γ'⟩`: update `p`'s process
+    and store, and set the global `Γ` to the step's result view (`Γ` with the
+    touched channel updated for a channel step; unchanged for a `τ̂` step). -/
+def GlobalState.setLocalFrom (gs : GlobalState) (p : PDId) (sp' : LocalState) :
+    GlobalState :=
+  { proc  := fun p' => if p' = p then sp'.proc  else gs.proc p',
+    store := fun p' => if p' = p then sp'.store else gs.store p',
+    chan  := sp'.view }
 
 -- ───────────────────────────────────────────────────────────────────
--- §5.4.3  Global transition labels
+-- §5.4.3  Global labels and the alts→global projection
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Global transition label. -/
+/-- Global event alphabet `Σ_g ∪ {τ}` (def:global-lts): silent, asynchronous
+    channel events, and synchronous rendezvous `c.v` (the last produced only by
+    the deferred `G-Sync`). -/
 inductive GlobalLabel : Type where
-  | tau  (p : PDId)              : GlobalLabel
-  | send (c : ChanId) (v : Val) : GlobalLabel
-  | recv (c : ChanId) (v : Val) : GlobalLabel
-  | sync (c : ChanId) (v : Val) : GlobalLabel
-  deriving Repr, DecidableEq
+  | tau                          : GlobalLabel
+  | send (c : ChanId) (v : Val)  : GlobalLabel
+  | recv (c : ChanId) (v : Val)  : GlobalLabel
+  | sync (c : ChanId) (v : Val)  : GlobalLabel
+  deriving DecidableEq, Repr
+
+/-- An alts label is *silent* when it carries no observable event (`τ̂` / `[b]τ̂`);
+    these lift to a global `τ` via `G-Tau`. -/
+def AltsLabel.silent : AltsLabel → Prop
+  | .tau    => True
+  | .gtau _ => True
+  | _       => False
+
+/-- Project an alts label to the global alphabet, erasing guards (Σ_g carries no
+    guards — §5.4.2 trace remark). Silent labels map to `τ`. -/
+def glabel : AltsLabel → GlobalLabel
+  | .tau                => .tau
+  | .gtau _             => .tau
+  | .ev  (.send c v)    => .send c v
+  | .gev _ (.send c v)  => .send c v
+  | .ev  (.recv c v)    => .recv c v
+  | .gev _ (.recv c v)  => .recv c v
+  | .ev  (.comp _)      => .tau   -- unreachable in the alts (comp is hidden); total
+  | .gev _ (.comp _)    => .tau
 
 -- ───────────────────────────────────────────────────────────────────
--- §5.4.4  Global transition relation
+-- §5.4.3  Global transition relation (asynchronous fragment)
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Global transition relation `GlobalTr prog N gs α gs'`.
-
-    6 constructors:
-    G-Tau, Ileave-AsyncSend, Ileave-AsyncLoss, Ileave-AsyncRecv, G-Sync, G-Restart.
-
-    Buffer semantics are folded into the Ileave constructors because
-    `LocalState = ⟨ρ, σ⟩` has no γ_p field.
-
-    G-Restart: when a PD's process reaches `.skip`, the kernel scheduler
-    resets it to `pd.handler`, keeping the local store. This models the
-    MicroKit event loop: after a handler terminates, the kernel re-invokes it. -/
-inductive GlobalTr (prog : Program) (N : CapacityFn) :
+/-- Global transition relation `GlobalTr prog env gs α gs'`, composing the alts
+    of each PD. Capacities come from the channel declarations
+    (`prog.capacity`); `env` gives meaning to external calls. Two rules here
+    (the asynchronous fragment); `G-Sync` is a deferred follow-up. -/
+inductive GlobalTr (prog : Program) (env : FnEnv) :
     GlobalState → GlobalLabel → GlobalState → Prop where
 
-  -- ── G-Tau ──────────────────────────────────────────────────────
-  /-- G-Tau: lift an alts τ-step of PD p to the global level. -/
-  | gTau {p : PDId} {sp' : LocalState} {gs : GlobalState} :
-      altsLTS.Tr (gs.localStates p) .tau sp' →
-      GlobalTr prog N gs (.tau p) (gs.updLocal p sp')
+  /-- **G-Tau**: lift a silent alts step (`τ̂` / `[b]τ̂`) of one PD. `Γ` unchanged
+      (a `τ̂` step never writes a buffer), emitted as the global silent label. -/
+  | gTau {p : PDId} {lab : AltsLabel} {sp' : LocalState} {gs : GlobalState}
+      (hsil : lab.silent)
+      (h : AltsTr env prog.capacity (gs.localStateOf p) lab sp') :
+      GlobalTr prog env gs .tau (gs.setLocalFrom p sp')
 
-  -- ── Ileave: async send with room ────────────────────────────────
-  /-- Ileave-AsyncSend: alts send step when buffer has room; enqueue v. -/
-  | ileaveAsyncSend {p pr : PDId} {c : ChanId} {sp' : LocalState} {v : Val} {gs : GlobalState}
-      (hchan : prog.chanDecl.lookup c = some ⟨c, .async, p, pr⟩)
-      (hroom : gs.chanBuf.qlen c < N c)
-      (hstep : altsLTS.Tr (gs.localStates p) (.send c v) sp') :
-      GlobalTr prog N gs (.send c v)
-        ((gs.updLocal p sp').updBuf (gs.chanBuf.enqueue c v))
-
-  -- ── Ileave: async send loss (buffer full) ───────────────────────
-  /-- Ileave-AsyncLoss: alts send step when buffer is full; value dropped (lossy). -/
-  | ileaveAsyncLoss {p pr : PDId} {c : ChanId} {sp' : LocalState} {v : Val} {gs : GlobalState}
-      (hchan : prog.chanDecl.lookup c = some ⟨c, .async, p, pr⟩)
-      (hfull : gs.chanBuf.qlen c = N c)
-      (hstep : altsLTS.Tr (gs.localStates p) (.send c v) sp') :
-      GlobalTr prog N gs (.send c v) (gs.updLocal p sp')
-
-  -- ── Ileave: async recv ──────────────────────────────────────────
-  /-- Ileave-AsyncRecv: alts recv step when Γ(c) = v · q'; dequeue v. -/
-  | ileaveAsyncRecv {ps p : PDId} {c : ChanId} {sp' : LocalState} {v : Val} {q' : List Val}
-      {gs : GlobalState}
-      (hchan : prog.chanDecl.lookup c = some ⟨c, .async, ps, p⟩)
-      (hbuf  : gs.chanBuf.lookup c = some (v :: q'))
-      (hstep : altsLTS.Tr (gs.localStates p) (.recv c v) sp') :
-      GlobalTr prog N gs (.recv c v)
-        ((gs.updLocal p sp').updBuf (gs.chanBuf.insert c q'))
-
-  -- ── G-Sync ──────────────────────────────────────────────────────
-  /-- G-Sync: synchronous rendezvous on c (c ∉ dom Γ). -/
-  | gSync {ps pr : PDId} {c : ChanId} {ss' sr' : LocalState} {v : Val}
-      {gs : GlobalState}
-      (hchan  : prog.chanDecl.lookup c = some ⟨c, .sync, ps, pr⟩)
-      (hnotΓ  : gs.chanBuf.lookup c = none)
-      (hstepS : altsLTS.Tr (gs.localStates ps) (.send c v) ss')
-      (hstepR : altsLTS.Tr (gs.localStates pr) (.recv c v) sr') :
-      GlobalTr prog N gs (.sync c v)
-        ((gs.updLocal ps ss').updLocal pr sr')
-
-  -- ── G-Restart ────────────────────────────────────────────────────
-  /-- G-Restart: kernel restarts a terminated PD at its handler.
-      When a PD's process reaches `.skip`, the kernel scheduler resets it to
-      `pd.handler`, keeping the local store intact. -/
-  | gRestart {p : PDId} {pd : PDDecl} {gs : GlobalState}
-      (hpd : prog.pdDecl.lookup p = some pd)
-      (hterm : (gs.localStates p).proc = .skip) :
-      GlobalTr prog N gs (.tau p) (gs.updLocal p ⟨pd.handler, (gs.localStates p).store⟩)
-
--- ───────────────────────────────────────────────────────────────────
--- §5.4.5  CSLib LTS wrapper
--- ───────────────────────────────────────────────────────────────────
+  /-- **G-Ileave**: lift a channel alts step of one PD (Send/Loss/Recv, with the
+      buffer logic already discharged in the local rule over the view `Γ`). The
+      global label erases the guard. Only async channels can produce such a step,
+      since sync channels have no buffer entry in `Γ`. -/
+  | gIleave {p : PDId} {lab : AltsLabel} {sp' : LocalState} {gs : GlobalState}
+      (hchan : lab.isChan)
+      (h : AltsTr env prog.capacity (gs.localStateOf p) lab sp') :
+      GlobalTr prog env gs (glabel lab) (gs.setLocalFrom p sp')
 
 open Cslib in
-/-- Global LTS as a CSLib `LTS` structure. -/
-def globalLTS (prog : Program) (N : CapacityFn) : LTS GlobalState GlobalLabel :=
-  ⟨GlobalTr prog N⟩
+/-- The glts as a CSLib `LTS`. -/
+def globalLTS (prog : Program) (env : FnEnv) : LTS GlobalState GlobalLabel :=
+  ⟨GlobalTr prog env⟩
+
+open Cslib in
+/-- `τ` is the silent label of the glts. -/
+instance : HasTau GlobalLabel := ⟨.tau⟩
 
 -- ───────────────────────────────────────────────────────────────────
--- §5.4.6  Multi-step and reachability
+-- §5.4  Initial configuration and reachability
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Multi-step global transition. -/
-inductive GlobalTrs (prog : Program) (N : CapacityFn) :
-    GlobalState → List GlobalLabel → GlobalState → Prop where
-  | refl : GlobalTrs prog N gs [] gs
-  | step : GlobalTr  prog N gs α gs' →
-           GlobalTrs prog N gs' αs gs'' →
-           GlobalTrs prog N gs (α :: αs) gs''
-
-/-- Reachability from initial state gs₀. -/
-def Reachable (prog : Program) (N : CapacityFn) (gs₀ gs : GlobalState) : Prop :=
-  ∃ αs, GlobalTrs prog N gs₀ αs gs
-
--- ───────────────────────────────────────────────────────────────────
--- §5.4.6a  Post-constructor initial state
--- ───────────────────────────────────────────────────────────────────
-
-/-- Initial local store: the result of running a PD's constructor.
-    Abstractly, this is a given assignment from slot indices to values.
-    In the mechanisation, each PD declaration carries an `init` process;
-    the initial store is the store produced after the constructor finishes.
-
-    For the formal model, we parameterise by an `initStore` function
-    that maps each PD to its post-constructor local store. -/
+/-- Post-constructor local stores, one per PD (the store after `init` runs). -/
 abbrev InitStoreFn := PDId → LocalStore
 
-/-- Post-constructor initial global state.
-    - Each PD `p` starts at its declared `init` process with its post-constructor store.
-    - Channel buffers start at `Γ₀` (the post-constructor buffer state — may be non-empty
-      if constructors enqueue initial values).
+/-- Initial global configuration: each PD runs its grammar-derived handler
+    `pd.handler = μX.(ρ_notified; X)` over its post-constructor store; channel
+    buffers start at `Γ₀` (possibly non-empty if constructors enqueue). -/
+def initGlobalState (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) :
+    GlobalState where
+  proc  := fun p => match prog.pdDecl.lookup p with
+                    | some pd => pd.handler
+                    | none    => .skip
+  store := initStore
+  chan  := Γ₀
 
-    On a single-processor system, constructors run sequentially before the main loop
-    begins, so `gs₀` is fully determined. -/
-def initGlobalState (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) : GlobalState where
-  localStates := fun p =>
-    match prog.pdDecl.lookup p with
-    | some pd => ⟨pd.init, initStore p⟩
-    | none    => ⟨.skip, LocalStore.empty⟩
-  chanBuf := Γ₀
+/-- Reachability of `gs` from the initial configuration. -/
+def Reachable (prog : Program) (env : FnEnv) (gs₀ gs : GlobalState) : Prop :=
+  ∃ μs, (globalLTS prog env).MTr gs₀ μs gs
 
 -- ───────────────────────────────────────────────────────────────────
--- §5.4.7  (G-Coh) — channel buffer coherence
+-- §5.4  ΓWf invariant: dom(Γ) = async channels (sync ∉ dom Γ)
 -- ───────────────────────────────────────────────────────────────────
 
-open Classical in
-/-- Channels that PD p participates in. -/
-noncomputable def pChans (prog : Program) (p : PDId) : Finset ChanId :=
-  prog.chans.filter fun c =>
-    match prog.chanDecl.lookup c with
-    | some ch => ch.sender == p || ch.receiver == p
-    | none    => false
+/-- Channel-store well-formedness: a channel has a buffer iff it is asynchronous.
+    This is what makes the local rules fire only for async channels (sync
+    channels have no buffer entry, so `Send`/`Recv` cannot fire and rendezvous
+    is left to `G-Sync`). Established at init and preserved by every global
+    rule. -/
+def GammaWf (prog : Program) (Γ : ChanState) : Prop :=
+  ∀ c, (Γ.lookup c).isSome ↔ c ∈ prog.asyncChans
 
-/-- (G-Coh): since γ_p = Γ|_{C_p} is a projection of Γ (not stored separately),
-    this holds by construction. Stated for proof documentation. -/
-def GCoh (prog : Program) (_ : GlobalState) : Prop :=
-  ∀ (c : ChanId) (p : PDId),
-    c ∈ prog.asyncChans → c ∈ pChans prog p → True
+/-!
+## Deferred obligations (follow-up PRs)
+
+* **G-Sync** + sync-readiness predicates `SyncSendReady`/`SyncRecvReady`
+  (own PR): the synchronous rendezvous rule.
+* **Preservation** of `GammaWf` (and G-Coh) under every global rule, and that a
+  `G-Tau` step leaves `Γ` unchanged (a silent alts step never writes a buffer):
+  §6 Preservation PR, alongside the re-aligned invariants.
+* **`cor:composition-refinement`** (`|||p ⊑_T |||A_p`): parameterise this
+  composition over the per-PD step relation and instantiate on llts and alts.
+-/
 
 end CoreFi

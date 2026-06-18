@@ -3,6 +3,7 @@ import CoreFi.Syntax
 import CoreFi.Llts
 import CoreFi.Alts
 import CoreFi.Refinement
+import CoreFi.Glts
 
 /-!
 # CoreFi — Lean 4 Mechanisation
@@ -31,7 +32,6 @@ sorry-ed shims):
 |------------------------|--------------------------|-----------------|
 | `CoreFi/Declaration`   | §5.2                     | follow-up       |
 | `CoreFi/Context`       | §5.1                     | follow-up       |
-| `CoreFi/Glts`          | §5.4.3                   | follow-up       |
 | `CoreFi/WellTyped`     | §6 def:well-typed        | follow-up       |
 | `CoreFi/Invariants`    | §5/§6                    | follow-up       |
 | `CoreFi/Preservation`  | §6 thm:preservation      | follow-up       |
@@ -57,6 +57,7 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Llts`   | §5.3          | Local state ⟨ρ, σ, γ⟩; Λ^p with guarded labels; Table 1 effect; Table 2 rules |
 | `CoreFi/Alts`   | §5.4.2        | AltsLabel {τ, [b]τ, ℓ, [b]ℓ}; Hide as label translation; big-step AltsTr (Collapse/Seq family); Σ_c projection |
 | `CoreFi/Refinement` | §5.4 thm:refinement, lem:alts-completeness | Σ_c-trace sets of llts and alts coincide (`refinement_trace_eq`); per-PD trace refinement |
+| `CoreFi/Glts`   | §5.4.3        | Global LTS ζ = \|\|\|ₚ A_p (async fragment): ⟨(ρ_p,σ_p)_p, Γ⟩; G-Tau + G-Ileave (Γ-as-view, G-Coh by construction); ΓWf. G-Sync deferred |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
