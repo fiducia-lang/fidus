@@ -322,6 +322,17 @@ structure WellTyped (prog : Program) : Prop where
   chanEp : ChanEndpointsWf prog
   chanUsage : ChanUsageWf prog
   notifiedClosed : NotifiedClosed prog
+  /-- Notified bodies use guarded recursion — §4's grammatical condition
+      (`recGuarded` at every μ-binder), carried as a by-construction fact.
+      (The handler *wrapper* `μX.(body; X)` is exempt — it is not user
+      syntax; the metatheory tracks its shape separately.) -/
+  notifiedGuarded : ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
+    pd.notifiedBody.allMuGuarded
+  /-- Every μ-subterm of a notified body is closed under its own binder
+      (inner loops recurse only to themselves — `rvar` is not surface
+      syntax, so this is grammar-derived). -/
+  notifiedMusClosed : ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
+    pd.notifiedBody.musClosed
   /-- Declared `ch.id` matches the lookup key. -/
   chanDeclIdWf : ∀ c ch, prog.chanDecl.lookup c = some ch → ch.id = c
   /-- Standalone channel events in a body are on async channels; sync

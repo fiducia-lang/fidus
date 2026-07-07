@@ -31,7 +31,7 @@ CoreFi's operational semantics is stratified (paper §5.3, mirrored in code):
 - **`altsLTS`** (`CoreFi/Alts.lean`) — abstracted local LTS. Computation events `comp α` re-labelled as τ (Hide rule), then τ-saturated.
 - **`globalLTS`** (`CoreFi/Glts.lean`) — network of PDs + channel buffers. State = `GlobalState = (LocalStates, ChanState)`. This is the **source LTS for translation validity** (#4); it is already a `Cslib.LTS` instance, no lifting needed.
 
-⚠️ **Re-alignment in progress (PR #8 onward):** `Alts`, `Glts`, and all metatheory modules predate the local-layer reconstruction and are temporarily excluded from the build (see the table in `CoreFi.lean`). Their descriptions above reflect the *old* simplified semantics until their own re-alignment PRs land. Glts must be reworked to *lift* the now-local Send/Loss/Recv (Ileave) rather than own them.
+✅ **Re-alignment complete (PRs #8–#11):** every module — `Alts`, `Glts` (async fragment; `G-Sync` deferred to its own PR), and the four §6 metatheory theorems (Preservation, Determinism, SubjectReduction, DeadlockFree) — builds on the reconstructed local layer with no sorries. DeadlockFree follows the issue #23 decision: `recvHeaded` platform structure closes the quiescent-PD hole, and the conclusion is "enabled transition ∨ some PD waits on an environment channel" (no environment transition rule).
 
 ## Verification stack
 
