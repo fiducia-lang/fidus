@@ -9,6 +9,7 @@ import CoreFi.Glts
 import CoreFi.WellTyped
 import CoreFi.Invariants
 import CoreFi.Preservation
+import CoreFi.Determinism
 
 /-!
 # CoreFi — Lean 4 Mechanisation
