@@ -142,12 +142,12 @@ def evtHead : Proc → Option EvtHead
     have mutually exclusive firing conditions (at most one fires for a given
     label — the determinism ingredient). Branches with distinct events are
     unconstrained. With the ⊤-convention this correctly rejects two unguarded
-    branches offering the same event (⊤ ∧ ⊤ is satisfiable). -/
+    branches offering the same event (⊤ ∧ ⊤ is satisfiable). Stated as
+    `Pairwise` — the condition is symmetric, so ordered pairs suffice. -/
 def branchesDisjoint (bs : List (BExpr × Proc)) : Prop :=
-  ∀ i j : Fin bs.length, i ≠ j →
-    evtHead bs[i].2 = evtHead bs[j].2 →
+  bs.Pairwise (fun p q => evtHead p.2 = evtHead q.2 →
     ∀ (σ : LocalStore) (γ : ChanView),
-      ¬ (bs[i].1.eval σ γ = true ∧ bs[j].1.eval σ γ = true)
+      ¬ (p.1.eval σ γ = true ∧ q.1.eval σ γ = true))
 
 /-- Exhaustiveness: in every state, some branch's firing condition holds
     (trivially so when any branch is unguarded, via its ⊤). -/
