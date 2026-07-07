@@ -121,7 +121,10 @@ def BranchHeaded : Proc → Prop
   | .extChoice ρ₁ ρ₂ =>
       headed ρ₁ ∧ headed ρ₂ ∧ BranchHeaded ρ₁ ∧ BranchHeaded ρ₂
   | .extChoiceDefault ρ₁ ρ₂ ρ_d =>
-      headed ρ₁ ∧ headed ρ₂ ∧ headed ρ_d ∧
+      -- ρ_d need not be headed: it is never compared for branch disjointness
+      -- (Ext-Default's negative premises exclude branch-vs-default clashes),
+      -- so the `default X` else-continue idiom is admissible.
+      headed ρ₁ ∧ headed ρ₂ ∧
       BranchHeaded ρ₁ ∧ BranchHeaded ρ₂ ∧ BranchHeaded ρ_d
 
 /-- A headed term is trivially `recGuarded`: both predicates stop at event
@@ -161,9 +164,9 @@ theorem branchHeaded_subst {x : Var} {A : Proc} (hA : BranchHeaded A) :
       ⟨headed_subst ρ₁ h.1, headed_subst ρ₂ h.2.1,
        branchHeaded_subst hA ρ₁ h.2.2.1, branchHeaded_subst hA ρ₂ h.2.2.2⟩
   | .extChoiceDefault ρ₁ ρ₂ ρ_d, h =>
-      ⟨headed_subst ρ₁ h.1, headed_subst ρ₂ h.2.1, headed_subst ρ_d h.2.2.1,
-       branchHeaded_subst hA ρ₁ h.2.2.2.1, branchHeaded_subst hA ρ₂ h.2.2.2.2.1,
-       branchHeaded_subst hA ρ_d h.2.2.2.2.2⟩
+      ⟨headed_subst ρ₁ h.1, headed_subst ρ₂ h.2.1,
+       branchHeaded_subst hA ρ₁ h.2.2.1, branchHeaded_subst hA ρ₂ h.2.2.2.1,
+       branchHeaded_subst hA ρ_d h.2.2.2.2⟩
   | .mu y ρ', h => by
       by_cases hxy : x == y
       · simpa only [substProc, if_pos hxy] using h
@@ -251,8 +254,8 @@ theorem bdp_subst {x : Var} {A : Proc}
       obtain ⟨s₂', h₂'⟩ := headed_localTr_subst ρ₂ hh.2.1 h₂
       exact hd.2.2 σ γ l s₁' s₂' h₁' h₂'
   | .extChoiceDefault ρ₁ ρ₂ ρ_d, hh, hd => by
-      refine ⟨bdp_subst hAd ρ₁ hh.2.2.2.1 hd.1, bdp_subst hAd ρ₂ hh.2.2.2.2.1 hd.2.1,
-        bdp_subst hAd ρ_d hh.2.2.2.2.2 hd.2.2.1, ?_⟩
+      refine ⟨bdp_subst hAd ρ₁ hh.2.2.1 hd.1, bdp_subst hAd ρ₂ hh.2.2.2.1 hd.2.1,
+        bdp_subst hAd ρ_d hh.2.2.2.2 hd.2.2.1, ?_⟩
       intro σ γ l s₁ s₂ h₁ h₂
       obtain ⟨s₁', h₁'⟩ := headed_localTr_subst ρ₁ hh.1 h₁
       obtain ⟨s₂', h₂'⟩ := headed_localTr_subst ρ₂ hh.2.1 h₂
@@ -349,19 +352,19 @@ theorem local_det {s s₁ s₂ l}
       | extR hstep₂ => exact ih (bdp_ext₂ hbdp) hg.2 hbh.2.2.2 hstep₂
   | @extDefaultL ρ₁ ρ₁' ρ₂ ρ_d σ σ' γ γ' l₁ hstep ih =>
       cases h₂ with
-      | extDefaultL hstep₂ => exact ih (bdp_extDef₁ hbdp) hg.1 hbh.2.2.2.1 hstep₂
+      | extDefaultL hstep₂ => exact ih (bdp_extDef₁ hbdp) hg.1 hbh.2.2.1 hstep₂
       | extDefaultR hstep₂ => exact (bdp_extDef_disj12 hbdp _ _ _ _ _ hstep hstep₂).elim
       | extDefault h₂1 _ _ => exact (h₂1 (canStep_of_localTr hstep hg.1)).elim
   | @extDefaultR ρ₁ ρ₂ ρ₂' ρ_d σ σ' γ γ' l₁ hstep ih =>
       cases h₂ with
       | extDefaultL hstep₂ => exact (bdp_extDef_disj12 hbdp _ _ _ _ _ hstep₂ hstep).elim
-      | extDefaultR hstep₂ => exact ih (bdp_extDef₂ hbdp) hg.2.1 hbh.2.2.2.2.1 hstep₂
+      | extDefaultR hstep₂ => exact ih (bdp_extDef₂ hbdp) hg.2.1 hbh.2.2.2.1 hstep₂
       | extDefault _ h₂2 _ => exact (h₂2 (canStep_of_localTr hstep hg.2.1)).elim
   | @extDefault ρ₁ ρ₂ ρ_d ρ_d' σ σ' γ γ' l₁ h₁1 h₁2 hstep ih =>
       cases h₂ with
       | extDefaultL hstep₂ => exact (h₁1 (canStep_of_localTr hstep₂ hg.1)).elim
       | extDefaultR hstep₂ => exact (h₁2 (canStep_of_localTr hstep₂ hg.2.1)).elim
-      | extDefault _ _ hstep₂ => exact ih (bdp_extDefD hbdp) hg.2.2 hbh.2.2.2.2.2 hstep₂
+      | extDefault _ _ hstep₂ => exact ih (bdp_extDefD hbdp) hg.2.2 hbh.2.2.2.2 hstep₂
   | @seqStep ρ₁ ρ₁' ρ₂ σ σ' γ γ' l₁ hstep ih =>
       cases h₂ with
       | seqStep hstep₂ =>
