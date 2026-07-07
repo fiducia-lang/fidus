@@ -3,36 +3,50 @@ import Mathlib.Data.Finset.Basic
 import Mathlib.Logic.Relation
 
 /-!
-# §6 Well-Typedness (Wf1–Wf3)
+# §6 Well-Typedness (Wf1–Wf3) + Platform Structure
 
-Reconstructed for the new local layer. The paper's `def:well-typed` is **three
-conditions plus by-construction guarantees**:
+Reconstructed for the new local layer, revised per manuscripts issue #23
+(deadlock-freedom hole). The paper's `def:well-typed` is **three checked
+conditions plus platform-structure/by-construction guarantees**:
 
 * **Unique endpoints** — by construction (Chan-Async requires p₁ ≠ p₂;
   Chan-Sync requires p₁.pri < p₂.pri).
-* **Wf1** (channel engagement): each channel's sender body has ≥1 send on it,
+* **Wf1** (channel engagement): each channel's sender body has ≥1 send on it
+  (when the sender is a declared PD — environment/irq channels have none),
   the receiver body ≥1 recv, and `N_c ≥ 1` (async).
 * **Wf2** (acyclic dependency): the channel dependency graph (edge
   receiver→sender, async + sync) is a DAG.
-* **Wf3** (choice partition): per external choice — same-label branches have
-  mutually exclusive guards (disjointness); a plain (non-default) guarded choice
-  is exhaustive; a default choice need not be (ρ_d covers the gap).
+* **Wf3** (choice partition): per external choice, over the **⊤-guard
+  convention** branches (`branchesOf`: unguarded branches are `[⊤]`-guarded,
+  nested guards merge by conjunction — fixing the old Lean rendering, which
+  ignored unguarded branches and thereby got both disjointness and
+  exhaustiveness wrong): same-head-event branches have mutually exclusive
+  guards; a plain choice is exhaustive; a default choice need not be (ρ_d
+  covers the gap). Branches are **event-headed** (`branchWf`) — Wf3's
+  "branches offering the same event" is only well-defined when a branch's
+  first event is syntax; a bare-`rvar` branch (e.g. `μX. f→(X □ f→X)`) is
+  genuinely nondeterministic after unfolding (determinism audit finding).
+  The "else-continue" idiom `[¬b] X` is sugar for `default X` (paper-side
+  desugaring sentence). Standalone guards are ill-formed outright.
 
-Conditions are stated on **`notifiedBody`** — the user-written handler body —
-since `handler = μX.(notifiedBody; X)` is grammar-derived (§4 Entry Points).
-Guards are `BExpr` evaluated over `(σ, γ)`.
+## Platform structure (§4 Entry Points — MicroKit)
 
-## Removed relative to the old mechanisation
+Not Wf conditions but the platform contract, enforced by the entry-point
+grammar paper-side and carried as by-construction fields here (the seam that
+a future explicit platform semantics — kernel model, scheduling — replaces
+when re-targeting):
 
-* **Wf4 / `recvChoice` / `noRecv`-body** is **dropped**. It assumed each
-  invocation performs a single recv with a recv-free body — which contradicts
-  the **drain idiom** (a driver's body is a `μ`-loop of repeated receives) that
-  the merged-recursion handler model (DD-1) is built around. It was also a
-  Lean-only condition, absent from the paper. DeadlockFree must instead derive
-  "a stuck PD is blocked at a receive" from Wf3 (a guarded choice always has an
-  enabled branch) + send-always-enabled + the open-system irq assumption.
-* **`handlerLocalProgress`** is dropped as a *stated* condition; local progress
-  is a DeadlockFree proof obligation, not an assumption.
+* **Receive-headed dispatch** (`recvHeaded`): every notified body begins with
+  its receive events — `notified(channel)` is invoked *with* the fired
+  channel. Closes the DF hole: no PD can be silently quiescent.
+* **Run-once, receive-free `init`** (`InitRecvFree`).
+* The handler loop `handler = μX.(notifiedBody; X)` (in `Syntax.lean`).
+
+Conditions are stated on **`notifiedBody`**; guards are `BExpr` over `(σ, γ)`.
+
+The old Lean-only Wf4 (single-recv, recv-free body) remains dropped — it
+contradicted the drain idiom (DD-1). `recvHeaded` keeps only its sound half:
+the *head* must be receives; drain loops live after the initial receive.
 -/
 
 namespace CoreFi
@@ -65,11 +79,19 @@ def countRecvs (c : ChanId) : Proc → ℕ
 def bodyOf (prog : Program) (p : PDId) : Proc :=
   (prog.pdDecl.lookup p).map (·.notifiedBody) |>.getD .skip
 
-/-- Wf1: for each declared channel, the sender body engages it with ≥1 send, the
-    receiver body with ≥1 recv, and async capacity is ≥1. -/
+/-- Environment-sourced (interrupt) channel: its declared sender is not a PD.
+    The paper's open-system assumption made explicit (issue #23): `irq?n`
+    events arrive on channels whose sender is the environment (hardware),
+    which is not modelled and may fire at any time. -/
+def Program.envChan (prog : Program) (c : ChanId) : Prop :=
+  ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.sender ∉ prog.pds
+
+/-- Wf1: for each declared channel, the sender body engages it with ≥1 send
+    (only when the sender is a declared PD — environment channels have no
+    sender body), the receiver body with ≥1 recv, and async capacity is ≥1. -/
 def Wf1 (prog : Program) : Prop :=
   ∀ c : ChanId, ∀ ch : Chan, prog.chanDecl.lookup c = some ch →
-    0 < countSends c (bodyOf prog ch.sender) ∧
+    (ch.sender ∈ prog.pds → 0 < countSends c (bodyOf prog ch.sender)) ∧
     0 < countRecvs c (bodyOf prog ch.receiver) ∧
     (c ∈ prog.asyncChans → 1 ≤ prog.capacity c)
 
@@ -89,67 +111,125 @@ def Wf2 (prog : Program) : Prop :=
 
 -- ── Wf3: Choice partition ───────────────────────────────────────────
 
-/-- First channel event of `ρ`: `(channel, isSend)`, or `none`. -/
-def firstChanEvent : Proc → Option (ChanId × Bool)
-  | .skip | .div | .rvar _        => none
-  | .seq ρ₁ ρ₂                    => (firstChanEvent ρ₁).orElse (fun _ => firstChanEvent ρ₂)
-  | .evtPfx (.send c _) _         => some (c, true)
-  | .evtPfx (.recv c _) _         => some (c, false)
-  | .evtPfx (.comp _ _) k         => firstChanEvent k
-  | .guard _ ρ                    => firstChanEvent ρ
-  | .extChoice ρ₁ ρ₂              => (firstChanEvent ρ₁).orElse (fun _ => firstChanEvent ρ₂)
-  | .extChoiceDefault ρ₁ ρ₂ _     => (firstChanEvent ρ₁).orElse (fun _ => firstChanEvent ρ₂)
-  | .mu _ ρ                       => firstChanEvent ρ
+/-- The branches of a choice tree, with the ⊤-guard convention (paper Wf3:
+    "with `b = ⊤` for unguarded branches"): an unguarded branch is `[⊤]`-guarded,
+    and nested guards merge by conjunction, so every collected branch is a
+    guard-free *leaf* (an event prefix or `Ω`, by `branchWf` below) paired with
+    its full firing condition. -/
+def branchesOf : Proc → List (BExpr × Proc)
+  | .guard b ρ       => (branchesOf ρ).map (fun p => (.and b p.1, p.2))
+  | .extChoice ρ₁ ρ₂ => branchesOf ρ₁ ++ branchesOf ρ₂
+  | ρ                => [(.tt, ρ)]
 
-/-- No standalone guards: `Proc.guard` appears only inside an external choice. -/
-def noStandaloneGuard : Proc → Prop
-  | .guard _ _              => False
-  | .skip | .div | .rvar _  => True
-  | .seq ρ₁ ρ₂              => noStandaloneGuard ρ₁ ∧ noStandaloneGuard ρ₂
-  | .evtPfx _ k             => noStandaloneGuard k
-  | .extChoice _ _          => True
-  | .extChoiceDefault _ _ _ => True
-  | .mu _ ρ                 => noStandaloneGuard ρ
+/-- The syntactic head event of a branch leaf, for the "same event" comparison
+    in branch disjointness. Two sends (or two recvs) on the same channel may
+    collide regardless of the value sent; computation events collide by name;
+    `Ω` behaves as the designated `hang` computation event (rule Div). -/
+inductive EvtHead : Type where
+  | comp (a : Var)   : EvtHead
+  | send (c : ChanId) : EvtHead
+  | recv (c : ChanId) : EvtHead
+  deriving DecidableEq, Repr
 
-/-- The immediate guarded branches `[b]ρ` of an external choice. -/
-def guardBranches : Proc → List (BExpr × Proc)
-  | .guard b ρ                => [(b, ρ)]
-  | .extChoice ρ₁ ρ₂          => guardBranches ρ₁ ++ guardBranches ρ₂
-  | .extChoiceDefault ρ₁ ρ₂ _ => guardBranches ρ₁ ++ guardBranches ρ₂
-  | _                         => []
+def evtHead : Proc → Option EvtHead
+  | .evtPfx (.comp a _) _ => some (.comp a)
+  | .evtPfx (.send c _) _ => some (.send c)
+  | .evtPfx (.recv c _) _ => some (.recv c)
+  | .div                  => some (.comp "hang")
+  | _                     => none
 
-/-- Branch disjointness: two distinct branches offering the **same** first event
-    have mutually exclusive guards (so at most one fires for a given label —
-    the determinism ingredient). Branches with distinct events are unconstrained. -/
-def branchDisjoint (bs : List (BExpr × Proc)) : Prop :=
+/-- Branch disjointness: two distinct branches offering the **same** head event
+    have mutually exclusive firing conditions (at most one fires for a given
+    label — the determinism ingredient). Branches with distinct events are
+    unconstrained. With the ⊤-convention this correctly rejects two unguarded
+    branches offering the same event (⊤ ∧ ⊤ is satisfiable). -/
+def branchesDisjoint (bs : List (BExpr × Proc)) : Prop :=
   ∀ i j : Fin bs.length, i ≠ j →
-    firstChanEvent bs[i].2 = firstChanEvent bs[j].2 →
+    evtHead bs[i].2 = evtHead bs[j].2 →
     ∀ (σ : LocalStore) (γ : ChanView),
       ¬ (bs[i].1.eval σ γ = true ∧ bs[j].1.eval σ γ = true)
 
-/-- Exhaustiveness: in every state, some branch guard holds. -/
-def guardsExhaustive (bs : List (BExpr × Proc)) : Prop :=
-  ∀ (σ : LocalStore) (γ : ChanView), ∃ b ∈ bs.map Prod.fst, b.eval σ γ = true
+/-- Exhaustiveness: in every state, some branch's firing condition holds
+    (trivially so when any branch is unguarded, via its ⊤). -/
+def branchesExhaustive (bs : List (BExpr × Proc)) : Prop :=
+  ∀ (σ : LocalStore) (γ : ChanView), ∃ p ∈ bs, p.1.eval σ γ = true
 
-/-- Per-node choice well-formedness: a plain external choice must be disjoint and
-    exhaustive; a default choice need only be disjoint (ρ_d covers the gap). -/
+mutual
+
+/-- Per-node choice well-formedness (Wf3), deep. A standalone guard is
+    ill-formed outright (`.guard → False` — it would permanently block when
+    false, with no rule to rescue it; this subsumes the old
+    `noStandaloneGuard`). A plain external choice must be disjoint and
+    exhaustive over its ⊤-convention branches; a default choice need only be
+    disjoint (ρ_d covers the gap). Branches themselves must be *event-headed*
+    (`branchWf`): Wf3's "branches offering the same event" is only well-defined
+    when each branch's first event is syntax (issues #23 / determinism audit
+    finding — a bare-`rvar` branch is genuinely nondeterministic after
+    μ-unfolding). -/
 def choicesWf : Proc → Prop
   | .skip | .div | .rvar _       => True
   | .seq ρ₁ ρ₂                   => choicesWf ρ₁ ∧ choicesWf ρ₂
   | .evtPfx _ k                  => choicesWf k
-  | .guard _ ρ                   => choicesWf ρ
+  | .guard _ _                   => False
   | .extChoice ρ₁ ρ₂             =>
-      let bs := guardBranches (.extChoice ρ₁ ρ₂)
-      branchDisjoint bs ∧ guardsExhaustive bs ∧ choicesWf ρ₁ ∧ choicesWf ρ₂
+      branchWf ρ₁ ∧ branchWf ρ₂ ∧
+      branchesDisjoint (branchesOf ρ₁ ++ branchesOf ρ₂) ∧
+      branchesExhaustive (branchesOf ρ₁ ++ branchesOf ρ₂)
   | .extChoiceDefault ρ₁ ρ₂ ρ_d  =>
-      let bs := guardBranches (.extChoiceDefault ρ₁ ρ₂ ρ_d)
-      branchDisjoint bs ∧ choicesWf ρ₁ ∧ choicesWf ρ₂ ∧ choicesWf ρ_d
+      branchWf ρ₁ ∧ branchWf ρ₂ ∧
+      branchesDisjoint (branchesOf ρ₁ ++ branchesOf ρ₂) ∧
+      choicesWf ρ_d
   | .mu _ ρ                      => choicesWf ρ
 
-/-- Wf3: no standalone guards, and every external choice is partition-correct. -/
+/-- A well-formed choice branch: an event-headed tree — guards and nested
+    choices (the n-ary encoding) over event-prefix or `Ω` leaves. Leaf
+    continuations recurse into `choicesWf`. Disjointness/exhaustiveness of a
+    nested choice are checked at the *top* of the tree (where `branchesOf`
+    flattens), not per nested node. -/
+def branchWf : Proc → Prop
+  | .evtPfx _ k      => choicesWf k
+  | .div             => True
+  | .guard _ ρ       => branchWf ρ
+  | .extChoice ρ₁ ρ₂ => branchWf ρ₁ ∧ branchWf ρ₂
+  | _                => False
+
+end
+
+/-- Wf3: every external choice in every notified body is partition-correct. -/
 def Wf3 (prog : Program) : Prop :=
   ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
-    noStandaloneGuard pd.notifiedBody ∧ choicesWf pd.notifiedBody
+    choicesWf pd.notifiedBody
+
+-- ── Platform structure: receive-headed entry points (issue #23) ──────
+
+/-- **Platform structure (MicroKit), not a Wf condition**: the notified body
+    is *receive-headed* — its top level is an external choice of unguarded
+    receive prefixes, one per channel the PD dispatches on. This transcribes
+    the `notified(channel)` platform contract: an invocation exists only
+    because a channel fired, and its first act is to consume that channel's
+    message. Guards, computations, sends, drain loops, and `default` escapes
+    may appear only *after* the initial receive (no top-level guard: the
+    wake-up is unconditional; no top-level `default`: that would be polling,
+    not MicroKit's parked-in-kernel idle).
+
+    Closes the deadlock-freedom hole: a quiet PD always has an offered
+    receive with an empty buffer, so it is *waiting*, never silently
+    quiescent — the dependency-graph argument then covers every quiet PD.
+    Seq-left/μ descent admits stateful bodies whose alternating loop heads
+    are each receive-headed. -/
+def recvHeaded : Proc → Prop
+  | .evtPfx (.recv _ _) _ => True
+  | .extChoice ρ₁ ρ₂      => recvHeaded ρ₁ ∧ recvHeaded ρ₂
+  | .seq ρ₁ _             => recvHeaded ρ₁
+  | .mu _ ρ               => recvHeaded ρ
+  | _                     => False
+
+/-- Every notified body is receive-headed (platform structure, §4 Entry
+    Points; enforced by the grammar paper-side, carried as a by-construction
+    fact here). -/
+def RecvHeadedBodies (prog : Program) : Prop :=
+  ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
+    recvHeaded pd.notifiedBody
 
 -- ── By-construction structural well-formedness ──────────────────────
 
@@ -175,10 +255,12 @@ def mentionsSend (c : ChanId) : Proc → Prop
   | .extChoiceDefault ρ₁ ρ₂ ρ_d  => mentionsSend c ρ₁ ∨ mentionsSend c ρ₂ ∨ mentionsSend c ρ_d
   | .mu _ ρ                      => mentionsSend c ρ
 
-/-- Channel endpoints are declared PDs. -/
+/-- Channel receivers are declared PDs. Senders need not be: a channel whose
+    sender is not a declared PD is environment-sourced (`Program.envChan`) —
+    the open-system rendering of interrupts. -/
 def ChanEndpointsWf (prog : Program) : Prop :=
   ∀ c : ChanId, ∀ ch : Chan, prog.chanDecl.lookup c = some ch →
-    ch.sender ∈ prog.pds ∧ ch.receiver ∈ prog.pds
+    ch.receiver ∈ prog.pds
 
 /-- A PD only sends on channels it is the declared sender of, and only receives
     on channels it is the declared receiver of (MicroKit: endpoints are static). -/
@@ -221,24 +303,30 @@ def InitRecvFree (prog : Program) : Prop :=
 
 -- ── WellTyped ────────────────────────────────────────────────────────
 
-/-- A well-typed CoreFi system: the paper's Wf1–Wf3 plus the by-construction
-    structural facts. Capacities come from the channel declarations
-    (`prog.capacity`). -/
+/-- A well-typed CoreFi system: the paper's Wf1–Wf3 (developer-facing checked
+    conditions) plus the platform-structure and by-construction facts —
+    grammar/declaration-enforced paper-side, carried as fields here.
+    Capacities come from the channel declarations (`prog.capacity`). -/
 structure WellTyped (prog : Program) : Prop where
   wf1 : Wf1 prog
   wf2 : Wf2 prog
   wf3 : Wf3 prog
+  -- ── Platform structure (§4 Entry Points — MicroKit) ──
+  /-- Every notified body is receive-headed: the `notified(channel)` dispatch
+      shape, enforced by the entry-point grammar (issue #23). -/
+  recvHeadedBodies : RecvHeadedBodies prog
+  /-- Receives occur only in `notified`, never in `init` (a receive needs a
+      delivered notification, impossible during the boot-time constructor). -/
+  initRecvFree : InitRecvFree prog
+  -- ── By-construction facts (declaration rules) ──
   chanEp : ChanEndpointsWf prog
   chanUsage : ChanUsageWf prog
   notifiedClosed : NotifiedClosed prog
-  /-- Receives occur only in `notified`, never in `init` (MicroKit platform
-      invariant; the always-true part of the old Wf4 — the recv-choice body
-      *shape* is deliberately not enforced, to allow draining). -/
-  initRecvFree : InitRecvFree prog
   /-- Declared `ch.id` matches the lookup key. -/
   chanDeclIdWf : ∀ c ch, prog.chanDecl.lookup c = some ch → ch.id = c
   /-- Standalone channel events in a body are on async channels; sync
-      communication is handled by G-Sync at the global level. -/
+      communication is handled by G-Sync at the global level (async-fragment
+      scope of the mechanisation). -/
   chanUsageAsync : ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
     (∀ c, mentionsSend c pd.notifiedBody →
       ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.kind = .async) ∧
