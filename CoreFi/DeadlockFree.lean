@@ -115,28 +115,22 @@ theorem waitsOn_mentionsRecv {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanVi
   | .evtPfx (.send _ _) _, _, hw => hw.elim
   | .evtPfx (.recv c' x) k, c, hw => by
       rw [waitsOn] at hw
-      rw [mentionsRecv]
       exact Or.inl hw
   | .guard b ρ, c, hw => by
       rw [waitsOn] at hw
-      rw [mentionsRecv]
       exact waitsOn_mentionsRecv ρ c hw.2
   | .extChoice ρ₁ ρ₂, c, hw => by
       rw [waitsOn] at hw
-      rw [mentionsRecv]
       exact hw.imp (waitsOn_mentionsRecv ρ₁ c) (waitsOn_mentionsRecv ρ₂ c)
   | .extChoiceDefault ρ₁ ρ₂ ρ_d, c, hw => by
       rw [waitsOn] at hw
-      rw [mentionsRecv]
       exact hw.imp (waitsOn_mentionsRecv ρ₁ c)
         (fun h => h.imp (waitsOn_mentionsRecv ρ₂ c) (waitsOn_mentionsRecv ρ_d c))
   | .seq ρ₁ ρ₂, c, hw => by
       rw [waitsOn] at hw
-      rw [mentionsRecv]
       exact hw.imp (waitsOn_mentionsRecv ρ₁ c) (fun h => waitsOn_mentionsRecv ρ₂ c h.2)
   | .mu x ρ, c, hw => by
       rw [waitsOn] at hw
-      rw [mentionsRecv]
       exact waitsOn_mentionsRecv ρ c hw
 
 -- ───────────────────────────────────────────────────────────────────
@@ -203,16 +197,16 @@ theorem branch_enabled {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
       obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hpr
       simp only [BExpr.eval, Bool.and_eq_true] at heval
       have hsb' : ∀ c, mentionsSend c ρ → ∃ qq, γ.lookup c = some qq ∧ qq.length ≤ N c :=
-        fun c hc => hsb c (by rw [mentionsSend]; exact hc)
+        fun c hc => hsb c hc
       rcases branch_enabled ρ hb q hq heval.2 hsb' with hc | ⟨c, hw⟩
       · exact Or.inl (by rw [canStep]; exact ⟨heval.1, hc⟩)
       · exact Or.inr ⟨c, by rw [waitsOn]; exact ⟨heval.1, hw⟩⟩
   | .extChoice ρ₁ ρ₂, hb, pr, hpr, heval, hsb => by
       rw [branchesOf] at hpr
       have hsb₁ : ∀ c, mentionsSend c ρ₁ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
-        fun c hc => hsb c (by rw [mentionsSend]; exact Or.inl hc)
+        fun c hc => hsb c (Or.inl hc)
       have hsb₂ : ∀ c, mentionsSend c ρ₂ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
-        fun c hc => hsb c (by rw [mentionsSend]; exact Or.inr hc)
+        fun c hc => hsb c (Or.inr hc)
       rcases List.mem_append.mp hpr with hin | hin
       · rcases branch_enabled ρ₁ hb.1 pr hin heval hsb₁ with hc | ⟨c, hw⟩
         · exact Or.inl (by rw [canStep]; exact Or.inl hc)
@@ -281,9 +275,9 @@ theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView
       obtain ⟨hb₁, hb₂, hdisj, hex⟩ := hw
       obtain ⟨pr, hpr, heval⟩ := hex σ γ
       have hsb₁ : ∀ c, mentionsSend c ρ₁ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
-        fun c hc => hsb c (by rw [mentionsSend]; exact Or.inl hc)
+        fun c hc => hsb c (Or.inl hc)
       have hsb₂ : ∀ c, mentionsSend c ρ₂ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
-        fun c hc => hsb c (by rw [mentionsSend]; exact Or.inr hc)
+        fun c hc => hsb c (Or.inr hc)
       rcases List.mem_append.mp hpr with hin | hin
       · rcases branch_enabled ρ₁ hb₁ pr hin heval hsb₁ with hc | ⟨c, hw'⟩
         · exact Or.inl (by rw [canStep]; exact Or.inl hc)
@@ -294,11 +288,11 @@ theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView
   | .extChoiceDefault ρ₁ ρ₂ ρ_d, hg, hw, hsb => by
       obtain ⟨hb₁, hb₂, hdisj, hwd⟩ := hw
       have hsb₁ : ∀ c, mentionsSend c ρ₁ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
-        fun c hc => hsb c (by rw [mentionsSend]; exact Or.inl hc)
+        fun c hc => hsb c (Or.inl hc)
       have hsb₂ : ∀ c, mentionsSend c ρ₂ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
-        fun c hc => hsb c (by rw [mentionsSend]; exact Or.inr (Or.inl hc))
+        fun c hc => hsb c (Or.inr (Or.inl hc))
       have hsbd : ∀ c, mentionsSend c ρ_d → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
-        fun c hc => hsb c (by rw [mentionsSend]; exact Or.inr (Or.inr hc))
+        fun c hc => hsb c (Or.inr (Or.inr hc))
       by_cases hen : ∃ pr ∈ branchesOf ρ₁ ++ branchesOf ρ₂, pr.1.eval σ γ = true
       · obtain ⟨pr, hpr, heval⟩ := hen
         rcases List.mem_append.mp hpr with hin | hin
@@ -319,9 +313,9 @@ theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView
         · exact Or.inr (Or.inr ⟨c, by rw [waitsOn]; exact Or.inr (Or.inr hw')⟩)
   | .seq ρ₁ ρ₂, hg, hw, hsb => by
       have hsb₁ : ∀ c, mentionsSend c ρ₁ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
-        fun c hc => hsb c (by rw [mentionsSend]; exact Or.inl hc)
+        fun c hc => hsb c (Or.inl hc)
       have hsb₂ : ∀ c, mentionsSend c ρ₂ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
-        fun c hc => hsb c (by rw [mentionsSend]; exact Or.inr hc)
+        fun c hc => hsb c (Or.inr hc)
       rcases blocked_trichotomy ρ₁ hg.1 hw.1 hsb₁ with hc | ht | ⟨c, hw'⟩
       · exact Or.inl (by rw [canStep]; exact Or.inl hc)
       · rcases blocked_trichotomy ρ₂ hg.2 hw.2 hsb₂ with hc | ht₂ | ⟨c, hw'⟩
@@ -331,7 +325,7 @@ theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView
       · exact Or.inr (Or.inr ⟨c, by rw [waitsOn]; exact Or.inl hw'⟩)
   | .mu x ρ, hg, hw, hsb => by
       have hsb' : ∀ c, mentionsSend c ρ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
-        fun c hc => hsb c (by rw [mentionsSend]; exact hc)
+        fun c hc => hsb c hc
       rcases blocked_trichotomy ρ hg hw hsb' with hc | ht | ⟨c, hw'⟩
       · exact Or.inl (by rw [canStep]; exact hc)
       · exact Or.inr (Or.inl (by rw [terminated]; exact ht))
@@ -485,7 +479,7 @@ theorem shaped_waits {prog : Program} {N : ChanId → ℕ}
   · obtain ⟨c, hw⟩ := recvHeaded_waits (N := N) (σ := σ) (γ := γ) _ hrh
     exact ⟨c, waitsOn_handler hw⟩
   · have hsbk : ∀ c, mentionsSend c k → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
-      fun c hc => hsb c (by rw [mentionsSend]; exact Or.inl hc)
+      fun c hc => hsb c (Or.inl hc)
     rcases blocked_trichotomy k (recGuarded_of_closed_allMuGuarded k hk.1 hk.2.1)
         hk.2.2.2 hsbk with hck | htk | ⟨c, hw⟩
     · exact absurd (by rw [canStep]; exact Or.inl hck) hnc
@@ -497,178 +491,84 @@ theorem shaped_waits {prog : Program} {N : ChanId → ℕ}
 -- Channel mentions: substitution and backwards preservation
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Send-mentions of a substituted term come from the term or the payload. -/
-theorem mentionsSend_substProc {c : ChanId} {x : Var} {A : Proc} :
-    ∀ ρ : Proc, mentionsSend c (substProc x A ρ) →
-      mentionsSend c A ∨ mentionsSend c ρ
-  | .skip, h => by rw [substProc, mentionsSend] at h; exact h.elim
-  | .div, h => by rw [substProc, mentionsSend] at h; exact h.elim
+/-- Mentions of a substituted term come from the term or the substituend
+    (generic in the event predicate `P` — substitution rewrites no events). -/
+theorem mentions_substProc {P : Evt → Prop} {x : Var} {A : Proc} :
+    ∀ ρ : Proc, mentions P (substProc x A ρ) → mentions P A ∨ mentions P ρ
+  | .skip, h => by rw [substProc, mentions] at h; exact h.elim
+  | .div, h => by rw [substProc, mentions] at h; exact h.elim
   | .rvar y, h => by
       rw [substProc] at h
       by_cases hxy : x == y
       · rw [if_pos hxy] at h; exact Or.inl h
-      · rw [if_neg hxy, mentionsSend] at h; exact h.elim
+      · rw [if_neg hxy, mentions] at h; exact h.elim
   | .seq ρ₁ ρ₂, h => by
-      rw [substProc, mentionsSend] at h
-      rw [mentionsSend]
+      rw [substProc, mentions] at h
+      rw [mentions]
       rcases h with h | h
-      · exact (mentionsSend_substProc ρ₁ h).imp_right Or.inl
-      · exact (mentionsSend_substProc ρ₂ h).imp_right Or.inr
-  | .evtPfx (.send c' e) k, h => by
-      rw [substProc, mentionsSend] at h
-      rw [mentionsSend]
+      · exact (mentions_substProc ρ₁ h).imp_right Or.inl
+      · exact (mentions_substProc ρ₂ h).imp_right Or.inr
+  | .evtPfx e k, h => by
+      rw [substProc, mentions] at h
+      rw [mentions]
       rcases h with h | h
       · exact Or.inr (Or.inl h)
-      · exact (mentionsSend_substProc k h).imp_right Or.inr
-  | .evtPfx (.comp a blk) k, h => by
-      rw [substProc] at h
-      simp only [mentionsSend] at h ⊢
-      exact mentionsSend_substProc k h
-  | .evtPfx (.recv c' y) k, h => by
-      rw [substProc] at h
-      simp only [mentionsSend] at h ⊢
-      exact mentionsSend_substProc k h
+      · exact (mentions_substProc k h).imp_right Or.inr
   | .guard b ρ, h => by
-      rw [substProc, mentionsSend] at h
-      rw [mentionsSend]
-      exact mentionsSend_substProc ρ h
+      rw [substProc, mentions] at h
+      rw [mentions]
+      exact mentions_substProc ρ h
   | .extChoice ρ₁ ρ₂, h => by
-      rw [substProc, mentionsSend] at h
-      rw [mentionsSend]
+      rw [substProc, mentions] at h
+      rw [mentions]
       rcases h with h | h
-      · exact (mentionsSend_substProc ρ₁ h).imp_right Or.inl
-      · exact (mentionsSend_substProc ρ₂ h).imp_right Or.inr
+      · exact (mentions_substProc ρ₁ h).imp_right Or.inl
+      · exact (mentions_substProc ρ₂ h).imp_right Or.inr
   | .extChoiceDefault ρ₁ ρ₂ ρ_d, h => by
-      rw [substProc, mentionsSend] at h
-      rw [mentionsSend]
+      rw [substProc, mentions] at h
+      rw [mentions]
       rcases h with h | h | h
-      · exact (mentionsSend_substProc ρ₁ h).imp_right Or.inl
-      · exact (mentionsSend_substProc ρ₂ h).imp_right (Or.inr ∘ Or.inl)
-      · exact (mentionsSend_substProc ρ_d h).imp_right (Or.inr ∘ Or.inr)
+      · exact (mentions_substProc ρ₁ h).imp_right Or.inl
+      · exact (mentions_substProc ρ₂ h).imp_right (Or.inr ∘ Or.inl)
+      · exact (mentions_substProc ρ_d h).imp_right (Or.inr ∘ Or.inr)
   | .mu y ρ, h => by
       rw [substProc] at h
       by_cases hxy : x == y
       · rw [if_pos hxy] at h; exact Or.inr h
-      · rw [if_neg hxy, mentionsSend] at h
-        rw [mentionsSend]
-        exact mentionsSend_substProc ρ h
+      · rw [if_neg hxy, mentions] at h
+        rw [mentions]
+        exact mentions_substProc ρ h
 
-/-- Recv-mentions of a substituted term come from the term or the payload. -/
-theorem mentionsRecv_substProc {c : ChanId} {x : Var} {A : Proc} :
-    ∀ ρ : Proc, mentionsRecv c (substProc x A ρ) →
-      mentionsRecv c A ∨ mentionsRecv c ρ
-  | .skip, h => by rw [substProc, mentionsRecv] at h; exact h.elim
-  | .div, h => by rw [substProc, mentionsRecv] at h; exact h.elim
-  | .rvar y, h => by
-      rw [substProc] at h
-      by_cases hxy : x == y
-      · rw [if_pos hxy] at h; exact Or.inl h
-      · rw [if_neg hxy, mentionsRecv] at h; exact h.elim
-  | .seq ρ₁ ρ₂, h => by
-      rw [substProc, mentionsRecv] at h
-      rw [mentionsRecv]
-      rcases h with h | h
-      · exact (mentionsRecv_substProc ρ₁ h).imp_right Or.inl
-      · exact (mentionsRecv_substProc ρ₂ h).imp_right Or.inr
-  | .evtPfx (.recv c' y) k, h => by
-      rw [substProc, mentionsRecv] at h
-      rw [mentionsRecv]
-      rcases h with h | h
-      · exact Or.inr (Or.inl h)
-      · exact (mentionsRecv_substProc k h).imp_right Or.inr
-  | .evtPfx (.comp a blk) k, h => by
-      rw [substProc] at h
-      simp only [mentionsRecv] at h ⊢
-      exact mentionsRecv_substProc k h
-  | .evtPfx (.send c' e) k, h => by
-      rw [substProc] at h
-      simp only [mentionsRecv] at h ⊢
-      exact mentionsRecv_substProc k h
-  | .guard b ρ, h => by
-      rw [substProc, mentionsRecv] at h
-      rw [mentionsRecv]
-      exact mentionsRecv_substProc ρ h
-  | .extChoice ρ₁ ρ₂, h => by
-      rw [substProc, mentionsRecv] at h
-      rw [mentionsRecv]
-      rcases h with h | h
-      · exact (mentionsRecv_substProc ρ₁ h).imp_right Or.inl
-      · exact (mentionsRecv_substProc ρ₂ h).imp_right Or.inr
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, h => by
-      rw [substProc, mentionsRecv] at h
-      rw [mentionsRecv]
-      rcases h with h | h | h
-      · exact (mentionsRecv_substProc ρ₁ h).imp_right Or.inl
-      · exact (mentionsRecv_substProc ρ₂ h).imp_right (Or.inr ∘ Or.inl)
-      · exact (mentionsRecv_substProc ρ_d h).imp_right (Or.inr ∘ Or.inr)
-  | .mu y ρ, h => by
-      rw [substProc] at h
-      by_cases hxy : x == y
-      · rw [if_pos hxy] at h; exact Or.inr h
-      · rw [if_neg hxy, mentionsRecv] at h
-        rw [mentionsRecv]
-        exact mentionsRecv_substProc ρ h
-
-/-- Local steps only shrink send-mentions (μ-unfolding duplicates the loop,
-    whose mentions the loop already has). -/
-theorem localTr_mentionsSend_back {env : FnEnv} {N : ChanId → ℕ}
+/-- Local steps only shrink mentions (μ-unfolding duplicates the loop, whose
+    mentions the loop already has) — generic in the event predicate `P`. -/
+theorem localTr_mentions_back {env : FnEnv} {N : ChanId → ℕ} {P : Evt → Prop}
     {s s' : LocalState} {l : LocalLabel} (h : LocalTr env N s l s') :
-    ∀ c, mentionsSend c s'.proc → mentionsSend c s.proc := by
+    mentions P s'.proc → mentions P s.proc := by
   induction h with
-  | divStep => exact fun c hc => hc
-  | evtComp => exact fun c hc => by simp only [mentionsSend]; exact hc
-  | evtSend _ _ => exact fun c hc => by rw [mentionsSend]; exact Or.inr hc
-  | evtLoss _ _ => exact fun c hc => by rw [mentionsSend]; exact Or.inr hc
-  | evtRecv _ => exact fun c hc => by simp only [mentionsSend]; exact hc
-  | guardT _ _ ih => exact fun c hc => by rw [mentionsSend]; exact ih c hc
-  | extL _ ih => exact fun c hc => by rw [mentionsSend]; exact Or.inl (ih c hc)
-  | extR _ ih => exact fun c hc => by rw [mentionsSend]; exact Or.inr (ih c hc)
-  | extDefaultL _ ih => exact fun c hc => by rw [mentionsSend]; exact Or.inl (ih c hc)
+  | divStep => exact id
+  | evtComp => exact fun hc => by rw [mentions]; exact Or.inr hc
+  | evtSend _ _ => exact fun hc => by rw [mentions]; exact Or.inr hc
+  | evtLoss _ _ => exact fun hc => by rw [mentions]; exact Or.inr hc
+  | evtRecv _ => exact fun hc => by rw [mentions]; exact Or.inr hc
+  | guardT _ _ ih => exact fun hc => by rw [mentions]; exact ih hc
+  | extL _ ih => exact fun hc => by rw [mentions]; exact Or.inl (ih hc)
+  | extR _ ih => exact fun hc => by rw [mentions]; exact Or.inr (ih hc)
+  | extDefaultL _ ih => exact fun hc => by rw [mentions]; exact Or.inl (ih hc)
   | extDefaultR _ ih =>
-      exact fun c hc => by rw [mentionsSend]; exact Or.inr (Or.inl (ih c hc))
+      exact fun hc => by rw [mentions]; exact Or.inr (Or.inl (ih hc))
   | extDefault _ _ _ ih =>
-      exact fun c hc => by rw [mentionsSend]; exact Or.inr (Or.inr (ih c hc))
+      exact fun hc => by rw [mentions]; exact Or.inr (Or.inr (ih hc))
   | seqStep _ ih =>
-      intro c hc
-      rw [mentionsSend] at hc
-      rw [mentionsSend]
-      exact hc.imp_left (ih c)
-  | seqTerm _ _ ih => exact fun c hc => by rw [mentionsSend]; exact Or.inr (ih c hc)
+      intro hc
+      rw [mentions] at hc
+      rw [mentions]
+      exact hc.imp_left ih
+  | seqTerm _ _ ih => exact fun hc => by rw [mentions]; exact Or.inr (ih hc)
   | @muUnfold x ρ _ _ _ _ _ _ _ ih =>
-      intro c hc
-      rcases mentionsSend_substProc ρ (ih c hc) with h | h
+      intro hc
+      rcases mentions_substProc ρ (ih hc) with h | h
       · exact h
-      · rw [mentionsSend]; exact h
-
-/-- Local steps only shrink recv-mentions. -/
-theorem localTr_mentionsRecv_back {env : FnEnv} {N : ChanId → ℕ}
-    {s s' : LocalState} {l : LocalLabel} (h : LocalTr env N s l s') :
-    ∀ c, mentionsRecv c s'.proc → mentionsRecv c s.proc := by
-  induction h with
-  | divStep => exact fun c hc => hc
-  | evtComp => exact fun c hc => by simp only [mentionsRecv]; exact hc
-  | evtSend _ _ => exact fun c hc => by simp only [mentionsRecv]; exact hc
-  | evtLoss _ _ => exact fun c hc => by simp only [mentionsRecv]; exact hc
-  | evtRecv _ => exact fun c hc => by rw [mentionsRecv]; exact Or.inr hc
-  | guardT _ _ ih => exact fun c hc => by rw [mentionsRecv]; exact ih c hc
-  | extL _ ih => exact fun c hc => by rw [mentionsRecv]; exact Or.inl (ih c hc)
-  | extR _ ih => exact fun c hc => by rw [mentionsRecv]; exact Or.inr (ih c hc)
-  | extDefaultL _ ih => exact fun c hc => by rw [mentionsRecv]; exact Or.inl (ih c hc)
-  | extDefaultR _ ih =>
-      exact fun c hc => by rw [mentionsRecv]; exact Or.inr (Or.inl (ih c hc))
-  | extDefault _ _ _ ih =>
-      exact fun c hc => by rw [mentionsRecv]; exact Or.inr (Or.inr (ih c hc))
-  | seqStep _ ih =>
-      intro c hc
-      rw [mentionsRecv] at hc
-      rw [mentionsRecv]
-      exact hc.imp_left (ih c)
-  | seqTerm _ _ ih => exact fun c hc => by rw [mentionsRecv]; exact Or.inr (ih c hc)
-  | @muUnfold x ρ _ _ _ _ _ _ _ ih =>
-      intro c hc
-      rcases mentionsRecv_substProc ρ (ih c hc) with h | h
-      · exact h
-      · rw [mentionsRecv]; exact h
+      · rw [mentions]; exact h
 
 -- ───────────────────────────────────────────────────────────────────
 -- The runtime invariant: shape + mentions, along global runs
@@ -690,13 +590,9 @@ theorem bodyOf_eq {prog : Program} {p : PDId} {pd : PDDecl}
   simp [bodyOf, hpd]
 
 /-- The handler's mentions are its body's (the `rvar` tail mentions nothing). -/
-theorem mentionsSend_handler {c : ChanId} {pd : PDDecl} :
-    mentionsSend c pd.handler ↔ mentionsSend c pd.notifiedBody := by
-  simp [PDDecl.handler, mentionsSend]
-
-theorem mentionsRecv_handler {c : ChanId} {pd : PDDecl} :
-    mentionsRecv c pd.handler ↔ mentionsRecv c pd.notifiedBody := by
-  simp [PDDecl.handler, mentionsRecv]
+theorem mentions_handler {P : Evt → Prop} {pd : PDDecl} :
+    mentions P pd.handler ↔ mentions P pd.notifiedBody := by
+  simp [PDDecl.handler, mentions]
 
 /-- Shape and mentions carried along an llts run. -/
 theorem shape_mentions_mtr {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
@@ -709,16 +605,8 @@ theorem shape_mentions_mtr {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
   | refl => exact ⟨hs, hmb⟩
   | @stepL s₁ l s₂ μs' s₃ hstep _ ih =>
       exact ih (handlerShaped_step hwt hstep hs)
-        ⟨fun c hc => hmb.1 c (localTr_mentionsSend_back hstep c hc),
-         fun c hc => hmb.2 c (localTr_mentionsRecv_back hstep c hc)⟩
-
-theorem setLocalFrom_proc_self (gs : GlobalState) (p : PDId) (sp' : LocalState) :
-    (gs.setLocalFrom p sp').proc p = sp'.proc := by
-  simp [GlobalState.setLocalFrom]
-
-theorem setLocalFrom_proc_ne (gs : GlobalState) {p q : PDId} (sp' : LocalState)
-    (hqp : q ≠ p) : (gs.setLocalFrom p sp').proc q = gs.proc q := by
-  simp [GlobalState.setLocalFrom, hqp]
+        ⟨fun c hc => hmb.1 c (localTr_mentions_back hstep hc),
+         fun c hc => hmb.2 c (localTr_mentions_back hstep hc)⟩
 
 /-- `DFInv` is preserved by every global transition: the stepping PD's alts
     big-step unfolds to an llts run (`altsTr_to_localMTr`), along which shape
@@ -735,9 +623,9 @@ theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     · subst hqp
       obtain ⟨hshape, hmb⟩ := hdf q hq
       have := shape_mentions_mtr hwt hmtr hshape hmb
-      rw [setLocalFrom_proc_self]
+      rw [GlobalState.setLocalFrom_proc_self]
       exact this
-    · rw [setLocalFrom_proc_ne gs sp' hqp]
+    · rw [gs.setLocalFrom_proc_ne sp' hqp]
       exact hdf q hq
   cases h with
   | gTau _ halts => exact key _ _ _ halts
@@ -754,13 +642,11 @@ theorem dfInv_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState
     simp [initGlobalState, hpd]
   refine ⟨⟨pd, hpd, Or.inl hproc⟩, ?_, ?_⟩
   · intro c hc
-    rw [hproc, mentionsSend_handler] at hc
     rw [bodyOf_eq hpd]
-    exact hc
+    exact mentions_handler.mp (hproc ▸ hc)
   · intro c hc
-    rw [hproc, mentionsRecv_handler] at hc
     rw [bodyOf_eq hpd]
-    exact hc
+    exact mentions_handler.mp (hproc ▸ hc)
 
 /-- `DFInv` holds at every reachable configuration. -/
 theorem dfInv_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
@@ -775,26 +661,6 @@ theorem dfInv_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
 -- ───────────────────────────────────────────────────────────────────
 -- Lifting a local step to a global transition
 -- ───────────────────────────────────────────────────────────────────
-
-/-- Every hidden label is silent or a channel event. -/
-theorem hideLabel_silent_or_chan (l : LocalLabel) :
-    (hideLabel l).silent ∨ (hideLabel l).isChan := by
-  rcases l with ℓ | ⟨b, ℓ⟩ <;> rcases ℓ with a | ⟨c, v⟩ | ⟨c, v⟩ <;>
-    simp [hideLabel, AltsLabel.silent, AltsLabel.isChan]
-
-/-- A single llts step is an alts big-step at exactly `hideLabel l` — the
-    label-precise form of `localTr_to_alts`, assembled from the per-case
-    lifting lemmas of `Alts`. -/
-theorem altsTr_of_localTr {env : FnEnv} {N : ChanId → ℕ}
-    {s s' : LocalState} {l : LocalLabel} (h : LocalTr env N s l s') :
-    AltsTr env N s (hideLabel l) s' := by
-  match l with
-  | .ev (.comp a)      => exact localTr_comp_to_alts h
-  | .gev b (.comp a)   => exact localTr_gcomp_to_alts h
-  | .ev (.send c v)    => exact localTr_send_to_alts h
-  | .ev (.recv c v)    => exact localTr_recv_to_alts h
-  | .gev b (.send c v) => exact localTr_gsend_to_alts h
-  | .gev b (.recv c v) => exact localTr_grecv_to_alts h
 
 /-- A local step of any PD lifts to a global transition (G-Tau if silent,
     G-Ileave if a channel event). -/
