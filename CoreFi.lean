@@ -10,6 +10,7 @@ import CoreFi.WellTyped
 import CoreFi.Invariants
 import CoreFi.Preservation
 import CoreFi.Determinism
+import CoreFi.DeterminismGlobal
 import CoreFi.SubjectReduction
 import CoreFi.DeadlockFree
 
