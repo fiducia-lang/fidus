@@ -5,6 +5,7 @@ import CoreFi.Context
 import CoreFi.Llts
 import CoreFi.Alts
 import CoreFi.Refinement
+import CoreFi.CompositionRefinement
 import CoreFi.Glts
 import CoreFi.WellTyped
 import CoreFi.Invariants
