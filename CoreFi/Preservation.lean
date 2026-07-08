@@ -112,7 +112,6 @@ theorem altsSilent_view {s lab s'} (h : AltsTr env N s lab s') (hsil : lab.silen
       obtain ⟨l, hl, heq⟩ := head
       rw [tauChain_view chain, localTr_comp_view hl (hideLabel_gtau_comp heq)]
   | seqPre _ _ hchan => exact (not_silent_chan hsil hchan).elim
-  | seqPost _ hchan _ => exact (not_silent_chan hsil hchan).elim
   | seqG _ _ hchan => exact (not_silent_chan hsil (agmerge_isChan hchan)).elim
 
 /-- A channel alts step changes the view by loss (unchanged), a bounded send, or
@@ -130,10 +129,6 @@ theorem altsChan_view {s lab s'} (h : AltsTr env N s lab s') (hchan : lab.isChan
       have hpre := tauChain_view chain
       have hc := localTr_view_cases hl
       rw [hpre] at hc; exact hc
-  | seqPost step _ chain =>
-      obtain ⟨l, hl, _⟩ := step
-      have hc := localTr_view_cases hl
-      rw [tauChain_view chain]; exact hc
   | seqG head step _ =>
       obtain ⟨lh, hlh, heqh⟩ := head
       have hpre := localTr_comp_view hlh (hideLabel_gtau_comp heqh)

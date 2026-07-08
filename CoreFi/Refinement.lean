@@ -125,10 +125,6 @@ theorem altsTr_to_localMTr {s s' : LocalState} {lab : AltsLabel}
       obtain ⟨l, hl, hlobs⟩ := hideStep_to_localTr step
       exact ⟨μs ++ [l], LTS.MTr.comp _ hmtr (.stepL hl .refl),
         by simp [hobs, hlobs]⟩
-  | seqPost step _ chain =>
-      obtain ⟨l, hl, hlobs⟩ := hideStep_to_localTr step
-      obtain ⟨μs, hmtr, hobs⟩ := tauChain_to_localMTr chain
-      exact ⟨l :: μs, .stepL hl hmtr, by simp [hobs, hlobs]⟩
   | seqG head step _ =>
       obtain ⟨lh, hlh, heqh⟩ := head
       obtain ⟨l, hl, hlobs⟩ := hideStep_to_localTr step
