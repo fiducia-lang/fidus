@@ -1,6 +1,8 @@
 import CoreFi.Util
 import CoreFi.Syntax
 import CoreFi.Llts
+import CoreFi.Alts
+import CoreFi.Refinement
 
 /-!
 # CoreFi — Lean 4 Mechanisation
@@ -29,14 +31,12 @@ sorry-ed shims):
 |------------------------|--------------------------|-----------------|
 | `CoreFi/Declaration`   | §5.2                     | follow-up       |
 | `CoreFi/Context`       | §5.1                     | follow-up       |
-| `CoreFi/Alts`          | §5.4.2                   | follow-up       |
 | `CoreFi/Glts`          | §5.4.3                   | follow-up       |
 | `CoreFi/WellTyped`     | §6 def:well-typed        | follow-up       |
 | `CoreFi/Invariants`    | §5/§6                    | follow-up       |
 | `CoreFi/Preservation`  | §6 thm:preservation      | follow-up       |
 | `CoreFi/DeadlockFree`  | §6 thm:deadlock-freedom  | follow-up       |
 | `CoreFi/Determinism`   | §6 thm:determinism       | follow-up       |
-| `CoreFi/Refinement`    | §6 thm:refinement        | follow-up       |
 | `CoreFi/SubjectReduction` | §6                    | follow-up       |
 
 ## Simplified memory model
@@ -55,6 +55,8 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Util`   | —             | Type aliases: Val = String, Var                 |
 | `CoreFi/Syntax` | §4            | Deep Expr/BExpr, Evt, Proc, Chan (capacity), Program; guardedness |
 | `CoreFi/Llts`   | §5.3          | Local state ⟨ρ, σ, γ⟩; Λ^p with guarded labels; Table 1 effect; Table 2 rules |
+| `CoreFi/Alts`   | §5.4.2        | AltsLabel {τ, [b]τ, ℓ, [b]ℓ}; Hide as label translation; big-step AltsTr (Collapse/Seq family); Σ_c projection |
+| `CoreFi/Refinement` | §5.4 thm:refinement, lem:alts-completeness | Σ_c-trace sets of llts and alts coincide (`refinement_trace_eq`); per-PD trace refinement |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
