@@ -164,3 +164,66 @@ per the §5.4.2 trace remark; computation events dropped).
 
 Not yet done (needs Glts/interleaving): `cor:composition-refinement`.
 Build green, zero sorries, standard axioms.
+
+---
+
+# Phase 4: Glts async fragment (§5.4.3, tab:sos-compose)
+
+Done 2026-06-18 (`CoreFi/Glts.lean`), stacked on the Alts/Refinement work.
+Global LTS ζ = |||ₚ A_p over a shared Γ; **asynchronous fragment** (G-Sync deferred).
+
+Key realisations from the reconstruction:
+- **Γ-as-view**: GlobalState stores `⟨(ρ_p,σ_p)_p, Γ⟩` (no per-PD γ); a PD's alts
+  step runs on `⟨ρ_p,σ_p,Γ⟩`. Sound because γ_p = Γ|_{C_p} and steps touch only
+  endpoint channels ⇒ **G-Coh by construction**, and `AltsTr` is reused verbatim.
+- **One gIleave** (not three): the Send/Loss capacity split lives in the local
+  rule over the view.
+- **Sync needs no buffer logic here**: sync ∉ dom(Γ) (`GammaWf`) ⇒ local
+  send/recv can't fire (no buffer entry) ⇒ left to deferred G-Sync. The paper's
+  "sync has no local rule" becomes a consequence.
+- **No G-Restart**; init runs `pd.handler` (the grammar loop), not `pd.init`.
+
+Rules: gTau (silent alts step → global τ), gIleave (channel alts step → glabel,
+guards erased). Plus globalLTS wrapper + HasTau, reachability (Cslib MTr),
+GammaWf invariant.
+
+Deferred: G-Sync + SyncSendReady/SyncRecvReady; GammaWf/G-Coh preservation (§6);
+cor:composition-refinement (parameterise composition over the per-PD relation).
+Build green, zero sorries, standard axioms.
+
+---
+
+# Phase 5: Metatheory foundation + wellness conditions (§6 def:well-typed, §5.1/§5.2, ΓBufWf)
+
+Done 2026-06-18. The wellness conditions and invariant infrastructure; the §6
+theorems stay excluded (focused proofs PR).
+
+**WellTyped** = paper Wf1–Wf3 + by-construction structural facts, stated on
+`notifiedBody`, guards `BExpr` over `(σ,γ)`. **Wf4 dropped** — its
+single-recv/recv-free-body shape contradicts the drain idiom (μ-loop of
+receives) central to DD-1, and is absent from the paper; DeadlockFree must derive
+"stuck ⟹ blocked at recv" from Wf3 + send-always-enabled + open-system irq.
+`handlerLocalProgress` dropped as a stated condition (→ DF obligation).
+
+**Declaration** (§5.2) and **Context** (§5.1) build unchanged (region-level).
+
+**Invariants**: ΓBufWf (capacity bound + sync∉dom) re-expressed over
+`Finmap.insert`; send/loss/recv buffer-update preservation lemmas.
+
+## Remaining: the §6 theorems (proofs PR)
+
+`Preservation`, `Determinism`, `DeadlockFree`, `SubjectReduction` still target the
+old model. Shared entry point: **AltsTr/LocalTr buffer-update inversion lemmas** —
+`localTr` view-change characterisation (comp/silent steps preserve the view;
+send/loss/recv steps are the corresponding `insert`/identity at the channel),
+lifted through HideTr and the AltsTr big-step rules. Then:
+- Preservation: gTau preserves Γ (silent ⇒ view unchanged); gIleave preserves
+  ΓBufWf via the send/loss/recv lemmas. Needs a reconciled domain+capacity
+  invariant (lookup isSome ↔ async, giving "lookup some ⟹ async").
+- Determinism: observable-label determinism via Wf3 branch disjointness.
+- DeadlockFree: Case A (some PD steps) / Case B (all blocked at recv ⇒ DAG via
+  Wf2), with drainers (μ-loops of receives) handled; local progress proved (not
+  assumed); open-system irq made explicit.
+- SubjectReduction: closedness/noStandaloneGuard preserved under the new LocalTr.
+
+To be done with the lean4 proving workflow (iterative).

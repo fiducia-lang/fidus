@@ -1,8 +1,13 @@
 import CoreFi.Util
 import CoreFi.Syntax
+import CoreFi.Declaration
+import CoreFi.Context
 import CoreFi.Llts
 import CoreFi.Alts
 import CoreFi.Refinement
+import CoreFi.Glts
+import CoreFi.WellTyped
+import CoreFi.Invariants
 
 /-!
 # CoreFi — Lean 4 Mechanisation
@@ -29,15 +34,15 @@ sorry-ed shims):
 
 | Excluded module        | Paper section            | Re-alignment PR |
 |------------------------|--------------------------|-----------------|
-| `CoreFi/Declaration`   | §5.2                     | follow-up       |
-| `CoreFi/Context`       | §5.1                     | follow-up       |
-| `CoreFi/Glts`          | §5.4.3                   | follow-up       |
-| `CoreFi/WellTyped`     | §6 def:well-typed        | follow-up       |
-| `CoreFi/Invariants`    | §5/§6                    | follow-up       |
-| `CoreFi/Preservation`  | §6 thm:preservation      | follow-up       |
-| `CoreFi/DeadlockFree`  | §6 thm:deadlock-freedom  | follow-up       |
-| `CoreFi/Determinism`   | §6 thm:determinism       | follow-up       |
-| `CoreFi/SubjectReduction` | §6                    | follow-up       |
+| `CoreFi/Preservation`  | §6 thm:preservation      | proofs PR       |
+| `CoreFi/Determinism`   | §6 thm:determinism       | proofs PR       |
+| `CoreFi/DeadlockFree`  | §6 thm:deadlock-freedom  | proofs PR       |
+| `CoreFi/SubjectReduction` | §6                    | proofs PR       |
+
+The four excluded modules are the metatheory **theorems**; they need
+AltsTr/LocalTr buffer-update inversion lemmas (how a channel step transforms the
+view) and are a focused follow-up using the proving workflow. The wellness
+conditions and invariant infrastructure they consume are built below.
 
 ## Simplified memory model
 
@@ -57,6 +62,11 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Llts`   | §5.3          | Local state ⟨ρ, σ, γ⟩; Λ^p with guarded labels; Table 1 effect; Table 2 rules |
 | `CoreFi/Alts`   | §5.4.2        | AltsLabel {τ, [b]τ, ℓ, [b]ℓ}; Hide as label translation; big-step AltsTr (Collapse/Seq family); Σ_c projection |
 | `CoreFi/Refinement` | §5.4 thm:refinement, lem:alts-completeness | Σ_c-trace sets of llts and alts coincide (`refinement_trace_eq`); per-PD trace refinement |
+| `CoreFi/Glts`   | §5.4.3        | Global LTS ζ = \|\|\|ₚ A_p (async fragment): ⟨(ρ_p,σ_p)_p, Γ⟩; G-Tau + G-Ileave (Γ-as-view, G-Coh by construction); ΓWf. G-Sync deferred |
+| `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
+| `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
+| `CoreFi/WellTyped` | §6 def:well-typed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)); structural by-construction facts. Wf4 dropped (incompatible with the drain idiom; not in paper) |
+| `CoreFi/Invariants` | §5/§6      | ΓBufWf (capacity bound + sync∉dom); send/loss/recv buffer-update preservation lemmas |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
