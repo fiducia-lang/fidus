@@ -23,14 +23,19 @@ The intermediate "hidden llts" `p^τ` of lem:hide-refinement is `HideTr`.
 
 ## Big-step relation
 
-`AltsTr` implements the five big-step rules over `HideTr`:
+`AltsTr` implements the big-step rules over `HideTr`. **Absorption is
+leading-only** (Seq-Post removed, 2026-07-08): a trailing τ-chain is instead
+absorbed as the *leading* chain of the next event's big-step, so the
+packaging of silent progress with an event is canonical. With bidirectional
+absorption, one channel event admits several big-steps differing only in
+bundled trailing silent progress, which falsifies per-label determinism of
+the composed glts (`DeterminismGlobal.lean`).
 
 | Rule       | Shape                          | Conclusion |
 |------------|--------------------------------|------------|
 | Collapse   | τ⁺                             | ⇒ τ        |
 | Collapse-G | [b]τ · τ*                      | ⇒ [b]τ     |
 | Seq-Pre    | τ* · λ        (λ channel)      | ⇒ λ        |
-| Seq-Post   | λ · τ*        (λ channel)      | ⇒ λ        |
 | Seq-G      | [b]τ · λ      (λ channel)      | ⇒ [b]·λ    |
 
 Two generalisations relative to the paper's table, closing audit findings
@@ -44,8 +49,7 @@ A1/A2 (proposed paper-side in the corresponding paper-side issue):
   guarded τ-step has a big-step form.
 
 Finding A3 (leading+trailing absorption is two transitions, not one) is
-mirrored as in the paper — trace-equivalent, only affects collapse
-aggressiveness.
+superseded by the Seq-Post removal: only leading absorption exists.
 
 The γ→Γ replacement in the paper's conclusions is presentation via (G-Coh):
 the mechanised alts keeps `LocalState`; the glts equates `γ_p = Γ|_{C_p}` at
@@ -122,7 +126,7 @@ def TauStep (env : FnEnv) (N : ChanId → ℕ) (s s' : LocalState) : Prop :=
   HideTr env N s .tau s'
 
 -- ───────────────────────────────────────────────────────────────────
--- Big-step abstraction rules (Collapse / Collapse-G / Seq-Pre / Seq-Post / Seq-G)
+-- Big-step abstraction rules (Collapse / Collapse-G / Seq-Pre / Seq-G)
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The alts transition relation: big-step transitions of paper Table
@@ -149,13 +153,6 @@ inductive AltsTr (env : FnEnv) (N : ChanId → ℕ) :
       (chain : Relation.ReflTransGen (TauStep env N) s s₁)
       (step  : HideTr env N s₁ lab s')
       (hchan : lab.isChan) :
-      AltsTr env N s lab s'
-
-  /-- Seq-Post: absorb a trailing τ-chain into a channel event. -/
-  | seqPost {s s₁ s' lab}
-      (step  : HideTr env N s lab s₁)
-      (hchan : lab.isChan)
-      (chain : Relation.ReflTransGen (TauStep env N) s₁ s') :
       AltsTr env N s lab s'
 
   /-- Seq-G: merge a guarded τ-step into the immediately following channel

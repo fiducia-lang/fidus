@@ -11,28 +11,36 @@ ingredients: *endpoint routing* (the label's channel identifies the unique
 stepping PD) and *(Wf3) branch disjointness* (at most one branch of that PD
 fires). This file explores both against the mechanised glts.
 
-## Finding 1: the statement is FALSE for the alts-composed glts
+## Finding 1: bidirectional absorption falsified the statement — rule refined
 
-`alts_label_not_deterministic` below exhibits, from a single local state, two
-`AltsTr` big-steps with the *same* channel label and *different* successors:
-a send immediately followed by a computation event admits both the Seq-Pre
-zero-absorption big-step (stopping at the send) and the Seq-Post big-step
-(absorbing the trailing hidden computation). `G-Ileave` lifts both, so the
-composed configuration has two distinct `send c v`-successors. This is the
-same class of gap as the deadlock-freedom hole of the paper's tracker —
-the paper's proof implicitly assumes "the continuation is uniquely
-determined", which τ-absorption breaks.
+With the original rule table, a send immediately followed by a computation
+event admitted two big-steps under the same channel label: Seq-Pre with zero
+absorption (stopping at the send) and Seq-Post (absorbing the trailing hidden
+computation) — two distinct successors, both lifted by `G-Ileave`, falsifying
+per-label successor uniqueness. The machine-checked counterexample
+(`alts_label_not_deterministic`) is in this branch's first commit; **the
+rule set is now refined to leading-only absorption** (Seq-Post removed,
+`Alts.lean`), which kills that counterexample: trailing silent progress is
+instead absorbed as the leading chain of the *next* event's big-step, so the
+packaging is canonical.
+
+The remaining nondeterminism source is *hiding-induced choice*: a state
+co-enabling a computation-headed branch and another branch (e.g.
+`(α → c!w → ρ₁) □ (c!e → ρ₂)`) still yields two same-label big-steps via
+different leading chains. Closing it needs a strengthened (Wf3): a
+computation-headed branch must be guard-exclusive with *every* sibling —
+which all paper examples already satisfy.
 
 ## Finding 2: the true ingredients ARE mechanisable
 
-- **Endpoint routing** (`globalTr_send_pd_unique` / `_recv_`): a channel-
-  labelled global step from a configuration satisfying the DF runtime
-  invariant is performed by the channel's declared endpoint — so the label
-  does route to a unique PD. Proved below via the mention machinery.
+- **Endpoint routing** (`altsTr_send_mentions` and the local lemmas below):
+  a channel-labelled (big-)step starts from a process that syntactically
+  mentions the channel, which `ChanUsageWf` turns into the unique declared
+  endpoint.
 - **Local determinism** is already mechanised (`local_det`).
 
-What remains false-as-stated is only the *configuration uniqueness* of the
-successor; candidate honest restatements are discussed at the bottom.
+The remaining work towards the full per-label theorem is listed at the
+bottom of this file.
 -/
 
 namespace CoreFi
@@ -40,59 +48,11 @@ namespace CoreFi
 open Cslib
 
 -- ───────────────────────────────────────────────────────────────────
--- Finding 1: per-label successor uniqueness fails at the alts level
+-- Finding 1: resolved by the leading-only absorption refinement
 -- ───────────────────────────────────────────────────────────────────
 
-section Counterexample
-
-/-- A channel, a value expression, and `send; comp; skip` — the smallest
-    process with a channel event followed by a hidden step. -/
-private def cexC : ChanId := ⟨0⟩
-private def cexAfter : Proc := .evtPfx (.comp "a" []) .skip
-private def cexBody : Proc := .evtPfx (.send cexC (.const "v")) cexAfter
-private def cexEnv : FnEnv := fun _ _ σ => σ
-private def cexN : ChanId → ℕ := fun _ => 1
-private def cexγ : ChanView := (∅ : ChanView).insert cexC []
-
-private lemma cexγ_lookup : cexγ.lookup cexC = some [] := by
-  simp [cexγ]
-
-/-- The head send step. -/
-private lemma cex_send (σ : LocalStore) :
-    LocalTr cexEnv cexN ⟨cexBody, σ, cexγ⟩ (.ev (.send cexC "v"))
-      ⟨cexAfter, σ, cexγ.insert cexC ["v"]⟩ := by
-  have h := LocalTr.evtSend (env := cexEnv) (N := cexN)
-    (c := cexC) (e := .const "v") (k := cexAfter) (σ := σ) (γ := cexγ)
-    (q := []) cexγ_lookup (by simp [cexN])
-  simpa [Expr.eval] using h
-
-/-- The trailing computation step (a hidden τ after the send). -/
-private lemma cex_comp (σ : LocalStore) :
-    LocalTr cexEnv cexN ⟨cexAfter, σ, cexγ.insert cexC ["v"]⟩ (.ev (.comp "a"))
-      ⟨.skip, σ, cexγ.insert cexC ["v"]⟩ := by
-  have h := LocalTr.evtComp (env := cexEnv) (N := cexN)
-    (a := "a") (blk := []) (k := .skip) (σ := σ) (γ := cexγ.insert cexC ["v"])
-  simpa [Block.effect] using h
-
-/-- **The alts admits two distinct successors under one channel label**:
-    Seq-Pre with zero absorption stops at the send; Seq-Post absorbs the
-    trailing hidden computation. -/
-theorem alts_label_not_deterministic (σ : LocalStore) :
-    ∃ s₁ s₂ : LocalState,
-      AltsTr cexEnv cexN ⟨cexBody, σ, cexγ⟩ (.ev (.send cexC "v")) s₁ ∧
-      AltsTr cexEnv cexN ⟨cexBody, σ, cexγ⟩ (.ev (.send cexC "v")) s₂ ∧
-      s₁ ≠ s₂ := by
-  refine ⟨⟨cexAfter, σ, cexγ.insert cexC ["v"]⟩,
-          ⟨.skip, σ, cexγ.insert cexC ["v"]⟩,
-          .seqPre .refl ⟨_, cex_send σ, rfl⟩ trivial,
-          .seqPost ⟨_, cex_send σ, rfl⟩ trivial
-            (Relation.ReflTransGen.single ⟨_, cex_comp σ, rfl⟩),
-          ?_⟩
-  intro h
-  have : cexAfter = Proc.skip := congrArg LocalState.proc h
-  simp [cexAfter] at this
-
-end Counterexample
+/- The Seq-Post counterexample lived here; see the first commit of this
+branch for the machine-checked version against the bidirectional rules. -/
 
 -- ───────────────────────────────────────────────────────────────────
 -- Finding 2a: a channel-labelled step mentions its channel
@@ -183,9 +143,6 @@ theorem altsTr_send_mentions {s s' : LocalState} {lab : AltsLabel} {c : ChanId}
   | seqPre chain step _ =>
       obtain ⟨l, hl, heq⟩ := step
       exact hchain chain (localTr_send_mentions hl (hbase heq.symm))
-  | seqPost step _ chain =>
-      obtain ⟨l, hl, heq⟩ := step
-      exact localTr_send_mentions hl (hbase heq.symm)
   | seqG head step hchan =>
       rcases hlab with h | ⟨b, h⟩ <;>
         rcases step with ⟨l, hl, heq⟩
@@ -200,20 +157,21 @@ theorem altsTr_send_mentions {s s' : LocalState} {lab : AltsLabel} {c : ChanId}
 end Routing
 
 /-!
-## Candidate honest restatements (paper decision needed)
+## Road to full per-label determinism (after the Seq-Post removal)
 
-1. **Endpoint routing as the theorem's mechanised content**: labels route to
-   unique PDs (`altsTr_send_mentions` + `ChanUsageWf`), local behaviour is
-   deterministic per label (`local_det`), and the buffer effect of a channel
-   label is unique. What is *not* unique is how much silent progress the
-   big-step packages with the event.
-2. **Per-label determinism of the llts-composed system**: compose single
-   llts steps instead of alts big-steps; τ-absorption disappears and the
-   paper's proof goes through as written. The alts-composed glts is
-   trace-equivalent (thm:refinement + lem:alts-completeness), so safety
-   transfer is unaffected.
-3. **Determinism up to silent progress**: two same-label successors agree on
-   `Γ` and are related by a τ-chain — weaker, but true of the current glts.
+1. **Strengthen (Wf3)** paper-side: computation-headed branches guard-exclusive
+   with every sibling (hidden steps never co-enabled with alternatives).
+2. **Local determinism per observed label**: `local_det` modulo guard erasure —
+   two steps with the same *base* event from one state coincide (the Wf3
+   disjointness argument; needs the observed-label variant of
+   `BranchDisjointProc`).
+3. **Deterministic leading chains**: under the strengthened (Wf3), τ-steps are
+   deterministic, so the Seq-Pre chain to the event-offering state is unique.
+4. **Endpoint routing** (this file): the label picks the stepping PD.
+
+1–3 are new proof work (days); 4 is below. The refinement/completeness and
+DF/preservation theorems survive the rule change unmodified — no existing
+proof constructed Seq-Post.
 -/
 
 end CoreFi
