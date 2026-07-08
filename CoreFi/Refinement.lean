@@ -35,13 +35,6 @@ open Cslib
 -- Label-projection algebra
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Hiding does not change a label's Σ_c-projection: computation events project
-    to `none` whether hidden or not, and channel events pass through. -/
-@[simp] theorem hideLabel_obsC (l : LocalLabel) :
-    (hideLabel l).obsC = l.obsC := by
-  rcases l with ℓ | ⟨b, ℓ⟩ <;> rcases ℓ with a | c | c <;>
-    simp [hideLabel, AltsLabel.obsC, LocalLabel.obsC, LocalLabel.base]
-
 /-- The guard merge does not change an alts label's Σ_c-projection. -/
 @[simp] theorem agmerge_obsC (b : BExpr) (lab : AltsLabel) :
     (agmerge b lab).obsC = lab.obsC := by

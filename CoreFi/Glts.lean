@@ -80,6 +80,15 @@ def GlobalState.setLocalFrom (gs : GlobalState) (p : PDId) (sp' : LocalState) :
     store := fun p' => if p' = p then sp'.store else gs.store p',
     chan  := sp'.view }
 
+theorem GlobalState.setLocalFrom_proc_self (gs : GlobalState) (p : PDId)
+    (sp' : LocalState) : (gs.setLocalFrom p sp').proc p = sp'.proc := by
+  simp [GlobalState.setLocalFrom]
+
+theorem GlobalState.setLocalFrom_proc_ne (gs : GlobalState) {p q : PDId}
+    (sp' : LocalState) (hqp : q ≠ p) :
+    (gs.setLocalFrom p sp').proc q = gs.proc q := by
+  simp [GlobalState.setLocalFrom, hqp]
+
 -- ───────────────────────────────────────────────────────────────────
 -- §5.4.3  Global labels and the alts→global projection
 -- ───────────────────────────────────────────────────────────────────
@@ -93,13 +102,6 @@ inductive GlobalLabel : Type where
   | recv (c : ChanId) (v : Val)  : GlobalLabel
   | sync (c : ChanId) (v : Val)  : GlobalLabel
   deriving DecidableEq, Repr
-
-/-- An alts label is *silent* when it carries no observable event (`τ̂` / `[b]τ̂`);
-    these lift to a global `τ` via `G-Tau`. -/
-def AltsLabel.silent : AltsLabel → Prop
-  | .tau    => True
-  | .gtau _ => True
-  | _       => False
 
 /-- Project an alts label to the global alphabet, erasing guards (Σ_g carries no
     guards — §5.4.2 trace remark). Silent labels map to `τ`. -/
