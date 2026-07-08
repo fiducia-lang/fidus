@@ -210,20 +210,36 @@ receives) central to DD-1, and is absent from the paper; DeadlockFree must deriv
 **Invariants**: ΓBufWf (capacity bound + sync∉dom) re-expressed over
 `Finmap.insert`; send/loss/recv buffer-update preservation lemmas.
 
-## Remaining: the §6 theorems (proofs PR)
+# Phase 6: the §6 theorems (done 2026-07-08, PR #13 — closes the re-alignment)
 
-`Preservation`, `Determinism`, `DeadlockFree`, `SubjectReduction` still target the
-old model. Shared entry point: **AltsTr/LocalTr buffer-update inversion lemmas** —
-`localTr` view-change characterisation (comp/silent steps preserve the view;
-send/loss/recv steps are the corresponding `insert`/identity at the channel),
-lifted through HideTr and the AltsTr big-step rules. Then:
-- Preservation: gTau preserves Γ (silent ⇒ view unchanged); gIleave preserves
-  ΓBufWf via the send/loss/recv lemmas. Needs a reconciled domain+capacity
-  invariant (lookup isSome ↔ async, giving "lookup some ⟹ async").
-- Determinism: observable-label determinism via Wf3 branch disjointness.
-- DeadlockFree: Case A (some PD steps) / Case B (all blocked at recv ⇒ DAG via
-  Wf2), with drainers (μ-loops of receives) handled; local progress proved (not
-  assumed); open-system irq made explicit.
-- SubjectReduction: closedness/noStandaloneGuard preserved under the new LocalTr.
+All four metatheory theorems rebuilt on the reconstructed layers; every module
+wired into the root build; zero sorries; the key theorems depend only on the
+three standard axioms (`propext`, `Classical.choice`, `Quot.sound`). As
+planned, the shared entry point was the **AltsTr/LocalTr view-change inversion
+lemmas** (`localTr_view_cases`, `altsSilent_view`, `altsChan_view`):
 
-To be done with the lean4 proving workflow (iterative).
+- **Preservation**: gTau preserves Γ (silent ⇒ view unchanged); gIleave
+  preserves the reconciled `GammaBufWf` (domain `isSome ↔ async` + capacity)
+  via the send/loss/recv buffer lemmas; `invariants_reachable`.
+- **Determinism**: `local_det` — observable-label determinism via Wf3 branch
+  disjointness (⊤-guard convention, event-headed branches per issue #23).
+- **SubjectReduction**: the `LocalWf` bundle (closed ∧ allMuGuarded ∧
+  musClosed ∧ choicesWf) preserved by every local step; `recGuarded` *derived*
+  at reachable states (`recGuarded_of_closed_allMuGuarded`).
+- **DeadlockFree** (per the paper's tracker decision): statement is
+  *enabled global transition ∨ some PD waits on an environment channel*
+  (`WaitsOnEnv`); no environment transition rule. Ingredients: `waitsOn`
+  frontier offers + blocked trichotomy (canStep ∨ terminated ∨ waitsOn, with
+  Wf3 exhaustiveness and Send/Loss); `HandlerShaped` runtime invariant — the
+  wrapper is recGuarded-exempt, so the *shape*, not the `LocalWf` bundle, is
+  what holds of a runtime process, and it yields "handler PDs never
+  terminate"; `MentionsBounded` mention invariant; single-step lift to
+  G-Tau/G-Ileave; Wf2 DAG argument. Drainers are handled by the trichotomy (a
+  drain loop's exit is `terminated`, falling through to the receive-headed
+  loop head); local progress is proved, not assumed; corollaries
+  `deadlock_freedom_init` and closed-system `progress`.
+
+`WellTyped` gained the by-construction fields `notifiedGuarded` /
+`notifiedMusClosed` (grammar facts the handler-shape invariant threads).
+Paper-side counterpart: the paper's tracker (§4 receive-headed/receive-free
+entry-point contracts, Wf3 event-headed branches, repaired DF proof).
