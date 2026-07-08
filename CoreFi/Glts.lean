@@ -26,7 +26,7 @@ updated. Consequently:
   lifts whatever the local rule decided — no separate send/loss/recv
   constructors;
 * **sync channels need no global buffer machinery here**: they are `∉ dom(Γ)`
-  (invariant `GammaWf`), so `LocalTr.evtSend`/`evtRecv`, whose premises demand
+  (invariant `GammaBufWf`, `Invariants.lean`), so `LocalTr.evtSend`/`evtRecv`, whose premises demand
   `view.lookup c = some …`, cannot fire for a sync channel — it has no buffer
   entry. Sync rendezvous is therefore left entirely to `G-Sync`, deferred to a
   follow-up PR (it needs a structural sync-readiness predicate). This module
@@ -80,6 +80,15 @@ def GlobalState.setLocalFrom (gs : GlobalState) (p : PDId) (sp' : LocalState) :
     store := fun p' => if p' = p then sp'.store else gs.store p',
     chan  := sp'.view }
 
+theorem GlobalState.setLocalFrom_proc_self (gs : GlobalState) (p : PDId)
+    (sp' : LocalState) : (gs.setLocalFrom p sp').proc p = sp'.proc := by
+  simp [GlobalState.setLocalFrom]
+
+theorem GlobalState.setLocalFrom_proc_ne (gs : GlobalState) {p q : PDId}
+    (sp' : LocalState) (hqp : q ≠ p) :
+    (gs.setLocalFrom p sp').proc q = gs.proc q := by
+  simp [GlobalState.setLocalFrom, hqp]
+
 -- ───────────────────────────────────────────────────────────────────
 -- §5.4.3  Global labels and the alts→global projection
 -- ───────────────────────────────────────────────────────────────────
@@ -93,13 +102,6 @@ inductive GlobalLabel : Type where
   | recv (c : ChanId) (v : Val)  : GlobalLabel
   | sync (c : ChanId) (v : Val)  : GlobalLabel
   deriving DecidableEq, Repr
-
-/-- An alts label is *silent* when it carries no observable event (`τ̂` / `[b]τ̂`);
-    these lift to a global `τ` via `G-Tau`. -/
-def AltsLabel.silent : AltsLabel → Prop
-  | .tau    => True
-  | .gtau _ => True
-  | _       => False
 
 /-- Project an alts label to the global alphabet, erasing guards (Σ_g carries no
     guards — §5.4.2 trace remark). Silent labels map to `τ`. -/
@@ -171,26 +173,16 @@ def initGlobalState (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanStat
 def Reachable (prog : Program) (env : FnEnv) (gs₀ gs : GlobalState) : Prop :=
   ∃ μs, (globalLTS prog env).MTr gs₀ μs gs
 
--- ───────────────────────────────────────────────────────────────────
--- §5.4  ΓWf invariant: dom(Γ) = async channels (sync ∉ dom Γ)
--- ───────────────────────────────────────────────────────────────────
-
-/-- Channel-store well-formedness: a channel has a buffer iff it is asynchronous.
-    This is what makes the local rules fire only for async channels (sync
-    channels have no buffer entry, so `Send`/`Recv` cannot fire and rendezvous
-    is left to `G-Sync`). Established at init and preserved by every global
-    rule. -/
-def GammaWf (prog : Program) (Γ : ChanState) : Prop :=
-  ∀ c, (Γ.lookup c).isSome ↔ c ∈ prog.asyncChans
-
 /-!
 ## Deferred obligations (follow-up PRs)
 
+The channel-store well-formedness invariant — a channel has a buffer iff it
+is asynchronous, which is what confines the local `Send`/`Recv` rules to
+async channels — is `GammaBufWf` (`Invariants.lean`), preserved by every
+global rule (`Preservation.lean`).
+
 * **G-Sync** + sync-readiness predicates `SyncSendReady`/`SyncRecvReady`
   (own PR): the synchronous rendezvous rule.
-* **Preservation** of `GammaWf` (and G-Coh) under every global rule, and that a
-  `G-Tau` step leaves `Γ` unchanged (a silent alts step never writes a buffer):
-  §6 Preservation PR, alongside the re-aligned invariants.
 * **`cor:composition-refinement`** (`|||p ⊑_T |||A_p`): parameterise this
   composition over the per-PD step relation and instantiate on llts and alts.
 -/

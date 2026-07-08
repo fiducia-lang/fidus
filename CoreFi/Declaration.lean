@@ -23,8 +23,7 @@ namespace CoreFi
     Ensures `accessibleRegions` is well-defined as a proper set. -/
 def mapWf (prog : Program) : Prop :=
   ∀ p : PDId, ∀ pd : PDDecl, prog.pdDecl.lookup p = some pd →
-    ∀ i j : Fin pd.memMappings.length, i ≠ j →
-      pd.memMappings[i] ≠ pd.memMappings[j]
+    pd.memMappings.Nodup
 
 -- ── Chan-Async memory requirements ────────────────────────────────────
 

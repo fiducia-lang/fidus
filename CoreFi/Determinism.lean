@@ -62,32 +62,6 @@ def BranchDisjointProc : Proc → Prop
       BranchDisjointProc ρ₁ ∧ BranchDisjointProc ρ₂ ∧ BranchDisjointProc ρ_d ∧
       (∀ σ γ l s₁ s₂, LocalTr env N ⟨ρ₁, σ, γ⟩ l s₁ → LocalTr env N ⟨ρ₂, σ, γ⟩ l s₂ → False)
 
--- ── BDP projections ─────────────────────────────────────────────────
-
-private lemma bdp_seq₁ {ρ₁ ρ₂ : Proc} (h : BranchDisjointProc (env := env) (N := N) (.seq ρ₁ ρ₂)) :
-    BranchDisjointProc (env := env) (N := N) ρ₁ := h.1
-private lemma bdp_seq₂ {ρ₁ ρ₂ : Proc} (h : BranchDisjointProc (env := env) (N := N) (.seq ρ₁ ρ₂)) :
-    BranchDisjointProc (env := env) (N := N) ρ₂ := h.2
-private lemma bdp_ext₁ {ρ₁ ρ₂ : Proc} (h : BranchDisjointProc (env := env) (N := N) (.extChoice ρ₁ ρ₂)) :
-    BranchDisjointProc (env := env) (N := N) ρ₁ := h.1
-private lemma bdp_ext₂ {ρ₁ ρ₂ : Proc} (h : BranchDisjointProc (env := env) (N := N) (.extChoice ρ₁ ρ₂)) :
-    BranchDisjointProc (env := env) (N := N) ρ₂ := h.2.1
-private lemma bdp_ext_disj {ρ₁ ρ₂ : Proc} (h : BranchDisjointProc (env := env) (N := N) (.extChoice ρ₁ ρ₂)) :
-    ∀ σ γ l s₁ s₂, LocalTr env N ⟨ρ₁, σ, γ⟩ l s₁ → LocalTr env N ⟨ρ₂, σ, γ⟩ l s₂ → False := h.2.2
-private lemma bdp_extDef₁ {ρ₁ ρ₂ ρ_d : Proc}
-    (h : BranchDisjointProc (env := env) (N := N) (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    BranchDisjointProc (env := env) (N := N) ρ₁ := h.1
-private lemma bdp_extDef₂ {ρ₁ ρ₂ ρ_d : Proc}
-    (h : BranchDisjointProc (env := env) (N := N) (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    BranchDisjointProc (env := env) (N := N) ρ₂ := h.2.1
-private lemma bdp_extDefD {ρ₁ ρ₂ ρ_d : Proc}
-    (h : BranchDisjointProc (env := env) (N := N) (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    BranchDisjointProc (env := env) (N := N) ρ_d := h.2.2.1
-private lemma bdp_extDef_disj12 {ρ₁ ρ₂ ρ_d : Proc}
-    (h : BranchDisjointProc (env := env) (N := N) (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    ∀ σ γ l s₁ s₂, LocalTr env N ⟨ρ₁, σ, γ⟩ l s₁ → LocalTr env N ⟨ρ₂, σ, γ⟩ l s₂ → False :=
-  h.2.2.2
-
 -- ───────────────────────────────────────────────────────────────────
 -- §6.1b  Headed branches — the shape that makes Wf3 substitution-stable
 -- ───────────────────────────────────────────────────────────────────
@@ -344,37 +318,37 @@ theorem local_det {s s₁ s₂ l}
           exact ih hbdp hg hbh hstep₂
   | @extL ρ₁ ρ₁' ρ₂ σ σ' γ γ' l₁ hstep ih =>
       cases h₂ with
-      | extL hstep₂ => exact ih (bdp_ext₁ hbdp) hg.1 hbh.2.2.1 hstep₂
-      | extR hstep₂ => exact (bdp_ext_disj hbdp _ _ _ _ _ hstep hstep₂).elim
+      | extL hstep₂ => exact ih hbdp.1 hg.1 hbh.2.2.1 hstep₂
+      | extR hstep₂ => exact (hbdp.2.2 _ _ _ _ _ hstep hstep₂).elim
   | @extR ρ₁ ρ₂ ρ₂' σ σ' γ γ' l₁ hstep ih =>
       cases h₂ with
-      | extL hstep₂ => exact (bdp_ext_disj hbdp _ _ _ _ _ hstep₂ hstep).elim
-      | extR hstep₂ => exact ih (bdp_ext₂ hbdp) hg.2 hbh.2.2.2 hstep₂
+      | extL hstep₂ => exact (hbdp.2.2 _ _ _ _ _ hstep₂ hstep).elim
+      | extR hstep₂ => exact ih hbdp.2.1 hg.2 hbh.2.2.2 hstep₂
   | @extDefaultL ρ₁ ρ₁' ρ₂ ρ_d σ σ' γ γ' l₁ hstep ih =>
       cases h₂ with
-      | extDefaultL hstep₂ => exact ih (bdp_extDef₁ hbdp) hg.1 hbh.2.2.1 hstep₂
-      | extDefaultR hstep₂ => exact (bdp_extDef_disj12 hbdp _ _ _ _ _ hstep hstep₂).elim
+      | extDefaultL hstep₂ => exact ih hbdp.1 hg.1 hbh.2.2.1 hstep₂
+      | extDefaultR hstep₂ => exact (hbdp.2.2.2 _ _ _ _ _ hstep hstep₂).elim
       | extDefault h₂1 _ _ => exact (h₂1 (canStep_of_localTr hstep hg.1)).elim
   | @extDefaultR ρ₁ ρ₂ ρ₂' ρ_d σ σ' γ γ' l₁ hstep ih =>
       cases h₂ with
-      | extDefaultL hstep₂ => exact (bdp_extDef_disj12 hbdp _ _ _ _ _ hstep₂ hstep).elim
-      | extDefaultR hstep₂ => exact ih (bdp_extDef₂ hbdp) hg.2.1 hbh.2.2.2.1 hstep₂
+      | extDefaultL hstep₂ => exact (hbdp.2.2.2 _ _ _ _ _ hstep₂ hstep).elim
+      | extDefaultR hstep₂ => exact ih hbdp.2.1 hg.2.1 hbh.2.2.2.1 hstep₂
       | extDefault _ h₂2 _ => exact (h₂2 (canStep_of_localTr hstep hg.2.1)).elim
   | @extDefault ρ₁ ρ₂ ρ_d ρ_d' σ σ' γ γ' l₁ h₁1 h₁2 hstep ih =>
       cases h₂ with
       | extDefaultL hstep₂ => exact (h₁1 (canStep_of_localTr hstep₂ hg.1)).elim
       | extDefaultR hstep₂ => exact (h₁2 (canStep_of_localTr hstep₂ hg.2.1)).elim
-      | extDefault _ _ hstep₂ => exact ih (bdp_extDefD hbdp) hg.2.2 hbh.2.2.2.2 hstep₂
+      | extDefault _ _ hstep₂ => exact ih hbdp.2.2.1 hg.2.2 hbh.2.2.2.2 hstep₂
   | @seqStep ρ₁ ρ₁' ρ₂ σ σ' γ γ' l₁ hstep ih =>
       cases h₂ with
       | seqStep hstep₂ =>
-          injection ih (bdp_seq₁ hbdp) hg.1 hbh.1 hstep₂ with h1 h2 h3
+          injection ih hbdp.1 hg.1 hbh.1 hstep₂ with h1 h2 h3
           subst h1; subst h2; subst h3; rfl
       | seqTerm hterm₂ _ => exact absurd hstep (fun h => terminated_no_localTr hterm₂ hg.1 h)
   | @seqTerm ρ₁ ρ₂ ρ₂' σ σ' γ γ' l₁ hterm hstep ih =>
       cases h₂ with
       | seqStep hstep₂ => exact absurd hstep₂ (fun h => terminated_no_localTr hterm hg.1 h)
-      | seqTerm _ hstep₂ => exact ih (bdp_seq₂ hbdp) hg.2 hbh.2 hstep₂
+      | seqTerm _ hstep₂ => exact ih hbdp.2 hg.2 hbh.2 hstep₂
   | @muUnfold x ρ' ρ'' σ σ' γ γ' l₁ hstep ih =>
       cases h₂ with
       | muUnfold hstep₂ =>

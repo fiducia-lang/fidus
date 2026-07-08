@@ -51,29 +51,38 @@ the *head* must be receives; drain loops live after the initial receive.
 
 namespace CoreFi
 
+-- ── Channel mentions ─────────────────────────────────────────────────
+
+/-- `e` is a send on channel `c`. -/
+def Evt.sendsOn (c : ChanId) : Evt → Prop
+  | .send c' _ => c' = c
+  | _          => False
+
+/-- `e` is a receive on channel `c`. -/
+def Evt.recvsOn (c : ChanId) : Evt → Prop
+  | .recv c' _ => c' = c
+  | _          => False
+
+/-- Some event of `ρ` satisfies `P` (syntactic, through every constructor).
+    Instantiated at `sendsOn`/`recvsOn` below; all mention lemmas
+    (substitution, backwards preservation along steps — `DeadlockFree.lean`)
+    are generic in `P`. -/
+def mentions (P : Evt → Prop) : Proc → Prop
+  | .skip | .div | .rvar _       => False
+  | .seq ρ₁ ρ₂                   => mentions P ρ₁ ∨ mentions P ρ₂
+  | .evtPfx e k                  => P e ∨ mentions P k
+  | .guard _ ρ                   => mentions P ρ
+  | .extChoice ρ₁ ρ₂             => mentions P ρ₁ ∨ mentions P ρ₂
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => mentions P ρ₁ ∨ mentions P ρ₂ ∨ mentions P ρ_d
+  | .mu _ ρ                      => mentions P ρ
+
+/-- Does `ρ` mention a send on `c`? -/
+abbrev mentionsSend (c : ChanId) : Proc → Prop := mentions (Evt.sendsOn c)
+
+/-- Does `ρ` mention a recv on `c`? -/
+abbrev mentionsRecv (c : ChanId) : Proc → Prop := mentions (Evt.recvsOn c)
+
 -- ── Wf1: Channel engagement ─────────────────────────────────────────
-
-/-- Count syntactic sends on channel `c` in `ρ`. -/
-def countSends (c : ChanId) : Proc → ℕ
-  | .skip | .div | .rvar _       => 0
-  | .seq ρ₁ ρ₂                   => countSends c ρ₁ + countSends c ρ₂
-  | .evtPfx (.send c' _) k       => (if c' == c then 1 else 0) + countSends c k
-  | .evtPfx _ k                  => countSends c k
-  | .guard _ ρ                   => countSends c ρ
-  | .extChoice ρ₁ ρ₂             => countSends c ρ₁ + countSends c ρ₂
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => countSends c ρ₁ + countSends c ρ₂ + countSends c ρ_d
-  | .mu _ ρ                      => countSends c ρ
-
-/-- Count syntactic recvs on channel `c` in `ρ`. -/
-def countRecvs (c : ChanId) : Proc → ℕ
-  | .skip | .div | .rvar _       => 0
-  | .seq ρ₁ ρ₂                   => countRecvs c ρ₁ + countRecvs c ρ₂
-  | .evtPfx (.recv c' _) k       => (if c' == c then 1 else 0) + countRecvs c k
-  | .evtPfx _ k                  => countRecvs c k
-  | .guard _ ρ                   => countRecvs c ρ
-  | .extChoice ρ₁ ρ₂             => countRecvs c ρ₁ + countRecvs c ρ₂
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => countRecvs c ρ₁ + countRecvs c ρ₂ + countRecvs c ρ_d
-  | .mu _ ρ                      => countRecvs c ρ
 
 /-- The handler body of PD `p`, or `Skip` if undeclared. -/
 def bodyOf (prog : Program) (p : PDId) : Proc :=
@@ -91,8 +100,8 @@ def Program.envChan (prog : Program) (c : ChanId) : Prop :=
     sender body), the receiver body with ≥1 recv, and async capacity is ≥1. -/
 def Wf1 (prog : Program) : Prop :=
   ∀ c : ChanId, ∀ ch : Chan, prog.chanDecl.lookup c = some ch →
-    (ch.sender ∈ prog.pds → 0 < countSends c (bodyOf prog ch.sender)) ∧
-    0 < countRecvs c (bodyOf prog ch.receiver) ∧
+    (ch.sender ∈ prog.pds → mentionsSend c (bodyOf prog ch.sender)) ∧
+    mentionsRecv c (bodyOf prog ch.receiver) ∧
     (c ∈ prog.asyncChans → 1 ≤ prog.capacity c)
 
 -- ── Wf2: Acyclic channel dependency ─────────────────────────────────
@@ -232,28 +241,6 @@ def RecvHeadedBodies (prog : Program) : Prop :=
     recvHeaded pd.notifiedBody
 
 -- ── By-construction structural well-formedness ──────────────────────
-
-/-- Does `ρ` mention a recv on `c`? -/
-def mentionsRecv (c : ChanId) : Proc → Prop
-  | .skip | .div | .rvar _       => False
-  | .seq ρ₁ ρ₂                   => mentionsRecv c ρ₁ ∨ mentionsRecv c ρ₂
-  | .evtPfx (.recv c' _) k       => c' = c ∨ mentionsRecv c k
-  | .evtPfx _ k                  => mentionsRecv c k
-  | .guard _ ρ                   => mentionsRecv c ρ
-  | .extChoice ρ₁ ρ₂             => mentionsRecv c ρ₁ ∨ mentionsRecv c ρ₂
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => mentionsRecv c ρ₁ ∨ mentionsRecv c ρ₂ ∨ mentionsRecv c ρ_d
-  | .mu _ ρ                      => mentionsRecv c ρ
-
-/-- Does `ρ` mention a send on `c`? -/
-def mentionsSend (c : ChanId) : Proc → Prop
-  | .skip | .div | .rvar _       => False
-  | .seq ρ₁ ρ₂                   => mentionsSend c ρ₁ ∨ mentionsSend c ρ₂
-  | .evtPfx (.send c' _) k       => c' = c ∨ mentionsSend c k
-  | .evtPfx _ k                  => mentionsSend c k
-  | .guard _ ρ                   => mentionsSend c ρ
-  | .extChoice ρ₁ ρ₂             => mentionsSend c ρ₁ ∨ mentionsSend c ρ₂
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => mentionsSend c ρ₁ ∨ mentionsSend c ρ₂ ∨ mentionsSend c ρ_d
-  | .mu _ ρ                      => mentionsSend c ρ
 
 /-- Channel receivers are declared PDs. Senders need not be: a channel whose
     sender is not a declared PD is environment-sourced (`Program.envChan`) —
