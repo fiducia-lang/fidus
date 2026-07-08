@@ -175,6 +175,63 @@ def substProc (x : Var) (ρ_sub : Proc) : Proc → Proc
                                    else .mu y (substProc x ρ_sub ρ)
   | .rvar y                     => if x == y then ρ_sub else .rvar y
 
+-- ── Substitution is the identity on closed terms ────────────────────
+
+/-- Substitution for a variable outside the allowed set is the identity. -/
+theorem substProc_id_of_closedIn {x : Var} {A : Proc} :
+    ∀ (ρ : Proc) (P : Var → Prop), ρ.closedIn P → ¬ P x → substProc x A ρ = ρ
+  | .skip, _, _, _ | .div, _, _, _ => rfl
+  | .rvar y, P, hc, hnx => by
+      have hxy : ¬ (x == y) := by
+        intro h
+        have hxy' : x = y := by simpa [beq_iff_eq] using h
+        exact hnx (hxy' ▸ hc)
+      simp [substProc, hxy]
+  | .seq ρ₁ ρ₂, P, hc, hnx => by
+      simp [substProc, substProc_id_of_closedIn ρ₁ P hc.1 hnx,
+        substProc_id_of_closedIn ρ₂ P hc.2 hnx]
+  | .evtPfx e k, P, hc, hnx => by
+      simp [substProc, substProc_id_of_closedIn k P hc hnx]
+  | .guard b ρ, P, hc, hnx => by
+      simp [substProc, substProc_id_of_closedIn ρ P hc hnx]
+  | .extChoice ρ₁ ρ₂, P, hc, hnx => by
+      simp [substProc, substProc_id_of_closedIn ρ₁ P hc.1 hnx,
+        substProc_id_of_closedIn ρ₂ P hc.2 hnx]
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d, P, hc, hnx => by
+      simp [substProc, substProc_id_of_closedIn ρ₁ P hc.1 hnx,
+        substProc_id_of_closedIn ρ₂ P hc.2.1 hnx,
+        substProc_id_of_closedIn ρ_d P hc.2.2 hnx]
+  | .mu y ρ, P, hc, hnx => by
+      by_cases hxy : x == y
+      · simp [substProc, hxy]
+      · have : substProc x A ρ = ρ :=
+          substProc_id_of_closedIn ρ (fun z => P z ∨ z = y) hc
+            (fun h => h.elim hnx (fun h' => hxy (by simpa [beq_iff_eq] using h')))
+        simp [substProc, hxy, this]
+
+/-- Substitution is the identity on closed terms. -/
+theorem substProc_closed_id {x : Var} {A : Proc} {ρ : Proc} (hc : ρ.closed) :
+    substProc x A ρ = ρ :=
+  substProc_id_of_closedIn ρ (fun _ => False)
+    ((Proc.closed_iff_closedIn ρ).mp hc) id
+
+-- ── musClosed: every μ-subterm is self-contained ─────────────────────
+
+/-- Every `μ`-subterm's body is closed under its own binder — inner loops
+    recurse only to themselves, never to an enclosing loop's variable (the
+    shape of all paper examples; `rvar` is not surface syntax). Consequently a
+    `μ`-subterm is a *closed* term, so substitution never rewrites it
+    (`substProc_closed_id`) — the fact that makes μ-unfolding commute with
+    substitution without any capture analysis. -/
+def Proc.musClosed : Proc → Prop
+  | .skip | .div | .rvar _       => True
+  | .seq ρ₁ ρ₂                   => ρ₁.musClosed ∧ ρ₂.musClosed
+  | .evtPfx _ k                  => k.musClosed
+  | .guard _ ρ                   => ρ.musClosed
+  | .extChoice ρ₁ ρ₂             => ρ₁.musClosed ∧ ρ₂.musClosed
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.musClosed ∧ ρ₂.musClosed ∧ ρ_d.musClosed
+  | .mu x ρ                      => ρ.closedUnder x ∧ ρ.musClosed
+
 -- ───────────────────────────────────────────────────────────────────
 -- §5.3.5  Enabledness and termination (mutually stratified)
 -- ───────────────────────────────────────────────────────────────────
@@ -364,6 +421,260 @@ inductive LocalTr (env : FnEnv) (N : ChanId → ℕ) :
   | muUnfold {x ρ ρ' σ σ' γ γ'} {l} :
       LocalTr env N ⟨substProc x (.mu x ρ) ρ, σ, γ⟩ l ⟨ρ', σ', γ'⟩ →
       LocalTr env N ⟨.mu x ρ, σ, γ⟩ l ⟨ρ', σ', γ'⟩
+
+-- ───────────────────────────────────────────────────────────────────
+-- §5.3.6b  Agreement: canStep/terminated are substitution-invariant
+--          under recGuarded, and canStep agrees with LocalTr existence.
+-- ───────────────────────────────────────────────────────────────────
+
+/-- `recGuarded` is preserved by substitution: since `ρ.recGuarded` means no
+    *shallow* (not-under-an-event-prefix) `rvar` occurs in `ρ` at all, the
+    substitution never touches a shallow position, so the shallow structure —
+    all `recGuarded` inspects — is unchanged. -/
+theorem recGuarded_subst {x : Var} {ρsub : Proc} :
+    ∀ ρ : Proc, ρ.recGuarded → (substProc x ρsub ρ).recGuarded := by
+  intro ρ
+  induction ρ with
+  | skip => intro _; trivial
+  | div => intro _; trivial
+  | rvar y => intro hg; exact hg.elim
+  | evtPfx e k _ => intro _; cases e <;> trivial
+  | guard b ρ' ih => intro hg; exact ih hg
+  | seq ρ1 ρ2 ih1 ih2 => intro hg; exact ⟨ih1 hg.1, ih2 hg.2⟩
+  | extChoice ρ1 ρ2 ih1 ih2 => intro hg; exact ⟨ih1 hg.1, ih2 hg.2⟩
+  | extChoiceDefault ρ1 ρ2 ρd ih1 ih2 ihd =>
+      intro hg; exact ⟨ih1 hg.1, ih2 hg.2.1, ihd hg.2.2⟩
+  | mu y ρ' ih =>
+      intro hg
+      by_cases hxy : x = y
+      · subst hxy; simpa [substProc] using hg
+      · have hbeq : ¬ (x == y) := by simpa [beq_iff_eq] using hxy
+        show (substProc x ρsub (.mu y ρ')).recGuarded
+        rw [substProc, if_neg hbeq]
+        exact ih hg
+
+/-- Under `recGuarded`, substituting a recursion variable does not change
+    `canStep`/`terminated`: both predicates only ever inspect the *shallow*
+    structure of a term (they stop at the first event prefix and never
+    unfold `mu`), and guardedness guarantees no bare `rvar` is reachable at
+    that shallow level. Proved together since `seq`'s `canStep` case reads
+    `terminated` of its left component. -/
+theorem canStep_terminated_subst {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
+    {x : Var} {ρsub : Proc} :
+    ∀ ρ : Proc, ρ.recGuarded →
+      canStep N σ γ (substProc x ρsub ρ) = canStep N σ γ ρ ∧
+      terminated N σ γ (substProc x ρsub ρ) = terminated N σ γ ρ := by
+  intro ρ
+  induction ρ with
+  | skip => intro _; exact ⟨rfl, rfl⟩
+  | div => intro _; exact ⟨rfl, rfl⟩
+  | rvar y => intro hg; exact absurd hg (by simp [Proc.recGuarded])
+  | evtPfx e k _ =>
+      intro _
+      cases e <;> exact ⟨rfl, rfl⟩
+  | guard b ρ' ih =>
+      intro hg
+      obtain ⟨hc, ht⟩ := ih hg
+      constructor
+      · show (_ ∧ canStep N σ γ (substProc x ρsub ρ')) = (_ ∧ canStep N σ γ ρ')
+        rw [hc]
+      · show (_ ∧ terminated N σ γ (substProc x ρsub ρ')) = (_ ∧ terminated N σ γ ρ')
+        rw [ht]
+  | seq ρ1 ρ2 ih1 ih2 =>
+      intro hg
+      obtain ⟨hc1, ht1⟩ := ih1 hg.1
+      obtain ⟨hc2, ht2⟩ := ih2 hg.2
+      refine ⟨?_, ?_⟩
+      · show (canStep N σ γ (substProc x ρsub ρ1) ∨
+            (terminated N σ γ (substProc x ρsub ρ1) ∧ canStep N σ γ (substProc x ρsub ρ2)))
+          = (canStep N σ γ ρ1 ∨ (terminated N σ γ ρ1 ∧ canStep N σ γ ρ2))
+        rw [hc1, ht1, hc2]
+      · show (terminated N σ γ (substProc x ρsub ρ1) ∧ terminated N σ γ (substProc x ρsub ρ2))
+          = (terminated N σ γ ρ1 ∧ terminated N σ γ ρ2)
+        rw [ht1, ht2]
+  | extChoice ρ1 ρ2 ih1 ih2 =>
+      intro hg
+      obtain ⟨hc1, _⟩ := ih1 hg.1
+      obtain ⟨hc2, _⟩ := ih2 hg.2
+      refine ⟨?_, rfl⟩
+      show (canStep N σ γ (substProc x ρsub ρ1) ∨ canStep N σ γ (substProc x ρsub ρ2))
+        = (canStep N σ γ ρ1 ∨ canStep N σ γ ρ2)
+      rw [hc1, hc2]
+  | extChoiceDefault ρ1 ρ2 ρd ih1 ih2 ihd =>
+      intro hg
+      obtain ⟨hc1, _⟩ := ih1 hg.1
+      obtain ⟨hc2, _⟩ := ih2 hg.2.1
+      obtain ⟨hcd, htd⟩ := ihd hg.2.2
+      refine ⟨?_, ?_⟩
+      · show (canStep N σ γ (substProc x ρsub ρ1) ∨ canStep N σ γ (substProc x ρsub ρ2)
+            ∨ canStep N σ γ (substProc x ρsub ρd))
+          = (canStep N σ γ ρ1 ∨ canStep N σ γ ρ2 ∨ canStep N σ γ ρd)
+        rw [hc1, hc2, hcd]
+      · show (¬ canStep N σ γ (substProc x ρsub ρ1) ∧ ¬ canStep N σ γ (substProc x ρsub ρ2)
+            ∧ terminated N σ γ (substProc x ρsub ρd))
+          = (¬ canStep N σ γ ρ1 ∧ ¬ canStep N σ γ ρ2 ∧ terminated N σ γ ρd)
+        rw [hc1, hc2, htd]
+  | mu y ρ' ih =>
+      intro hg
+      by_cases hxy : x = y
+      · subst hxy; simp [substProc]
+      · have hbeq : ¬ (x == y) := by simpa [beq_iff_eq] using hxy
+        obtain ⟨hc, ht⟩ := ih hg
+        simp only [substProc, if_neg hbeq]
+        exact ⟨hc, ht⟩
+
+theorem canStep_subst {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
+    {x : Var} {ρsub ρ : Proc} (hg : ρ.recGuarded) :
+    canStep N σ γ (substProc x ρsub ρ) = canStep N σ γ ρ :=
+  (canStep_terminated_subst ρ hg).1
+
+theorem terminated_subst {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
+    {x : Var} {ρsub ρ : Proc} (hg : ρ.recGuarded) :
+    terminated N σ γ (substProc x ρsub ρ) = terminated N σ γ ρ :=
+  (canStep_terminated_subst ρ hg).2
+
+/-- **Agreement, existence direction**: an actual local step from `ρ` witnesses
+    `canStep`. (The converse — enabledness yields a step — is the completeness
+    direction, not needed by the metatheory results here.) The `mu` case uses
+    `recGuarded` (via `canStep_subst`) to relate the unfolded body's `canStep`
+    back to the un-unfolded `mu`-term's. -/
+theorem canStep_of_localTr {env : FnEnv} {N : ChanId → ℕ} {s : LocalState} {l s'}
+    (h : LocalTr env N s l s') : s.proc.recGuarded → canStep N s.store s.view s.proc := by
+  induction h with
+  | divStep => intro _; exact trivial
+  | evtComp => intro _; exact trivial
+  | evtSend hq hlt => intro _; exact ⟨_, hq, le_of_lt hlt⟩
+  | evtLoss hq hfull => intro _; exact ⟨_, hq, le_of_eq hfull⟩
+  | evtRecv hq => intro _; exact ⟨_, _, hq⟩
+  | guardT hb _ ih => intro hg; exact ⟨hb, ih hg⟩
+  | extL _ ih => intro hg; exact Or.inl (ih hg.1)
+  | extR _ ih => intro hg; exact Or.inr (ih hg.2)
+  | extDefaultL _ ih => intro hg; exact Or.inl (ih hg.1)
+  | extDefaultR _ ih => intro hg; exact Or.inr (Or.inl (ih hg.2.1))
+  | extDefault _ _ _ ih => intro hg; exact Or.inr (Or.inr (ih hg.2.2))
+  | seqStep _ ih => intro hg; exact Or.inl (ih hg.1)
+  | seqTerm hterm _ ih => intro hg; exact Or.inr ⟨hterm, ih hg.2⟩
+  | @muUnfold x ρ ρ' σ σ' γ γ' l hstep ih =>
+      intro hg
+      have hg' : ρ.recGuarded := hg
+      have := ih (recGuarded_subst ρ hg')
+      rwa [canStep_subst hg'] at this
+
+/-- A terminated (successfully finished) process has no actual transition —
+    the direct, derivation-level form of `terminated_not_canStep`, via
+    `canStep_of_localTr`. -/
+theorem terminated_no_localTr {env : FnEnv} {N : ChanId → ℕ} {s : LocalState} {l s'}
+    (hterm : terminated N s.store s.view s.proc) (hg : s.proc.recGuarded)
+    (h : LocalTr env N s l s') : False :=
+  terminated_not_canStep s.proc hterm (canStep_of_localTr h hg)
+
+/-- **Forward substitution**: a step of ρ is matched, with the same label, by
+    a step of the substituted term. μ-subterms are closed (`musClosed`), so
+    substitution never rewrites them (`substProc_closed_id`) — the μ-unfold
+    case returns the original derivation, and no capture analysis is needed. -/
+theorem localTr_subst_fwd {env : FnEnv} {N : ChanId → ℕ} {x : Var} {A : Proc}
+    {s : LocalState} {l : LocalLabel} {s' : LocalState}
+    (h : LocalTr env N s l s') :
+    s.proc.recGuarded → s.proc.musClosed →
+    ∃ s'', LocalTr env N ⟨substProc x A s.proc, s.store, s.view⟩ l s'' := by
+  induction h with
+  | divStep => intro _ _; exact ⟨_, .divStep⟩
+  | evtComp => intro _ _; exact ⟨_, .evtComp⟩
+  | evtSend hq hlt => intro _ _; exact ⟨_, .evtSend hq hlt⟩
+  | evtLoss hq hfull => intro _ _; exact ⟨_, .evtLoss hq hfull⟩
+  | evtRecv hq => intro _ _; exact ⟨_, .evtRecv hq⟩
+  | guardT hb _ ih =>
+      intro hg hm
+      obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih hg hm
+      exact ⟨_, .guardT hb hstep'⟩
+  | extL _ ih =>
+      intro hg hm
+      obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih hg.1 hm.1
+      exact ⟨_, .extL hstep'⟩
+  | extR _ ih =>
+      intro hg hm
+      obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih hg.2 hm.2
+      exact ⟨_, .extR hstep'⟩
+  | extDefaultL _ ih =>
+      intro hg hm
+      obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih hg.1 hm.1
+      exact ⟨_, .extDefaultL hstep'⟩
+  | extDefaultR _ ih =>
+      intro hg hm
+      obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih hg.2.1 hm.2.1
+      exact ⟨_, .extDefaultR hstep'⟩
+  | extDefault h₁ h₂ _ ih =>
+      intro hg hm
+      obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih hg.2.2 hm.2.2
+      refine ⟨_, .extDefault ?_ ?_ hstep'⟩
+      · rw [canStep_subst hg.1]; exact h₁
+      · rw [canStep_subst hg.2.1]; exact h₂
+  | seqStep _ ih =>
+      intro hg hm
+      obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih hg.1 hm.1
+      exact ⟨_, .seqStep hstep'⟩
+  | seqTerm hterm _ ih =>
+      intro hg hm
+      obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih hg.2 hm.2
+      refine ⟨_, .seqTerm ?_ hstep'⟩
+      rw [terminated_subst hg.1]; exact hterm
+  | @muUnfold y ρ ρ' σ σ' γ γ' l hstep _ =>
+      intro _ hm
+      rw [show substProc x A (.mu y ρ) = .mu y ρ from
+        substProc_closed_id (by exact hm.1)]
+      exact ⟨_, .muUnfold hstep⟩
+
+/-- **Agreement, completeness direction**: enabledness yields an actual step
+    (for guarded, μ-closed terms). Together with `canStep_of_localTr` this
+    discharges the agreement obligation stated in the module header. -/
+theorem localTr_of_canStep {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
+    ∀ ρ : Proc, ρ.recGuarded → ρ.musClosed → canStep N σ γ ρ →
+      ∃ l s', LocalTr env N ⟨ρ, σ, γ⟩ l s'
+  | .skip, _, _, hc => hc.elim
+  | .div, _, _, _ => ⟨_, _, .divStep⟩
+  | .rvar _, hg, _, _ => hg.elim
+  | .evtPfx (.comp _ _) _, _, _, _ => ⟨_, _, .evtComp⟩
+  | .evtPfx (.send c e) k, _, _, hc => by
+      obtain ⟨q, hq, hle⟩ := hc
+      rcases hle.lt_or_eq with hlt | heq
+      · exact ⟨_, _, .evtSend hq hlt⟩
+      · exact ⟨_, _, .evtLoss hq heq⟩
+  | .evtPfx (.recv c y) k, _, _, hc => by
+      obtain ⟨v, q', hq⟩ := hc
+      exact ⟨_, _, .evtRecv hq⟩
+  | .guard b ρ, hg, hm, hc => by
+      obtain ⟨hb, hcρ⟩ := hc
+      obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ hg hm hcρ
+      exact ⟨_, _, .guardT hb hstep⟩
+  | .extChoice ρ₁ ρ₂, hg, hm, hc => by
+      rcases hc with hc₁ | hc₂
+      · obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ₁ hg.1 hm.1 hc₁
+        exact ⟨_, _, .extL hstep⟩
+      · obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ₂ hg.2 hm.2 hc₂
+        exact ⟨_, _, .extR hstep⟩
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d, hg, hm, hc => by
+      by_cases hc₁ : canStep N σ γ ρ₁
+      · obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ₁ hg.1 hm.1 hc₁
+        exact ⟨_, _, .extDefaultL hstep⟩
+      · by_cases hc₂ : canStep N σ γ ρ₂
+        · obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ₂ hg.2.1 hm.2.1 hc₂
+          exact ⟨_, _, .extDefaultR hstep⟩
+        · have hcd : canStep N σ γ ρ_d := by
+            rcases hc with h | h | h
+            exacts [absurd h hc₁, absurd h hc₂, h]
+          obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ_d hg.2.2 hm.2.2 hcd
+          exact ⟨_, _, .extDefault hc₁ hc₂ hstep⟩
+  | .seq ρ₁ ρ₂, hg, hm, hc => by
+      rcases hc with hc₁ | ⟨hterm, hc₂⟩
+      · obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ₁ hg.1 hm.1 hc₁
+        exact ⟨_, _, .seqStep hstep⟩
+      · obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ₂ hg.2 hm.2 hc₂
+        exact ⟨_, _, .seqTerm hterm hstep⟩
+  | .mu y ρ, hg, hm, hc => by
+      obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ hg hm.2 hc
+      obtain ⟨⟨ρ'', σ'', γ''⟩, hstep'⟩ :=
+        localTr_subst_fwd (x := y) (A := .mu y ρ) hstep hg hm.2
+      exact ⟨_, _, .muUnfold hstep'⟩
 
 -- ───────────────────────────────────────────────────────────────────
 -- §5.3.7  CSLib LTS wrapper
