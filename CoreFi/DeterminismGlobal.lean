@@ -24,12 +24,19 @@ rule set is now refined to leading-only absorption** (Seq-Post removed,
 instead absorbed as the leading chain of the *next* event's big-step, so the
 packaging is canonical.
 
-The remaining nondeterminism source is *hiding-induced choice*: a state
+The second nondeterminism source was *hiding-induced choice*: a state
 co-enabling a computation-headed branch and another branch (e.g.
-`(α → c!w → ρ₁) □ (c!e → ρ₂)`) still yields two same-label big-steps via
-different leading chains. Closing it needs a strengthened (Wf3): a
-computation-headed branch must be guard-exclusive with *every* sibling —
-which all paper examples already satisfy.
+`(α → c!w → ρ₁) □ (c!e → ρ₂)`) yields two same-label big-steps via
+different leading chains. This is closed by the **committedness** premise
+on absorption (`CommittedTau`, `Alts.lean`): an absorbed hidden step must
+be its state's only enabled move, so absorption never resolves a choice —
+a choice-resolving hidden step stays an explicit (unobservable)
+Collapse/Collapse-G big-step, and each resolved branch fires its events
+from a different state. A strengthened (Wf3) — computation-headed branches
+guard-exclusive with every sibling — is then needed only to guarantee
+committedness holds everywhere in well-typed programs (keeping the
+abstraction maximally collapsed) and for the trace-level "same inputs,
+same outputs" reading; the per-label theorem no longer depends on it.
 
 ## Finding 2: the true ingredients ARE mechanisable
 
@@ -127,13 +134,13 @@ theorem altsTr_send_mentions {s s' : LocalState} {lab : AltsLabel} {c : ChanId}
       rcases l with ℓ | ⟨b', ℓ⟩ <;> rcases ℓ with a | ⟨c', v'⟩ | ⟨c', v'⟩ <;>
         simp_all [hideLabel, LocalLabel.base]
   have hchain : ∀ {t u : LocalState},
-      Relation.ReflTransGen (TauStep env N) t u →
+      Relation.ReflTransGen (CommittedTau env N) t u →
       mentionsSend c u.proc → mentionsSend c t.proc := by
     intro t u hru hm
     induction hru with
     | refl => exact hm
     | tail _ hstep ih =>
-        obtain ⟨a, hloc⟩ := tauStep_to_localTr hstep
+        obtain ⟨a, hloc⟩ := tauStep_to_localTr hstep.1
         exact ih (localTr_mentions_back hloc hm)
   cases h with
   | collapse chain =>
@@ -143,7 +150,7 @@ theorem altsTr_send_mentions {s s' : LocalState} {lab : AltsLabel} {c : ChanId}
   | seqPre chain step _ =>
       obtain ⟨l, hl, heq⟩ := step
       exact hchain chain (localTr_send_mentions hl (hbase heq.symm))
-  | seqG head step hchan =>
+  | seqG head _ step hchan =>
       rcases hlab with h | ⟨b, h⟩ <;>
         rcases step with ⟨l, hl, heq⟩
       · exact absurd (congrArg AltsLabel.isChan h) (by
@@ -157,21 +164,23 @@ theorem altsTr_send_mentions {s s' : LocalState} {lab : AltsLabel} {c : ChanId}
 end Routing
 
 /-!
-## Road to full per-label determinism (after the Seq-Post removal)
+## Road to full per-label determinism (after both rule refinements)
 
-1. **Strengthen (Wf3)** paper-side: computation-headed branches guard-exclusive
-   with every sibling (hidden steps never co-enabled with alternatives).
-2. **Local determinism per observed label**: `local_det` modulo guard erasure —
-   two steps with the same *base* event from one state coincide (the Wf3
-   disjointness argument; needs the observed-label variant of
-   `BranchDisjointProc`).
-3. **Deterministic leading chains**: under the strengthened (Wf3), τ-steps are
-   deterministic, so the Seq-Pre chain to the event-offering state is unique.
-4. **Endpoint routing** (this file): the label picks the stepping PD.
+1. **Canonical absorption** — done by the rules: leading-only (no Seq-Post)
+   and committed-only (`CommittedTau`). Committed chains are deterministic
+   by definition, and a state offering a channel event is never committed,
+   so competing derivations of one observable label must fire the event at
+   the same state.
+2. **Local determinism per observed label**: `local_det` modulo guard
+   erasure — two steps with the same *base* event from one state coincide
+   (the Wf3 disjointness argument; needs the observed-label variant of
+   `BranchDisjointProc`). The main remaining proof work.
+3. **Endpoint routing** (this file): the label picks the stepping PD.
 
-1–3 are new proof work (days); 4 is below. The refinement/completeness and
-DF/preservation theorems survive the rule change unmodified — no existing
-proof constructed Seq-Post.
+Paper-side, the strengthened (Wf3) — computation-headed branches
+guard-exclusive with every sibling — is recommended but now serves
+effectiveness (maximal collapse) and the trace-level spirit, not the
+theorem itself.
 -/
 
 end CoreFi
