@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    name: Build (lake)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Installs the toolchain pinned in lean-toolchain, restores the
+      # Mathlib olean cache (lake exe cache get), and runs `lake build`.
+      # The explicit `CoreFi` target guards against the lakefile losing
+      # its default target (a bare `lake build` with no target silently
+      # no-ops with "0 jobs").
+      - name: Build CoreFi
+        uses: leanprover/lean-action@v1
+        with:
+          build-args: "CoreFi"
