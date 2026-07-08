@@ -77,6 +77,13 @@ def AltsLabel.isChan : AltsLabel → Prop
   | .gev _ (.send _ _) | .gev _ (.recv _ _) => True
   | _ => False
 
+/-- λ̂ is *silent* (`τ̂` / `[b]τ̂`): it carries no observable event. Silent
+    labels lift to a global `τ` via `G-Tau` (`Glts.lean`). -/
+def AltsLabel.silent : AltsLabel → Prop
+  | .tau    => True
+  | .gtau _ => True
+  | _       => False
+
 /-- Hide / Hide-G as a total label translation: computation events become τ
     (guard preserved); channel events pass through unchanged. -/
 def hideLabel : LocalLabel → AltsLabel
@@ -84,6 +91,12 @@ def hideLabel : LocalLabel → AltsLabel
   | .gev b (.comp _) => .gtau b
   | .ev  ℓ           => .ev ℓ
   | .gev b ℓ         => .gev b ℓ
+
+/-- Every hidden label is silent or a channel event. -/
+theorem hideLabel_silent_or_chan (l : LocalLabel) :
+    (hideLabel l).silent ∨ (hideLabel l).isChan := by
+  rcases l with ℓ | ⟨b, ℓ⟩ <;> rcases ℓ with a | ⟨c, v⟩ | ⟨c, v⟩ <;>
+    simp [hideLabel, AltsLabel.silent, AltsLabel.isChan]
 
 /-- Guard merge on alts labels (Seq-G conclusion `[b]·λ`), flattening nested
     guards by conjunction — the `gmerge` of §5.3 extended to big-step labels. -/
@@ -188,6 +201,13 @@ def AltsLabel.obsC : AltsLabel → Option PrimEvent
 def obsTraceL (ls : List LocalLabel) : List PrimEvent := ls.filterMap LocalLabel.obsC
 def obsTraceA (ls : List AltsLabel)  : List PrimEvent := ls.filterMap AltsLabel.obsC
 
+/-- Hiding does not change a label's Σ_c-projection: computation events project
+    to `none` whether hidden or not, and channel events pass through. -/
+@[simp] theorem hideLabel_obsC (l : LocalLabel) :
+    (hideLabel l).obsC = l.obsC := by
+  rcases l with ℓ | ⟨b, ℓ⟩ <;> rcases ℓ with a | c | c <;>
+    simp [hideLabel, AltsLabel.obsC, LocalLabel.obsC, LocalLabel.base]
+
 -- ───────────────────────────────────────────────────────────────────
 -- Lifting lemmas: llts steps → alts big-steps
 -- ───────────────────────────────────────────────────────────────────
@@ -195,29 +215,12 @@ def obsTraceA (ls : List AltsLabel)  : List PrimEvent := ls.filterMap AltsLabel.
 section Lifting
 variable {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState}
 
-/-- An unguarded channel send lifts directly (Seq-Pre, zero-step case). -/
-theorem localTr_send_to_alts {c v}
-    (h : LocalTr env N s (.ev (.send c v)) s') :
-    AltsTr env N s (.ev (.send c v)) s' :=
-  .seqPre .refl ⟨_, h, rfl⟩ trivial
-
-/-- An unguarded channel recv lifts directly. -/
-theorem localTr_recv_to_alts {c v}
-    (h : LocalTr env N s (.ev (.recv c v)) s') :
-    AltsTr env N s (.ev (.recv c v)) s' :=
-  .seqPre .refl ⟨_, h, rfl⟩ trivial
-
-/-- A guarded channel send lifts directly with its guard (audit A1). -/
-theorem localTr_gsend_to_alts {b c v}
-    (h : LocalTr env N s (.gev b (.send c v)) s') :
-    AltsTr env N s (.gev b (.send c v)) s' :=
-  .seqPre .refl ⟨_, h, rfl⟩ trivial
-
-/-- A guarded channel recv lifts directly with its guard (audit A1). -/
-theorem localTr_grecv_to_alts {b c v}
-    (h : LocalTr env N s (.gev b (.recv c v)) s') :
-    AltsTr env N s (.gev b (.recv c v)) s' :=
-  .seqPre .refl ⟨_, h, rfl⟩ trivial
+/-- A channel-labelled llts step lifts directly, guard and all (Seq-Pre,
+    zero-step case; audit A1: covers the guarded shapes too). -/
+theorem localTr_chan_to_alts {l}
+    (h : LocalTr env N s l s') (hchan : (hideLabel l).isChan) :
+    AltsTr env N s (hideLabel l) s' :=
+  .seqPre .refl ⟨_, h, rfl⟩ hchan
 
 /-- A computation event becomes a big-step τ̂ (Hide then Collapse). -/
 theorem localTr_comp_to_alts {a}
@@ -232,24 +235,24 @@ theorem localTr_gcomp_to_alts {b a}
     AltsTr env N s (.gtau b) s' :=
   .collapseG ⟨_, h, rfl⟩ .refl
 
+/-- A single llts step is an alts big-step at exactly `hideLabel l`. -/
+theorem altsTr_of_localTr {l}
+    (h : LocalTr env N s l s') :
+    AltsTr env N s (hideLabel l) s' := by
+  match l with
+  | .ev (.comp a)      => exact localTr_comp_to_alts h
+  | .gev b (.comp a)   => exact localTr_gcomp_to_alts h
+  | .ev (.send c v)    => exact localTr_chan_to_alts h trivial
+  | .ev (.recv c v)    => exact localTr_chan_to_alts h trivial
+  | .gev b (.send c v) => exact localTr_chan_to_alts h trivial
+  | .gev b (.recv c v) => exact localTr_chan_to_alts h trivial
+
 /-- Every llts step has an alts counterpart with the same Σ_c-projection:
     the alts loses no observable behaviour rule-by-rule. -/
 theorem localTr_to_alts {l}
     (h : LocalTr env N s l s') :
-    ∃ lab, AltsTr env N s lab s' ∧ lab.obsC = l.obsC := by
-  match l with
-  | .ev (.comp a) =>
-      exact ⟨.tau, localTr_comp_to_alts h, rfl⟩
-  | .gev b (.comp a) =>
-      exact ⟨.gtau b, localTr_gcomp_to_alts h, rfl⟩
-  | .ev (.send c v) =>
-      exact ⟨.ev (.send c v), localTr_send_to_alts h, rfl⟩
-  | .ev (.recv c v) =>
-      exact ⟨.ev (.recv c v), localTr_recv_to_alts h, rfl⟩
-  | .gev b (.send c v) =>
-      exact ⟨.gev b (.send c v), localTr_gsend_to_alts h, rfl⟩
-  | .gev b (.recv c v) =>
-      exact ⟨.gev b (.recv c v), localTr_grecv_to_alts h, rfl⟩
+    ∃ lab, AltsTr env N s lab s' ∧ lab.obsC = l.obsC :=
+  ⟨hideLabel l, altsTr_of_localTr h, hideLabel_obsC l⟩
 
 end Lifting
 

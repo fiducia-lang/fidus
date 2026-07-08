@@ -712,14 +712,6 @@ theorem shape_mentions_mtr {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
         ⟨fun c hc => hmb.1 c (localTr_mentionsSend_back hstep c hc),
          fun c hc => hmb.2 c (localTr_mentionsRecv_back hstep c hc)⟩
 
-theorem setLocalFrom_proc_self (gs : GlobalState) (p : PDId) (sp' : LocalState) :
-    (gs.setLocalFrom p sp').proc p = sp'.proc := by
-  simp [GlobalState.setLocalFrom]
-
-theorem setLocalFrom_proc_ne (gs : GlobalState) {p q : PDId} (sp' : LocalState)
-    (hqp : q ≠ p) : (gs.setLocalFrom p sp').proc q = gs.proc q := by
-  simp [GlobalState.setLocalFrom, hqp]
-
 /-- `DFInv` is preserved by every global transition: the stepping PD's alts
     big-step unfolds to an llts run (`altsTr_to_localMTr`), along which shape
     and mentions are carried; other PDs are untouched. -/
@@ -735,9 +727,9 @@ theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     · subst hqp
       obtain ⟨hshape, hmb⟩ := hdf q hq
       have := shape_mentions_mtr hwt hmtr hshape hmb
-      rw [setLocalFrom_proc_self]
+      rw [GlobalState.setLocalFrom_proc_self]
       exact this
-    · rw [setLocalFrom_proc_ne gs sp' hqp]
+    · rw [gs.setLocalFrom_proc_ne sp' hqp]
       exact hdf q hq
   cases h with
   | gTau _ halts => exact key _ _ _ halts
@@ -775,26 +767,6 @@ theorem dfInv_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
 -- ───────────────────────────────────────────────────────────────────
 -- Lifting a local step to a global transition
 -- ───────────────────────────────────────────────────────────────────
-
-/-- Every hidden label is silent or a channel event. -/
-theorem hideLabel_silent_or_chan (l : LocalLabel) :
-    (hideLabel l).silent ∨ (hideLabel l).isChan := by
-  rcases l with ℓ | ⟨b, ℓ⟩ <;> rcases ℓ with a | ⟨c, v⟩ | ⟨c, v⟩ <;>
-    simp [hideLabel, AltsLabel.silent, AltsLabel.isChan]
-
-/-- A single llts step is an alts big-step at exactly `hideLabel l` — the
-    label-precise form of `localTr_to_alts`, assembled from the per-case
-    lifting lemmas of `Alts`. -/
-theorem altsTr_of_localTr {env : FnEnv} {N : ChanId → ℕ}
-    {s s' : LocalState} {l : LocalLabel} (h : LocalTr env N s l s') :
-    AltsTr env N s (hideLabel l) s' := by
-  match l with
-  | .ev (.comp a)      => exact localTr_comp_to_alts h
-  | .gev b (.comp a)   => exact localTr_gcomp_to_alts h
-  | .ev (.send c v)    => exact localTr_send_to_alts h
-  | .ev (.recv c v)    => exact localTr_recv_to_alts h
-  | .gev b (.send c v) => exact localTr_gsend_to_alts h
-  | .gev b (.recv c v) => exact localTr_grecv_to_alts h
 
 /-- A local step of any PD lifts to a global transition (G-Tau if silent,
     G-Ileave if a channel event). -/
