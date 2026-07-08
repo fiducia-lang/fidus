@@ -49,7 +49,7 @@ private lemma qlen_insert_ne (Γ : ChanState) (c c' : ChanId) (q : List Val) (h 
     ChanState.qlen (Γ.insert c q) c' = Γ.qlen c' := by
   simp [ChanState.qlen, Finmap.lookup_insert_of_ne _ h]
 
--- ── Preservation lemmas (the three buffer updates) ───────────────────
+-- ── Preservation lemmas (the two buffer updates; Loss leaves Γ as is) ─
 
 /-- Helper: domain (`isSome ↔ async`) is preserved by inserting at an async key. -/
 private lemma dom_insert
@@ -77,12 +77,6 @@ theorem gammaBufWf_send
   · subst hcc; rw [qlen_insert_eq]
     simp only [List.length_append, List.length_cons, List.length_nil]; omega
   · rw [qlen_insert_ne _ _ _ _ hcc]; exact hCap c' hc'
-
-/-- **Loss**: `Γ` unchanged trivially preserves ΓBufWf. -/
-theorem gammaBufWf_loss
-    {prog : Program} {N : ChanId → ℕ} {Γ : ChanState}
-    (hwf : GammaBufWf prog N Γ) :
-    GammaBufWf prog N Γ := hwf
 
 /-- **Recv**: inserting the tail `q'` (after dequeuing the head) preserves ΓBufWf. -/
 theorem gammaBufWf_recv
