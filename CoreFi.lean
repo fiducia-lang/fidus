@@ -8,6 +8,10 @@ import CoreFi.Refinement
 import CoreFi.Glts
 import CoreFi.WellTyped
 import CoreFi.Invariants
+import CoreFi.Preservation
+import CoreFi.Determinism
+import CoreFi.SubjectReduction
+import CoreFi.DeadlockFree
 
 /-!
 # CoreFi — Lean 4 Mechanisation
@@ -28,21 +32,9 @@ guarded recursion. Per the ✓-removal decision (Yan, 2026-06-12), the llts has
 `Skip` is a terminal term, `Stop` does not exist, and Seq needs no
 side-condition.
 
-The downstream modules below are **temporarily excluded from the build** until
-they are re-aligned on top of the new local layer (each in its own PR — no
-sorry-ed shims):
-
-| Excluded module        | Paper section            | Re-alignment PR |
-|------------------------|--------------------------|-----------------|
-| `CoreFi/Preservation`  | §6 thm:preservation      | proofs PR       |
-| `CoreFi/Determinism`   | §6 thm:determinism       | proofs PR       |
-| `CoreFi/DeadlockFree`  | §6 thm:deadlock-freedom  | proofs PR       |
-| `CoreFi/SubjectReduction` | §6                    | proofs PR       |
-
-The four excluded modules are the metatheory **theorems**; they need
-AltsTr/LocalTr buffer-update inversion lemmas (how a channel step transforms the
-view) and are a focused follow-up using the proving workflow. The wellness
-conditions and invariant infrastructure they consume are built below.
+The re-alignment is **complete**: every module of the mechanisation builds on
+the reconstructed local layer, with no sorries. The remaining roadmap is the
+XTA track (issues #2–#4) and the deferred `G-Sync` rule.
 
 ## Simplified memory model
 
@@ -66,7 +58,11 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
 | `CoreFi/WellTyped` | §6 def:well-typed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)); structural by-construction facts. Wf4 dropped (incompatible with the drain idiom; not in paper) |
-| `CoreFi/Invariants` | §5/§6      | ΓBufWf (capacity bound + sync∉dom); send/loss/recv buffer-update preservation lemmas |
+| `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
+| `CoreFi/Preservation` | §6 thm:preservation | LocalTr/AltsTr view-change inversion; ΓBufWf preserved by every global rule; `invariants_reachable` |
+| `CoreFi/Determinism` | §6 thm:determinism | `local_det`: observable-label determinism from Wf3 branch disjointness (no sorries) |
+| `CoreFi/SubjectReduction` | §6 | `LocalWf` bundle (closed ∧ allMuGuarded ∧ musClosed ∧ choicesWf) preserved by every local step |
+| `CoreFi/DeadlockFree` | §6 thm:deadlock-freedom | blocked trichotomy (canStep ∨ terminated ∨ waitsOn); handler-shape + mention invariants; enabled transition ∨ some PD awaits the environment (issue #23) |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics

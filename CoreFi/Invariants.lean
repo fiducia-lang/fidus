@@ -22,11 +22,18 @@ namespace CoreFi
 def ChanState.qlen (Γ : ChanState) (c : ChanId) : ℕ :=
   ((Γ.lookup c).getD []).length
 
-/-- (ΓBufWf): every async buffer respects its capacity, and sync channels carry
-    no buffer. -/
+/-- (ΓBufWf): the buffer domain is exactly the async channels (so a buffered
+    channel is async, and sync channels carry no buffer), and every async buffer
+    respects its capacity. -/
 def GammaBufWf (prog : Program) (N : ChanId → ℕ) (Γ : ChanState) : Prop :=
-  (∀ c ∈ prog.asyncChans, Γ.qlen c ≤ N c) ∧
-  (∀ c ∈ prog.syncChans,  Γ.lookup c = none)
+  (∀ c, (Γ.lookup c).isSome ↔ c ∈ prog.asyncChans) ∧
+  (∀ c ∈ prog.asyncChans, Γ.qlen c ≤ N c)
+
+/-- From the domain clause: a buffered channel is asynchronous. -/
+theorem GammaBufWf.async_of_lookup {prog : Program} {N : ChanId → ℕ} {Γ : ChanState}
+    {c : ChanId} {q : List Val} (hwf : GammaBufWf prog N Γ) (h : Γ.lookup c = some q) :
+    c ∈ prog.asyncChans :=
+  (hwf.1 c).mp (by rw [h]; rfl)
 
 /-- The structural invariant of a global configuration. -/
 structure Invariants (prog : Program) (N : ChanId → ℕ) (gs : GlobalState) : Prop where
@@ -44,24 +51,32 @@ private lemma qlen_insert_ne (Γ : ChanState) (c c' : ChanId) (q : List Val) (h 
 
 -- ── Preservation lemmas (the three buffer updates) ───────────────────
 
+/-- Helper: domain (`isSome ↔ async`) is preserved by inserting at an async key. -/
+private lemma dom_insert
+    {prog : Program} {Γ : ChanState} {c : ChanId} {x : List Val}
+    (hdom : ∀ c', (Γ.lookup c').isSome ↔ c' ∈ prog.asyncChans)
+    (hasync : c ∈ prog.asyncChans) :
+    ∀ c', ((Γ.insert c x).lookup c').isSome ↔ c' ∈ prog.asyncChans := by
+  intro c'
+  by_cases hcc : c' = c
+  · subst hcc; rw [Finmap.lookup_insert]; simp [hasync]
+  · rw [Finmap.lookup_insert_of_ne _ hcc]; exact hdom c'
+
 /-- **Send**: inserting `q ++ [v]` when `c` has room preserves ΓBufWf. -/
 theorem gammaBufWf_send
     {prog : Program} {N : ChanId → ℕ} {Γ : ChanState} {c : ChanId} {v : Val} {q : List Val}
     (hwf    : GammaBufWf prog N Γ)
-    (hasync : c ∈ prog.asyncChans)
     (hlook  : Γ.lookup c = some q)
     (hroom  : q.length < N c) :
     GammaBufWf prog N (Γ.insert c (q ++ [v])) := by
-  obtain ⟨hAsync, hSync⟩ := hwf
-  refine ⟨?_, ?_⟩
-  · intro c' hc'
-    by_cases hcc : c' = c
-    · subst hcc; rw [qlen_insert_eq]; simp only [List.length_append, List.length_cons,
-        List.length_nil]; omega
-    · rw [qlen_insert_ne _ _ _ _ hcc]; exact hAsync c' hc'
-  · intro c' hc'
-    have hne : c' ≠ c := fun h => by subst h; exact Program.not_async_and_sync hasync hc'
-    rw [Finmap.lookup_insert_of_ne _ hne]; exact hSync c' hc'
+  obtain ⟨hDom, hCap⟩ := hwf
+  have hasync : c ∈ prog.asyncChans := (hDom c).mp (by rw [hlook]; rfl)
+  refine ⟨dom_insert hDom hasync, ?_⟩
+  intro c' hc'
+  by_cases hcc : c' = c
+  · subst hcc; rw [qlen_insert_eq]
+    simp only [List.length_append, List.length_cons, List.length_nil]; omega
+  · rw [qlen_insert_ne _ _ _ _ hcc]; exact hCap c' hc'
 
 /-- **Loss**: `Γ` unchanged trivially preserves ΓBufWf. -/
 theorem gammaBufWf_loss
@@ -73,21 +88,17 @@ theorem gammaBufWf_loss
 theorem gammaBufWf_recv
     {prog : Program} {N : ChanId → ℕ} {Γ : ChanState} {c : ChanId} {v : Val} {q' : List Val}
     (hwf    : GammaBufWf prog N Γ)
-    (hasync : c ∈ prog.asyncChans)
     (hbuf   : Γ.lookup c = some (v :: q')) :
     GammaBufWf prog N (Γ.insert c q') := by
-  obtain ⟨hAsync, hSync⟩ := hwf
-  refine ⟨?_, ?_⟩
-  · intro c' hc'
-    by_cases hcc : c' = c
-    · subst hcc
-      rw [qlen_insert_eq]
-      have hlen := hAsync c' hc'
-      simp only [ChanState.qlen, hbuf, Option.getD_some, List.length_cons] at hlen
-      omega
-    · rw [qlen_insert_ne _ _ _ _ hcc]; exact hAsync c' hc'
-  · intro c' hc'
-    have hne : c' ≠ c := fun h => by subst h; exact Program.not_async_and_sync hasync hc'
-    rw [Finmap.lookup_insert_of_ne _ hne]; exact hSync c' hc'
+  obtain ⟨hDom, hCap⟩ := hwf
+  have hasync : c ∈ prog.asyncChans := (hDom c).mp (by rw [hbuf]; rfl)
+  refine ⟨dom_insert hDom hasync, ?_⟩
+  intro c' hc'
+  by_cases hcc : c' = c
+  · subst hcc; rw [qlen_insert_eq]
+    have hlen := hCap c' hasync
+    simp only [ChanState.qlen, hbuf, Option.getD_some, List.length_cons] at hlen
+    omega
+  · rw [qlen_insert_ne _ _ _ _ hcc]; exact hCap c' hc'
 
 end CoreFi
