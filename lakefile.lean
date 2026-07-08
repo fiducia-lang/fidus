@@ -19,5 +19,6 @@ require mathlib from git
 require cslib from git
   "https://github.com/leanprover/cslib" @ "v4.29.0-rc6"
 
+@[default_target]
 lean_lib «CoreFi» where
   roots := #[`CoreFi]
