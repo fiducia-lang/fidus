@@ -13,6 +13,7 @@ import CoreFi.Determinism
 import CoreFi.DeterminismGlobal
 import CoreFi.SubjectReduction
 import CoreFi.DeadlockFree
+import CoreFi.Sync
 
 /-!
 # CoreFi — Lean 4 Mechanisation
