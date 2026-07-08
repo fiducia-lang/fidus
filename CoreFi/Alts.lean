@@ -7,7 +7,7 @@ import Mathlib.Logic.Relation
 The *abstracted local LTS* (alts) of a protection domain is obtained from its
 llts by the Hide/Collapse/Seq abstraction pipeline (paper Table
 `tab:hide-collapse`), rebuilt here on the reconstructed local layer
-(✓-free, guarded labels — see `llts-alignment-audit.md`, Phase 2).
+(✓-free, guarded labels — re-alignment PR #9).
 
 ## Labels
 

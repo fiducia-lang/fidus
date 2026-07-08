@@ -18,7 +18,7 @@ import CoreFi.DeadlockFree
 
 Mechanisation of the CoreFi orchestration language for seL4 MicroKit embedded
 systems, faithful to the paper's semantics (reconstruction tracked by
-the paper's tracker; gap analysis in `llts-alignment-audit.md`).
+the paper's tracker; gap analysis in the re-alignment PRs #8–#13).
 
 ## Reconstruction status
 

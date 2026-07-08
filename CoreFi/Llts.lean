@@ -5,7 +5,7 @@ import Cslib.Foundations.Semantics.LTS.Basic
 # §5.3 Local Labelled Transition System (llts)
 
 Paper-faithful local LTS for a single protection domain (def:local-automaton,
-def:local-store, Tables 1–2), reconstructed per `llts-alignment-audit.md` and
+def:local-store, Tables 1–2), reconstructed per the re-alignment (PR #8) and
 the ✓-removal decision (Yan, 2026-06-12; see below).
 
 ## Local state (def:local-store)

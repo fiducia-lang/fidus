@@ -12,7 +12,7 @@ Paper BNF (§4 ¶Processes):
 ```
 where `evt ::= α | c?x | c!e` (unified event: computation event or channel event).
 
-## Design notes (llts-alignment-audit.md)
+## Design notes
 
 * **Expressions are deep-embedded** (`Expr`, `BExpr` inductives) so that guard
   formulas can appear on transition labels (`[b]ℓ`, paper Λ^p) and syntactic
