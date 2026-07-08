@@ -23,15 +23,26 @@ The intermediate "hidden llts" `p^τ` of lem:hide-refinement is `HideTr`.
 
 ## Big-step relation
 
-`AltsTr` implements the five big-step rules over `HideTr`:
+`AltsTr` implements the big-step rules over `HideTr`. **Absorption is
+leading-only** (Seq-Post removed, 2026-07-08): a trailing τ-chain is instead
+absorbed as the *leading* chain of the next event's big-step, so the
+packaging of silent progress with an event is canonical. With bidirectional
+absorption, one channel event admits several big-steps differing only in
+bundled trailing silent progress, which falsifies per-label determinism of
+the composed glts (`DeterminismGlobal.lean`).
 
 | Rule       | Shape                          | Conclusion |
 |------------|--------------------------------|------------|
 | Collapse   | τ⁺                             | ⇒ τ        |
 | Collapse-G | [b]τ · τ*                      | ⇒ [b]τ     |
-| Seq-Pre    | τ* · λ        (λ channel)      | ⇒ λ        |
-| Seq-Post   | λ · τ*        (λ channel)      | ⇒ λ        |
-| Seq-G      | [b]τ · λ      (λ channel)      | ⇒ [b]·λ    |
+| Seq-Pre    | committed-τ* · λ  (λ channel)  | ⇒ λ        |
+| Seq-G      | committed-[b]τ · λ (λ channel) | ⇒ [b]·λ    |
+
+Absorbed hidden steps must moreover be **committed** (`CommittedTau`): the
+step is its state's only enabled move, so absorption never resolves a
+choice — choice-resolving hidden steps remain explicit Collapse/Collapse-G
+big-steps. Committedness is semantic; when choice guards partition (every
+paper example), all hidden steps are committed and nothing is lost.
 
 Two generalisations relative to the paper's table, closing audit findings
 A1/A2 (proposed paper-side in the corresponding paper-side issue):
@@ -44,8 +55,7 @@ A1/A2 (proposed paper-side in the corresponding paper-side issue):
   guarded τ-step has a big-step form.
 
 Finding A3 (leading+trailing absorption is two transitions, not one) is
-mirrored as in the paper — trace-equivalent, only affects collapse
-aggressiveness.
+superseded by the Seq-Post removal: only leading absorption exists.
 
 The γ→Γ replacement in the paper's conclusions is presentation via (G-Coh):
 the mechanised alts keeps `LocalState`; the glts equates `γ_p = Γ|_{C_p}` at
@@ -121,8 +131,21 @@ def HideTr (env : FnEnv) (N : ChanId → ℕ)
 def TauStep (env : FnEnv) (N : ChanId → ℕ) (s s' : LocalState) : Prop :=
   HideTr env N s .tau s'
 
+/-- A *committed* hidden step: a τ-step from a state whose every enabled
+    move is silent with the same target — taking it decides nothing.
+    Absorption is restricted to committed steps, so **absorbing a hidden
+    step never resolves a choice**: a choice-resolving τ must be taken as
+    an explicit big-step τ̂ (Collapse), which is where the choice visibly
+    resolves at the alts level. In well-typed programs whose choice guards
+    partition the state space (at most one branch enabled per state — all
+    paper examples), every hidden step is committed and absorption is as
+    aggressive as the unrestricted rules. -/
+def CommittedTau (env : FnEnv) (N : ChanId → ℕ) (s s' : LocalState) : Prop :=
+  TauStep env N s s' ∧
+  ∀ l t, LocalTr env N s l t → (hideLabel l).silent ∧ t = s'
+
 -- ───────────────────────────────────────────────────────────────────
--- Big-step abstraction rules (Collapse / Collapse-G / Seq-Pre / Seq-Post / Seq-G)
+-- Big-step abstraction rules (Collapse / Collapse-G / Seq-Pre / Seq-G)
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The alts transition relation: big-step transitions of paper Table
@@ -143,25 +166,26 @@ inductive AltsTr (env : FnEnv) (N : ChanId → ℕ) :
       (chain : Relation.ReflTransGen (TauStep env N) s₁ s') :
       AltsTr env N s (.gtau b) s'
 
-  /-- Seq-Pre: absorb a leading τ-chain into a channel event
-      (zero-step case covers a bare channel event). -/
+  /-- Seq-Pre: absorb a leading chain of *committed* hidden steps into a
+      channel event (zero-step case covers a bare channel event).
+      Committedness makes the absorbed chain canonical: it deterministically
+      extends to the first state offering an alternative. -/
   | seqPre {s s₁ s' lab}
-      (chain : Relation.ReflTransGen (TauStep env N) s s₁)
+      (chain : Relation.ReflTransGen (CommittedTau env N) s s₁)
       (step  : HideTr env N s₁ lab s')
       (hchan : lab.isChan) :
       AltsTr env N s lab s'
 
-  /-- Seq-Post: absorb a trailing τ-chain into a channel event. -/
-  | seqPost {s s₁ s' lab}
-      (step  : HideTr env N s lab s₁)
-      (hchan : lab.isChan)
-      (chain : Relation.ReflTransGen (TauStep env N) s₁ s') :
-      AltsTr env N s lab s'
-
-  /-- Seq-G: merge a guarded τ-step into the immediately following channel
-      event, producing `[b]·λ` (guard merge). -/
+  /-- Seq-G: merge a *committed* guarded τ-step into the immediately
+      following channel event, producing `[b]·λ` (guard merge). The
+      committedness premise plays the same role as in Seq-Pre: a guarded
+      hidden step may be merged only when it is its state's sole enabled
+      move (true whenever the choice's guards partition, e.g. Wf3-style
+      exclusive branches); otherwise it stays an explicit `[b]τ̂`
+      (Collapse-G). -/
   | seqG {s s₁ s' b lab}
       (head  : HideTr env N s (.gtau b) s₁)
+      (hcom  : ∀ l t, LocalTr env N s l t → (hideLabel l).silent ∧ t = s₁)
       (step  : HideTr env N s₁ lab s')
       (hchan : lab.isChan) :
       AltsTr env N s (agmerge b lab) s'
