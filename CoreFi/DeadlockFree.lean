@@ -782,17 +782,19 @@ theorem hideLabel_silent_or_chan (l : LocalLabel) :
   rcases l with ℓ | ⟨b, ℓ⟩ <;> rcases ℓ with a | ⟨c, v⟩ | ⟨c, v⟩ <;>
     simp [hideLabel, AltsLabel.silent, AltsLabel.isChan]
 
-/-- A single llts step is an alts big-step (unit chains). -/
+/-- A single llts step is an alts big-step at exactly `hideLabel l` — the
+    label-precise form of `localTr_to_alts`, assembled from the per-case
+    lifting lemmas of `Alts`. -/
 theorem altsTr_of_localTr {env : FnEnv} {N : ChanId → ℕ}
     {s s' : LocalState} {l : LocalLabel} (h : LocalTr env N s l s') :
     AltsTr env N s (hideLabel l) s' := by
-  rcases l with ℓ | ⟨b, ℓ⟩ <;> rcases ℓ with a | ⟨c, v⟩ | ⟨c, v⟩
-  · exact .collapse (Relation.TransGen.single ⟨_, h, rfl⟩)
-  · exact .seqPre .refl ⟨_, h, rfl⟩ (by simp [hideLabel, AltsLabel.isChan])
-  · exact .seqPre .refl ⟨_, h, rfl⟩ (by simp [hideLabel, AltsLabel.isChan])
-  · exact .collapseG ⟨_, h, rfl⟩ .refl
-  · exact .seqPre .refl ⟨_, h, rfl⟩ (by simp [hideLabel, AltsLabel.isChan])
-  · exact .seqPre .refl ⟨_, h, rfl⟩ (by simp [hideLabel, AltsLabel.isChan])
+  match l with
+  | .ev (.comp a)      => exact localTr_comp_to_alts h
+  | .gev b (.comp a)   => exact localTr_gcomp_to_alts h
+  | .ev (.send c v)    => exact localTr_send_to_alts h
+  | .ev (.recv c v)    => exact localTr_recv_to_alts h
+  | .gev b (.send c v) => exact localTr_gsend_to_alts h
+  | .gev b (.recv c v) => exact localTr_grecv_to_alts h
 
 /-- A local step of any PD lifts to a global transition (G-Tau if silent,
     G-Ileave if a channel event). -/
