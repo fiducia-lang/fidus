@@ -99,10 +99,6 @@ structure LocalState where
   store : LocalStore -- local store σ_p
   view  : ChanView   -- channel-buffer view γ_p : C_p ⇀ Val*
 
-/-- Initial local state s₀ = ⟨handler, σ₀, γ₀⟩ (def:local-automaton). -/
-def LocalState.init (ρ₀ : Proc) (σ₀ : LocalStore) (γ₀ : ChanView) : LocalState :=
-  ⟨ρ₀, σ₀, γ₀⟩
-
 -- ───────────────────────────────────────────────────────────────────
 -- §5.3.2  Labels:  Σ^p (PrimEvent) and Λ^p (LocalLabel)
 -- ───────────────────────────────────────────────────────────────────
