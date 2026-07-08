@@ -28,9 +28,9 @@ Proved by induction on `LocalTr`, using:
 * `Send`/`Loss` never clash: their buffer conditions on the same queue are
   mutually exclusive.
 
-Remaining (tracked in the audit): the syntactic Wf3 → `BranchDisjointProc`
-bridge (requires re-basing `WellTyped.firstChanEvent` on headed branches),
-and the alts/glts lift of per-label determinism.
+Remaining: the syntactic Wf3 → `BranchDisjointProc` bridge (deriving the
+semantic disjointness from `branchesDisjoint` over headed branches), and the
+alts/glts lift of per-label determinism.
 -/
 
 namespace CoreFi
