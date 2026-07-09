@@ -6,6 +6,7 @@ import CoreFi.Llts
 import CoreFi.Alts
 import CoreFi.SyncOffers
 import CoreFi.Refinement
+import CoreFi.CompositionRefinement
 import CoreFi.Glts
 import CoreFi.WellTyped
 import CoreFi.Invariants
