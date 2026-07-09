@@ -19,24 +19,29 @@ continuation (and, being value-passing, binds the externally supplied value).
 
 ## Design notes (read me — decisions and open tensions)
 
-### (a) The Ext-Default / sync tension — flagged, NOT resolved here
+### (a) The Ext-Default / sync tension — RESOLVED: Wf3 gains a sync clause
 
 `Ext-Default`'s negative premises are `¬ canStep` — *local* enabledness. A
 sync-send (or sync-recv) branch never `canStep`s locally, even when a
 rendezvous partner **is** ready globally: `canStep` of an event prefix on `c`
 requires `γ.lookup c = some …`, false for sync channels. Consequently a
-default escape can fire while a partner stands ready — and, dually,
-`terminated` (which stipulates `¬ canStep` of the branches) can hold of a
-default choice one of whose branches is *offering* a sync event. Whether that
-is the intended semantics (default = "nothing **locally** enabled", the
-MicroKit reading) or wants a Wf restriction (no sync events under default
-choices) is a **paper decision** — it is flagged here, not resolved. The
-mechanised consequence: an offer does **not** imply `canStep`, so
-`Determinism.lean`'s trick of killing branch-vs-default clashes via
-`canStep_of_localTr` is unavailable, and `SyncBranchDisjoint` must carry
-explicit clauses for them (see below). Likewise `terminated_no_localTr` has no
-hypothesis-free offer analogue: `terminated_no_sendOffer`/`_no_recvOffer`
-genuinely need the discipline.
+default escape could fire while a partner stands ready — and, dually,
+`terminated` (which stipulates `¬ canStep` of the branches) could hold of a
+default choice one of whose branches is *offering* a sync event.
+
+**Resolution (decided Yan, 2026-07)**: the Wf restriction is adopted — no
+sync events under default-choice branches (`defaultSyncFree` /
+`DefaultsSyncFree`, a `WellTyped` field; see its docstring in
+`WellTyped.lean` for the scope analysis — notified heads are *plain* choices
+and unaffected — and for the considered-and-rejected MicroKit reading,
+default = "nothing **locally** enabled"). At well-typed programs the clause
+is what discharges `SyncBranchDisjoint`'s clauses 3–4 below. The
+mechanised consequence stands regardless: an offer does **not** imply
+`canStep`, so `Determinism.lean`'s trick of killing branch-vs-default
+clashes via `canStep_of_localTr` is unavailable, and `SyncBranchDisjoint`
+must carry explicit clauses for them (see below). Likewise
+`terminated_no_localTr` has no hypothesis-free offer analogue:
+`terminated_no_sendOffer`/`_no_recvOffer` genuinely need the discipline.
 
 ### (b) The global G-Sync rule is deferred (integration step)
 

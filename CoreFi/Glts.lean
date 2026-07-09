@@ -33,11 +33,13 @@ updated. Consequently:
   follow-up PR (it needs a structural sync-readiness predicate). This module
   was the **asynchronous** fragment: `G-Tau` and `G-Ileave`; `G-Sync` (below)
   completes the paper's rule set, with readiness matched on the endpoint terms
-  via the `SendOffer`/`RecvOffer` relations of `SyncOffers.lean`. NB the
-  well-typedness discipline currently scopes bodies to async channels
-  (`chanUsageAsync`), so `G-Sync` is vacuous for well-typed programs until
-  the sync-aware `WellTyped` relaxation + DeadlockFree rework lands (tracked
-  follow-up; see also the Ext-Default/sync tension in `Sync.lean`'s header).
+  via the `SendOffer`/`RecvOffer` relations of `SyncOffers.lean`. The
+  sync-aware `WellTyped` discipline has landed: bodies may use declared
+  channels of either kind (the async-scoping `chanUsageAsync` field is gone),
+  Wf2's dependency graph carries the sync sender→receiver edges, Wf3 gains
+  the `DefaultsSyncFree` clause (no sync events under default branches — see
+  the Ext-Default/sync tension in `Sync.lean`'s header), and `DeadlockFree`
+  treats a bufferless sync send-offer as a genuine waiting state.
 
 ## Rules (paper Table tab:sos-compose)
 
