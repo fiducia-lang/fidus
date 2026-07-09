@@ -608,6 +608,237 @@ theorem shape_mentions_mtr {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
         ⟨fun c hc => hmb.1 c (localTr_mentions_back hstep hc),
          fun c hc => hmb.2 c (localTr_mentions_back hstep hc)⟩
 
+
+-- ───────────────────────────────────────────────────────────────────
+-- Sync offers: the DF runtime invariant survives a rendezvous
+-- ───────────────────────────────────────────────────────────────────
+
+/-- The `LocalWf` bundle survives firing a send offer (offer analogue of
+    `localWf_preserved`; the offer constructors have the same structural
+    shape as the llts rules, so the induction is identical). -/
+theorem localWf_sendOffer {env : FnEnv} {N : ChanId → ℕ}
+    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (h : SendOffer env N s c v s') :
+    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
+    (choicesWf s.proc ∨ branchWf s.proc) →
+    LocalWf s'.proc := by
+  induction h with
+  | here =>
+      intro hc hg hm hw
+      exact ⟨hc, hg, hm, hw.elim id id⟩
+  | guardT _ _ ih =>
+      intro hc hg hm hw
+      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.elim) id))
+  | extL _ ih =>
+      intro hc hg hm hw
+      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1)))
+  | extR _ ih =>
+      intro hc hg hm hw
+      exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2)))
+  | extDefaultL _ ih =>
+      intro hc hg hm hw
+      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.elim)))
+  | extDefaultR _ ih =>
+      intro hc hg hm hw
+      exact ih hc.2.1 hg.2.1 hm.2.1 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.elim)))
+  | extDefault _ _ _ ih =>
+      intro hc hg hm hw
+      exact ih hc.2.2 hg.2.2 hm.2.2 (Or.inl (hw.elim (fun h => h.2.2.2) (fun h => h.elim)))
+  | seqStep _ ih =>
+      intro hc hg hm hw
+      have hw' := hw.elim id (fun h => h.elim)
+      obtain ⟨hc', hg', hm', hcw'⟩ := ih hc.1 hg.1 hm.1 (Or.inl hw'.1)
+      exact ⟨⟨hc', hc.2⟩, ⟨hg', hg.2⟩, ⟨hm', hm.2⟩, ⟨hcw', hw'.2⟩⟩
+  | seqTerm _ _ ih =>
+      intro hc hg hm hw
+      have hw' := hw.elim id (fun h => h.elim)
+      exact ih hc.2 hg.2 hm.2 (Or.inl hw'.2)
+  | @muUnfold y ρ _ _ _ _ _ _ ih =>
+      intro hc hg hm hw
+      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id (fun h => h.elim)
+      exact ih
+        (Proc.closed_substProc hc hc)
+        (allMuGuarded_subst hg ρ hm.2 hg.2)
+        (musClosed_subst hm ρ hm.2)
+        (Or.inl (choicesWf_subst hw' hm ρ hm.2 hw'))
+
+/-- `RecvOffer` analogue of `localWf_sendOffer`. -/
+theorem localWf_recvOffer {env : FnEnv} {N : ChanId → ℕ}
+    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (h : RecvOffer env N s c v s') :
+    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
+    (choicesWf s.proc ∨ branchWf s.proc) →
+    LocalWf s'.proc := by
+  induction h with
+  | here =>
+      intro hc hg hm hw
+      exact ⟨hc, hg, hm, hw.elim id id⟩
+  | guardT _ _ ih =>
+      intro hc hg hm hw
+      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.elim) id))
+  | extL _ ih =>
+      intro hc hg hm hw
+      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1)))
+  | extR _ ih =>
+      intro hc hg hm hw
+      exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2)))
+  | extDefaultL _ ih =>
+      intro hc hg hm hw
+      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.elim)))
+  | extDefaultR _ ih =>
+      intro hc hg hm hw
+      exact ih hc.2.1 hg.2.1 hm.2.1 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.elim)))
+  | extDefault _ _ _ ih =>
+      intro hc hg hm hw
+      exact ih hc.2.2 hg.2.2 hm.2.2 (Or.inl (hw.elim (fun h => h.2.2.2) (fun h => h.elim)))
+  | seqStep _ ih =>
+      intro hc hg hm hw
+      have hw' := hw.elim id (fun h => h.elim)
+      obtain ⟨hc', hg', hm', hcw'⟩ := ih hc.1 hg.1 hm.1 (Or.inl hw'.1)
+      exact ⟨⟨hc', hc.2⟩, ⟨hg', hg.2⟩, ⟨hm', hm.2⟩, ⟨hcw', hw'.2⟩⟩
+  | seqTerm _ _ ih =>
+      intro hc hg hm hw
+      have hw' := hw.elim id (fun h => h.elim)
+      exact ih hc.2 hg.2 hm.2 (Or.inl hw'.2)
+  | @muUnfold y ρ _ _ _ _ _ _ ih =>
+      intro hc hg hm hw
+      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id (fun h => h.elim)
+      exact ih
+        (Proc.closed_substProc hc hc)
+        (allMuGuarded_subst hg ρ hm.2 hg.2)
+        (musClosed_subst hm ρ hm.2)
+        (Or.inl (choicesWf_subst hw' hm ρ hm.2 hw'))
+
+/-- Bundle form, for chaining. -/
+theorem localWf_sendOffer' {env : FnEnv} {N : ChanId → ℕ}
+    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (h : SendOffer env N s c v s') (hwf : LocalWf s.proc) : LocalWf s'.proc :=
+  localWf_sendOffer h hwf.1 hwf.2.1 hwf.2.2.1 (Or.inl hwf.2.2.2)
+
+theorem localWf_recvOffer' {env : FnEnv} {N : ChanId → ℕ}
+    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (h : RecvOffer env N s c v s') (hwf : LocalWf s.proc) : LocalWf s'.proc :=
+  localWf_recvOffer h hwf.1 hwf.2.1 hwf.2.2.1 (Or.inl hwf.2.2.2)
+
+/-- Firing an offer only shrinks mentions (offer analogue of
+    `localTr_mentions_back`). -/
+theorem sendOffer_mentions_back {env : FnEnv} {N : ChanId → ℕ} {P : Evt → Prop}
+    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (h : SendOffer env N s c v s') :
+    mentions P s'.proc → mentions P s.proc := by
+  induction h with
+  | here => exact fun hc => Or.inr hc
+  | guardT _ _ ih => exact fun hc => ih hc
+  | extL _ ih => exact fun hc => Or.inl (ih hc)
+  | extR _ ih => exact fun hc => Or.inr (ih hc)
+  | extDefaultL _ ih => exact fun hc => Or.inl (ih hc)
+  | extDefaultR _ ih => exact fun hc => Or.inr (Or.inl (ih hc))
+  | extDefault _ _ _ ih => exact fun hc => Or.inr (Or.inr (ih hc))
+  | seqStep _ ih =>
+      intro hc
+      rw [mentions] at hc
+      rw [mentions]
+      exact hc.imp_left ih
+  | seqTerm _ _ ih => exact fun hc => Or.inr (ih hc)
+  | @muUnfold x ρ _ _ _ _ _ _ ih =>
+      intro hc
+      rcases mentions_substProc ρ (ih hc) with h | h
+      · exact h
+      · exact h
+
+theorem recvOffer_mentions_back {env : FnEnv} {N : ChanId → ℕ} {P : Evt → Prop}
+    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (h : RecvOffer env N s c v s') :
+    mentions P s'.proc → mentions P s.proc := by
+  induction h with
+  | here => exact fun hc => Or.inr hc
+  | guardT _ _ ih => exact fun hc => ih hc
+  | extL _ ih => exact fun hc => Or.inl (ih hc)
+  | extR _ ih => exact fun hc => Or.inr (ih hc)
+  | extDefaultL _ ih => exact fun hc => Or.inl (ih hc)
+  | extDefaultR _ ih => exact fun hc => Or.inr (Or.inl (ih hc))
+  | extDefault _ _ _ ih => exact fun hc => Or.inr (Or.inr (ih hc))
+  | seqStep _ ih =>
+      intro hc
+      rw [mentions] at hc
+      rw [mentions]
+      exact hc.imp_left ih
+  | seqTerm _ _ ih => exact fun hc => Or.inr (ih hc)
+  | @muUnfold x ρ _ _ _ _ _ _ ih =>
+      intro hc
+      rcases mentions_substProc ρ (ih hc) with h | h
+      · exact h
+      · exact h
+
+/-- Every send offer of a handler enters its body (offer analogue of
+    `handler_step`): the target is `k' ; handler` with `LocalWf k'`. -/
+theorem handler_sendOffer {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore}
+    {γ : ChanView} {c : ChanId} {v : Val} {s' : LocalState} {pd : PDDecl}
+    (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
+    (h : SendOffer env N ⟨pd.handler, σ, γ⟩ c v s') :
+    ∃ k', s'.proc = .seq k' pd.handler ∧ LocalWf k' := by
+  rw [PDDecl.handler] at h
+  cases h with
+  | muUnfold hst =>
+      rw [wrapper_unfold hbwf.1] at hst
+      cases hst with
+      | seqStep hb => exact ⟨_, rfl, localWf_sendOffer' hb hbwf⟩
+      | seqTerm ht _ => exact absurd ht (recvHeaded_not_terminated _ hrh)
+
+theorem handler_recvOffer {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore}
+    {γ : ChanView} {c : ChanId} {v : Val} {s' : LocalState} {pd : PDDecl}
+    (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
+    (h : RecvOffer env N ⟨pd.handler, σ, γ⟩ c v s') :
+    ∃ k', s'.proc = .seq k' pd.handler ∧ LocalWf k' := by
+  rw [PDDecl.handler] at h
+  cases h with
+  | muUnfold hst =>
+      rw [wrapper_unfold hbwf.1] at hst
+      cases hst with
+      | seqStep hb => exact ⟨_, rfl, localWf_recvOffer' hb hbwf⟩
+      | seqTerm ht _ => exact absurd ht (recvHeaded_not_terminated _ hrh)
+
+/-- Handler shape is preserved by firing a send offer. -/
+theorem handlerShaped_sendOffer {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
+    {p : PDId} {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (hwt : WellTyped prog)
+    (h : SendOffer env N s c v s')
+    (hs : HandlerShaped prog p s.proc) :
+    HandlerShaped prog p s'.proc := by
+  obtain ⟨ρ, σ, γ⟩ := s
+  obtain ⟨pd, hpd, hshape⟩ := hs
+  have hbwf := hwt.bodyWf hpd
+  have hrh := hwt.recvHeadedBodies p pd hpd
+  rcases hshape with heq | ⟨k, heq, hk⟩ <;> subst heq
+  · obtain ⟨k', hk', hwk'⟩ := handler_sendOffer hbwf hrh h
+    exact ⟨pd, hpd, Or.inr ⟨k', hk', hwk'⟩⟩
+  · cases h with
+    | seqStep hb =>
+        exact ⟨pd, hpd, Or.inr ⟨_, rfl, localWf_sendOffer' hb hk⟩⟩
+    | seqTerm ht hb =>
+        obtain ⟨k', hk', hwk'⟩ := handler_sendOffer hbwf hrh hb
+        exact ⟨pd, hpd, Or.inr ⟨k', hk', hwk'⟩⟩
+
+theorem handlerShaped_recvOffer {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
+    {p : PDId} {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (hwt : WellTyped prog)
+    (h : RecvOffer env N s c v s')
+    (hs : HandlerShaped prog p s.proc) :
+    HandlerShaped prog p s'.proc := by
+  obtain ⟨ρ, σ, γ⟩ := s
+  obtain ⟨pd, hpd, hshape⟩ := hs
+  have hbwf := hwt.bodyWf hpd
+  have hrh := hwt.recvHeadedBodies p pd hpd
+  rcases hshape with heq | ⟨k, heq, hk⟩ <;> subst heq
+  · obtain ⟨k', hk', hwk'⟩ := handler_recvOffer hbwf hrh h
+    exact ⟨pd, hpd, Or.inr ⟨k', hk', hwk'⟩⟩
+  · cases h with
+    | seqStep hb =>
+        exact ⟨pd, hpd, Or.inr ⟨_, rfl, localWf_recvOffer' hb hk⟩⟩
+    | seqTerm ht hb =>
+        obtain ⟨k', hk', hwk'⟩ := handler_recvOffer hbwf hrh hb
+        exact ⟨pd, hpd, Or.inr ⟨k', hk', hwk'⟩⟩
+
 /-- `DFInv` is preserved by every global transition: the stepping PD's alts
     big-step unfolds to an llts run (`altsTr_to_localMTr`), along which shape
     and mentions are carried; other PDs are untouched. -/
@@ -630,6 +861,26 @@ theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
   cases h with
   | gTau _ halts => exact key _ _ _ halts
   | gIleave _ halts => exact key _ _ _ halts
+  | @gSync c ch v ss' sr' gs hch hkind hΓ hne hs hr =>
+      -- A rendezvous updates exactly the two endpoints, each via an offer.
+      intro q hq
+      by_cases hqr : q = ch.receiver
+      · subst hqr
+        rw [GlobalState.setLocalFrom_proc_self]
+        obtain ⟨hshape, hmb⟩ := hdf _ hq
+        exact ⟨handlerShaped_recvOffer hwt hr hshape,
+          fun c' hc' => hmb.1 c' (recvOffer_mentions_back hr hc'),
+          fun c' hc' => hmb.2 c' (recvOffer_mentions_back hr hc')⟩
+      · rw [(gs.setLocalFrom ch.sender ss').setLocalFrom_proc_ne sr' hqr]
+        by_cases hqs : q = ch.sender
+        · subst hqs
+          rw [GlobalState.setLocalFrom_proc_self]
+          obtain ⟨hshape, hmb⟩ := hdf _ hq
+          exact ⟨handlerShaped_sendOffer hwt hs hshape,
+            fun c' hc' => hmb.1 c' (sendOffer_mentions_back hs hc'),
+            fun c' hc' => hmb.2 c' (sendOffer_mentions_back hs hc')⟩
+        · rw [gs.setLocalFrom_proc_ne ss' hqs]
+          exact hdf q hq
 
 /-- `DFInv` holds at the initial configuration: every declared PD starts at
     its handler, whose mentions are the body's. -/

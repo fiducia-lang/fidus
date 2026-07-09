@@ -102,149 +102,13 @@ namespace CoreFi
 variable {env : FnEnv} {N : ChanId → ℕ}
 
 -- ───────────────────────────────────────────────────────────────────
--- §1  The offer relations
+-- §1  The offer relations — moved to CoreFi/SyncOffers.lean
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Sender readiness: the term offers `c!e` at its enabled frontier; firing
-    yields the continuation. `v = ⟦e⟧(σ,γ)`; the view is untouched (sync
-    channels have no buffer). Constructors mirror `LocalTr`'s structural rules
-    (Guard-T, Ext*, Ext-Default with the same stratified negative premises,
-    Seq, Seq-Term, Rec) minus the buffer premises — see the module header. -/
-inductive SendOffer (env : FnEnv) (N : ChanId → ℕ) :
-    LocalState → ChanId → Val → LocalState → Prop where
-  /-- The frontier itself: `c!e → k` offers `⟦e⟧(σ,γ)` on `c`; firing enters
-      `k` with σ and γ untouched (the value travels in the rendezvous). -/
-  | here {c : ChanId} {e : Expr} {k : Proc} {σ : LocalStore} {γ : ChanView} :
-      SendOffer env N ⟨.evtPfx (.send c e) k, σ, γ⟩ c (e.eval σ γ) ⟨k, σ, γ⟩
-  /-- Guard-T: a true guard exposes the body's offer. No label machinery —
-      the guard is re-evaluated by the global rule's premise, not carried. -/
-  | guardT {b : BExpr} {ρ : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (hb : b.eval σ γ = true) (h : SendOffer env N ⟨ρ, σ, γ⟩ c v s') :
-      SendOffer env N ⟨.guard b ρ, σ, γ⟩ c v s'
-  /-- ExtL: the left branch's offer resolves the choice. -/
-  | extL {ρ₁ ρ₂ : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h : SendOffer env N ⟨ρ₁, σ, γ⟩ c v s') :
-      SendOffer env N ⟨.extChoice ρ₁ ρ₂, σ, γ⟩ c v s'
-  /-- ExtR. -/
-  | extR {ρ₁ ρ₂ : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h : SendOffer env N ⟨ρ₂, σ, γ⟩ c v s') :
-      SendOffer env N ⟨.extChoice ρ₁ ρ₂, σ, γ⟩ c v s'
-  /-- ExtDefault-L: an offering left branch resolves a default choice. -/
-  | extDefaultL {ρ₁ ρ₂ ρ_d : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h : SendOffer env N ⟨ρ₁, σ, γ⟩ c v s') :
-      SendOffer env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ c v s'
-  /-- ExtDefault-R. -/
-  | extDefaultR {ρ₁ ρ₂ ρ_d : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h : SendOffer env N ⟨ρ₂, σ, γ⟩ c v s') :
-      SendOffer env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ c v s'
-  /-- Ext-Default: with both branches stuck (same stratified negative premises
-      as `LocalTr.extDefault`), the default's offer is exposed. NB an offer
-      does *not* witness `canStep` (module header, note (a)): a stuck branch
-      may itself be offering — hence `SyncBranchDisjoint`'s clauses 3–4. -/
-  | extDefault {ρ₁ ρ₂ ρ_d : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h₁ : ¬ canStep N σ γ ρ₁) (h₂ : ¬ canStep N σ γ ρ₂)
-      (hd : SendOffer env N ⟨ρ_d, σ, γ⟩ c v s') :
-      SendOffer env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ c v s'
-  /-- Seq: an offer of the left component, continuation re-wrapped
-      (mirrors `LocalTr.seqStep`'s target shape). -/
-  | seqStep {ρ₁ ρ₁' ρ₂ : Proc} {σ σ' : LocalStore} {γ γ' : ChanView} {c v}
-      (h : SendOffer env N ⟨ρ₁, σ, γ⟩ c v ⟨ρ₁', σ', γ'⟩) :
-      SendOffer env N ⟨.seq ρ₁ ρ₂, σ, γ⟩ c v ⟨.seq ρ₁' ρ₂, σ', γ'⟩
-  /-- Seq-Term: the left component has successfully finished; the right
-      component's offer is exposed. -/
-  | seqTerm {ρ₁ ρ₂ : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (hterm : terminated N σ γ ρ₁) (h : SendOffer env N ⟨ρ₂, σ, γ⟩ c v s') :
-      SendOffer env N ⟨.seq ρ₁ ρ₂, σ, γ⟩ c v s'
-  /-- Rec: the unfolded body's offer. -/
-  | muUnfold {x : Var} {ρ : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h : SendOffer env N ⟨substProc x (.mu x ρ) ρ, σ, γ⟩ c v s') :
-      SendOffer env N ⟨.mu x ρ, σ, γ⟩ c v s'
-
-/-- Receiver readiness: the term offers `c?x` at its enabled frontier. The
-    value `v` is EXTERNAL — supplied by the rendezvous partner — so `here`
-    accepts *any* `v`, binding it into the store; the view is untouched.
-    Constructors are identical in shape to `SendOffer`'s. -/
-inductive RecvOffer (env : FnEnv) (N : ChanId → ℕ) :
-    LocalState → ChanId → Val → LocalState → Prop where
-  /-- The frontier itself: `c?x → k` accepts any `v`, binding slot `x`. -/
-  | here {c : ChanId} {x : ℕ} {k : Proc} {σ : LocalStore} {γ : ChanView}
-      {v : Val} :
-      RecvOffer env N ⟨.evtPfx (.recv c x) k, σ, γ⟩ c v
-        ⟨k, storeUpdate σ x v, γ⟩
-  /-- Guard-T. -/
-  | guardT {b : BExpr} {ρ : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (hb : b.eval σ γ = true) (h : RecvOffer env N ⟨ρ, σ, γ⟩ c v s') :
-      RecvOffer env N ⟨.guard b ρ, σ, γ⟩ c v s'
-  /-- ExtL. -/
-  | extL {ρ₁ ρ₂ : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h : RecvOffer env N ⟨ρ₁, σ, γ⟩ c v s') :
-      RecvOffer env N ⟨.extChoice ρ₁ ρ₂, σ, γ⟩ c v s'
-  /-- ExtR. -/
-  | extR {ρ₁ ρ₂ : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h : RecvOffer env N ⟨ρ₂, σ, γ⟩ c v s') :
-      RecvOffer env N ⟨.extChoice ρ₁ ρ₂, σ, γ⟩ c v s'
-  /-- ExtDefault-L. -/
-  | extDefaultL {ρ₁ ρ₂ ρ_d : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h : RecvOffer env N ⟨ρ₁, σ, γ⟩ c v s') :
-      RecvOffer env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ c v s'
-  /-- ExtDefault-R. -/
-  | extDefaultR {ρ₁ ρ₂ ρ_d : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h : RecvOffer env N ⟨ρ₂, σ, γ⟩ c v s') :
-      RecvOffer env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ c v s'
-  /-- Ext-Default (same stratified negative premises as `LocalTr.extDefault`). -/
-  | extDefault {ρ₁ ρ₂ ρ_d : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h₁ : ¬ canStep N σ γ ρ₁) (h₂ : ¬ canStep N σ γ ρ₂)
-      (hd : RecvOffer env N ⟨ρ_d, σ, γ⟩ c v s') :
-      RecvOffer env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ c v s'
-  /-- Seq. -/
-  | seqStep {ρ₁ ρ₁' ρ₂ : Proc} {σ σ' : LocalStore} {γ γ' : ChanView} {c v}
-      (h : RecvOffer env N ⟨ρ₁, σ, γ⟩ c v ⟨ρ₁', σ', γ'⟩) :
-      RecvOffer env N ⟨.seq ρ₁ ρ₂, σ, γ⟩ c v ⟨.seq ρ₁' ρ₂, σ', γ'⟩
-  /-- Seq-Term. -/
-  | seqTerm {ρ₁ ρ₂ : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (hterm : terminated N σ γ ρ₁) (h : RecvOffer env N ⟨ρ₂, σ, γ⟩ c v s') :
-      RecvOffer env N ⟨.seq ρ₁ ρ₂, σ, γ⟩ c v s'
-  /-- Rec. -/
-  | muUnfold {x : Var} {ρ : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h : RecvOffer env N ⟨substProc x (.mu x ρ) ρ, σ, γ⟩ c v s') :
-      RecvOffer env N ⟨.mu x ρ, σ, γ⟩ c v s'
-
--- ───────────────────────────────────────────────────────────────────
--- §2  Basic lemmas: view preservation, mentions, waitsOn
--- ───────────────────────────────────────────────────────────────────
-
-/-- Offers never touch the channel-buffer view: sync rendezvous is bufferless,
-    so the fired continuation's γ is the source's. (With Γ unchanged by
-    G-Sync, this makes preservation's `gSync` case trivial.) -/
-theorem SendOffer.view_eq {s : LocalState} {c : ChanId} {v : Val}
-    {s' : LocalState} (h : SendOffer env N s c v s') : s'.view = s.view := by
-  induction h with
-  | here => rfl
-  | guardT _ _ ih => exact ih
-  | extL _ ih => exact ih
-  | extR _ ih => exact ih
-  | extDefaultL _ ih => exact ih
-  | extDefaultR _ ih => exact ih
-  | extDefault _ _ _ ih => exact ih
-  | seqStep _ ih => exact ih
-  | seqTerm _ _ ih => exact ih
-  | muUnfold _ ih => exact ih
-
-/-- `RecvOffer` analogue of `SendOffer.view_eq`: the received value goes to
-    the store, never the view. -/
-theorem RecvOffer.view_eq {s : LocalState} {c : ChanId} {v : Val}
-    {s' : LocalState} (h : RecvOffer env N s c v s') : s'.view = s.view := by
-  induction h with
-  | here => rfl
-  | guardT _ _ ih => exact ih
-  | extL _ ih => exact ih
-  | extR _ ih => exact ih
-  | extDefaultL _ ih => exact ih
-  | extDefaultR _ ih => exact ih
-  | extDefault _ _ _ ih => exact ih
-  | seqStep _ ih => exact ih
-  | seqTerm _ _ ih => exact ih
-  | muUnfold _ ih => exact ih
+/- `SendOffer`/`RecvOffer` and their `view_eq`/`skip` inversions live in
+`CoreFi/SyncOffers.lean` (imported by `Glts`, whose `GlobalTr.gSync` rule
+consumes them); this file keeps the metatheory: mention lemmas, the sync
+branch discipline, and offer determinism. -/
 
 /-- An offering sender syntactically mentions a send on `c` — routing input
     for `ChanUsageWf`/`MentionsBounded` at the integration step. -/
@@ -841,5 +705,63 @@ theorem recvOffer_det {s : LocalState} {c : ChanId} {v : Val}
       | muUnfold hoff₂ =>
           exact ih (sbd_subst hsbd ρ hbh hsbd) (recGuarded_subst ρ hg)
             (syncBranchHeaded_subst hbh ρ hbh) hoff₂
+
+-- ───────────────────────────────────────────────────────────────────
+-- §5  Global sync determinism
+-- ───────────────────────────────────────────────────────────────────
+
+/-- `glabel` never produces a sync label: rendezvous labels come only from
+    `G-Sync` itself. -/
+theorem glabel_ne_sync (lab : AltsLabel) (c : ChanId) (v : Val) :
+    glabel lab ≠ .sync c v := by
+  rcases lab with _ | b | ℓ | ⟨b, ℓ⟩
+  · simp [glabel]
+  · simp [glabel]
+  · rcases ℓ with a | ⟨c', v'⟩ | ⟨c', v'⟩ <;> simp [glabel]
+  · rcases ℓ with a | ⟨c', v'⟩ | ⟨c', v'⟩ <;> simp [glabel]
+
+/-- Inversion of a sync-labelled global transition: it is a `G-Sync`
+    rendezvous on the labelled channel. -/
+theorem globalTr_sync_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
+    {α : GlobalLabel} {c : ChanId} {v : Val}
+    (h : GlobalTr prog env gs α gs') (hα : α = .sync c v) :
+    ∃ (ch : Chan) (ss' sr' : LocalState),
+      prog.chanDecl.lookup c = some ch ∧ ch.kind = .sync ∧
+      gs.chan.lookup c = none ∧ ch.sender ≠ ch.receiver ∧
+      SendOffer env prog.capacity (gs.localStateOf ch.sender) c v ss' ∧
+      RecvOffer env prog.capacity (gs.localStateOf ch.receiver) c v sr' ∧
+      gs' = (gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr' := by
+  cases h with
+  | gTau _ _ => simp at hα
+  | @gIleave p lab sp' gs hchan halts => exact absurd hα (glabel_ne_sync lab c v)
+  | @gSync c' ch v' ss' sr' gs hch hkind hΓ hne hs hr =>
+      obtain ⟨rfl, rfl⟩ : c' = c ∧ v' = v := by
+        constructor <;> [exact (GlobalLabel.sync.injEq .. ▸ hα).1;
+                         exact (GlobalLabel.sync.injEq .. ▸ hα).2]
+      exact ⟨ch, ss', sr', hch, hkind, hΓ, hne, hs, hr, rfl⟩
+
+/-- **Global per-label determinism, sync labels**: two rendezvous on the same
+    channel with the same value from one configuration coincide, given the
+    sync branch discipline at both endpoints. (Discharging the discipline
+    from `WellTyped` at reachable states is the follow-up tracked in issue
+    #21's road map, mirroring the async treatment.) -/
+theorem global_det_sync {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
+    {c : ChanId} {v : Val}
+    (hdet : ∀ p : PDId,
+      SyncBranchDisjoint env prog.capacity (gs.proc p) ∧
+      (gs.proc p).recGuarded ∧ SyncBranchHeaded (gs.proc p))
+    (h₁ : GlobalTr prog env gs (.sync c v) gs₁)
+    (h₂ : GlobalTr prog env gs (.sync c v) gs₂) : gs₁ = gs₂ := by
+  obtain ⟨ch₁, ss₁, sr₁, hch₁, _, _, _, hs₁, hr₁, rfl⟩ := globalTr_sync_inv h₁ rfl
+  obtain ⟨ch₂, ss₂, sr₂, hch₂, _, _, _, hs₂, hr₂, rfl⟩ := globalTr_sync_inv h₂ rfl
+  obtain rfl : ch₁ = ch₂ := by
+    have := hch₁.symm.trans hch₂
+    exact Option.some.inj this
+  obtain ⟨hds, hgs, hhs⟩ := hdet ch₁.sender
+  obtain ⟨hdr, hgr, hhr⟩ := hdet ch₁.receiver
+  obtain ⟨-, rfl⟩ := sendOffer_det hds hgs hhs hs₁ hs₂
+  obtain rfl := recvOffer_det hdr hgr hhr hr₁ hr₂
+  rfl
+
 
 end CoreFi
