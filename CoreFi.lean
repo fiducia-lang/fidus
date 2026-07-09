@@ -4,6 +4,7 @@ import CoreFi.Declaration
 import CoreFi.Context
 import CoreFi.Llts
 import CoreFi.Alts
+import CoreFi.SyncOffers
 import CoreFi.Refinement
 import CoreFi.CompositionRefinement
 import CoreFi.Glts
@@ -14,6 +15,7 @@ import CoreFi.Determinism
 import CoreFi.DeterminismGlobal
 import CoreFi.SubjectReduction
 import CoreFi.DeadlockFree
+import CoreFi.Sync
 
 /-!
 # CoreFi — Lean 4 Mechanisation
