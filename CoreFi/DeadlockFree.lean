@@ -134,6 +134,96 @@ theorem waitsOn_mentionsRecv {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanVi
       exact waitsOn_mentionsRecv ρ c hw
 
 -- ───────────────────────────────────────────────────────────────────
+-- waitsOnSend: the ready send-offers at a process's enabled frontier
+-- ───────────────────────────────────────────────────────────────────
+
+/-- `waitsOnSend N σ γ ρ c`: at the enabled frontier of `ρ` (the same descent
+    as `waitsOn`) there is a send-offer on channel `c`. A frontier send on a
+    channel *with* a buffer entry always steps (Send or Loss —
+    `canStep_of_waitsOnSend`), so the only send frontier that does not step is
+    one on an entry-less channel: a declared **sync** channel awaiting its
+    rendezvous partner (`GammaBufWf`'s domain clause). That dichotomy is the
+    heart of the sync-aware deadlock-freedom rework: a bufferless send-offer
+    is a genuine *waiting* state, blocked on the receiver's readiness. -/
+def waitsOnSend (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → ChanId → Prop
+  | .evtPfx (.send c' _) _, c   => c' = c
+  | .guard b ρ, c               => b.eval σ γ = true ∧ waitsOnSend N σ γ ρ c
+  | .extChoice ρ₁ ρ₂, c         => waitsOnSend N σ γ ρ₁ c ∨ waitsOnSend N σ γ ρ₂ c
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d, c =>
+      waitsOnSend N σ γ ρ₁ c ∨ waitsOnSend N σ γ ρ₂ c ∨ waitsOnSend N σ γ ρ_d c
+  | .seq ρ₁ ρ₂, c               =>
+      waitsOnSend N σ γ ρ₁ c ∨ (terminated N σ γ ρ₁ ∧ waitsOnSend N σ γ ρ₂ c)
+  | .mu _ ρ, c                  => waitsOnSend N σ γ ρ c
+  | _, _                        => False
+
+/-- A ready send-offer on a channel with a buffer entry within capacity is an
+    enabled transition (Send, or Loss at capacity): `waitsOnSend` mirrors
+    `canStep`'s descent, and at the offer's `send` leaf the buffer entry is
+    exactly the Send/Loss premise. Contrapositive: a quiet send-offer sits on
+    an entry-less — i.e. declared-sync — channel. -/
+theorem canStep_of_waitsOnSend {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
+    ∀ ρ : Proc, ∀ c : ChanId, waitsOnSend N σ γ ρ c →
+      (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) → canStep N σ γ ρ
+  | .skip, _, hw, _ | .div, _, hw, _ | .rvar _, _, hw, _ => hw.elim
+  | .evtPfx (.comp _ _) _, _, hw, _ => hw.elim
+  | .evtPfx (.recv _ _) _, _, hw, _ => hw.elim
+  | .evtPfx (.send c' e) k, c, hw, hbuf => by
+      rw [waitsOnSend] at hw
+      subst hw
+      exact hbuf
+  | .guard b ρ, c, hw, hbuf => by
+      rw [waitsOnSend] at hw
+      exact ⟨hw.1, canStep_of_waitsOnSend ρ c hw.2 hbuf⟩
+  | .extChoice ρ₁ ρ₂, c, hw, hbuf => by
+      rw [waitsOnSend] at hw
+      rcases hw with hw | hw
+      · exact Or.inl (canStep_of_waitsOnSend ρ₁ c hw hbuf)
+      · exact Or.inr (canStep_of_waitsOnSend ρ₂ c hw hbuf)
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d, c, hw, hbuf => by
+      rw [waitsOnSend] at hw
+      rcases hw with hw | hw | hw
+      · exact Or.inl (canStep_of_waitsOnSend ρ₁ c hw hbuf)
+      · exact Or.inr (Or.inl (canStep_of_waitsOnSend ρ₂ c hw hbuf))
+      · exact Or.inr (Or.inr (canStep_of_waitsOnSend ρ_d c hw hbuf))
+  | .seq ρ₁ ρ₂, c, hw, hbuf => by
+      rw [waitsOnSend] at hw
+      rcases hw with hw | ⟨ht, hw⟩
+      · exact Or.inl (canStep_of_waitsOnSend ρ₁ c hw hbuf)
+      · exact Or.inr ⟨ht, canStep_of_waitsOnSend ρ₂ c hw hbuf⟩
+  | .mu x ρ, c, hw, hbuf => by
+      rw [waitsOnSend] at hw
+      rw [canStep]
+      exact canStep_of_waitsOnSend ρ c hw hbuf
+
+/-- A ready send-offer is a syntactic send mention (feeding `ChanUsageWf`
+    through the mention invariant — the send analogue of
+    `waitsOn_mentionsRecv`). -/
+theorem waitsOnSend_mentionsSend {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
+    ∀ ρ : Proc, ∀ c : ChanId, waitsOnSend N σ γ ρ c → mentionsSend c ρ
+  | .skip, _, hw | .div, _, hw | .rvar _, _, hw => hw.elim
+  | .evtPfx (.comp _ _) _, _, hw => hw.elim
+  | .evtPfx (.recv _ _) _, _, hw => hw.elim
+  | .evtPfx (.send c' e) k, c, hw => by
+      rw [waitsOnSend] at hw
+      exact Or.inl hw
+  | .guard b ρ, c, hw => by
+      rw [waitsOnSend] at hw
+      exact waitsOnSend_mentionsSend ρ c hw.2
+  | .extChoice ρ₁ ρ₂, c, hw => by
+      rw [waitsOnSend] at hw
+      exact hw.imp (waitsOnSend_mentionsSend ρ₁ c) (waitsOnSend_mentionsSend ρ₂ c)
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d, c, hw => by
+      rw [waitsOnSend] at hw
+      exact hw.imp (waitsOnSend_mentionsSend ρ₁ c)
+        (fun h => h.imp (waitsOnSend_mentionsSend ρ₂ c) (waitsOnSend_mentionsSend ρ_d c))
+  | .seq ρ₁ ρ₂, c, hw => by
+      rw [waitsOnSend] at hw
+      exact hw.imp (waitsOnSend_mentionsSend ρ₁ c) (fun h => waitsOnSend_mentionsSend ρ₂ c h.2)
+  | .mu x ρ, c, hw => by
+      rw [waitsOnSend] at hw
+      exact waitsOnSend_mentionsSend ρ c hw
+
+-- ───────────────────────────────────────────────────────────────────
 -- Receive-headed bodies: never terminated, always offering
 -- ───────────────────────────────────────────────────────────────────
 
@@ -177,43 +267,58 @@ theorem recvHeaded_waits {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} 
   | .extChoiceDefault _ _ _, hr => hr.elim
 
 -- ───────────────────────────────────────────────────────────────────
--- Blocked trichotomy: canStep ∨ terminated ∨ waitsOn
+-- Blocked trichotomy (now four dispositions):
+-- canStep ∨ terminated ∨ waitsOn ∨ bufferless waitsOnSend
 -- ───────────────────────────────────────────────────────────────────
 
 /-- An enabled branch (true collected guard) of a well-formed branch tree
-    yields a step or a ready receive-offer: the leaf under the true guards is
-    an event prefix or `Ω` (`branchWf`); computations, `Ω` and sends (with a
-    buffer entry) step, receives offer. -/
+    yields a step or a ready offer: the leaf under the true guards is an event
+    prefix or `Ω` (`branchWf`); computations, `Ω` and buffered sends step,
+    receives offer, and a *bufferless* (declared-sync) send is a ready
+    send-offer awaiting its rendezvous partner. The send hypothesis is
+    kind-split: every mentioned send channel is either buffered within
+    capacity (async, via `GammaBufWf`) or entry-less (sync). -/
 theorem branch_enabled {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
     ∀ ρ : Proc, branchWf ρ → ∀ pr ∈ branchesOf ρ, pr.1.eval σ γ = true →
-      (∀ c, mentionsSend c ρ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c) →
-      canStep N σ γ ρ ∨ ∃ c, waitsOn N σ γ ρ c
+      (∀ c, mentionsSend c ρ →
+        (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none) →
+      canStep N σ γ ρ ∨ (∃ c, waitsOn N σ γ ρ c) ∨
+        (∃ c, waitsOnSend N σ γ ρ c ∧ γ.lookup c = none)
   | .evtPfx (.comp _ _) _, _, _, _, _, _ => Or.inl trivial
-  | .evtPfx (.send c e) k, _, _, _, _, hsb => Or.inl (hsb c (Or.inl rfl))
-  | .evtPfx (.recv c x) k, _, _, _, _, _ => Or.inr ⟨c, rfl⟩
+  | .evtPfx (.send c e) k, _, _, _, _, hsb => by
+      rcases hsb c (Or.inl rfl) with hbuf | hnone
+      · exact Or.inl hbuf
+      · exact Or.inr (Or.inr ⟨c, rfl, hnone⟩)
+  | .evtPfx (.recv c x) k, _, _, _, _, _ => Or.inr (Or.inl ⟨c, rfl⟩)
   | .div, _, _, _, _, _ => Or.inl trivial
   | .guard b ρ, hb, pr, hpr, heval, hsb => by
       rw [branchesOf] at hpr
       obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hpr
       simp only [BExpr.eval, Bool.and_eq_true] at heval
-      have hsb' : ∀ c, mentionsSend c ρ → ∃ qq, γ.lookup c = some qq ∧ qq.length ≤ N c :=
+      have hsb' : ∀ c, mentionsSend c ρ →
+          (∃ qq, γ.lookup c = some qq ∧ qq.length ≤ N c) ∨ γ.lookup c = none :=
         fun c hc => hsb c hc
-      rcases branch_enabled ρ hb q hq heval.2 hsb' with hc | ⟨c, hw⟩
+      rcases branch_enabled ρ hb q hq heval.2 hsb' with hc | ⟨c, hw⟩ | ⟨c, hw, hn⟩
       · exact Or.inl (by rw [canStep]; exact ⟨heval.1, hc⟩)
-      · exact Or.inr ⟨c, by rw [waitsOn]; exact ⟨heval.1, hw⟩⟩
+      · exact Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact ⟨heval.1, hw⟩⟩)
+      · exact Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact ⟨heval.1, hw⟩, hn⟩)
   | .extChoice ρ₁ ρ₂, hb, pr, hpr, heval, hsb => by
       rw [branchesOf] at hpr
-      have hsb₁ : ∀ c, mentionsSend c ρ₁ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
+      have hsb₁ : ∀ c, mentionsSend c ρ₁ →
+          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
         fun c hc => hsb c (Or.inl hc)
-      have hsb₂ : ∀ c, mentionsSend c ρ₂ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
+      have hsb₂ : ∀ c, mentionsSend c ρ₂ →
+          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
         fun c hc => hsb c (Or.inr hc)
       rcases List.mem_append.mp hpr with hin | hin
-      · rcases branch_enabled ρ₁ hb.1 pr hin heval hsb₁ with hc | ⟨c, hw⟩
+      · rcases branch_enabled ρ₁ hb.1 pr hin heval hsb₁ with hc | ⟨c, hw⟩ | ⟨c, hw, hn⟩
         · exact Or.inl (by rw [canStep]; exact Or.inl hc)
-        · exact Or.inr ⟨c, by rw [waitsOn]; exact Or.inl hw⟩
-      · rcases branch_enabled ρ₂ hb.2 pr hin heval hsb₂ with hc | ⟨c, hw⟩
+        · exact Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inl hw⟩)
+        · exact Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact Or.inl hw, hn⟩)
+      · rcases branch_enabled ρ₂ hb.2 pr hin heval hsb₂ with hc | ⟨c, hw⟩ | ⟨c, hw, hn⟩
         · exact Or.inl (by rw [canStep]; exact Or.inr hc)
-        · exact Or.inr ⟨c, by rw [waitsOn]; exact Or.inr hw⟩
+        · exact Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inr hw⟩)
+        · exact Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact Or.inr hw, hn⟩)
   | .skip, hb, _, _, _, _ => hb.elim
   | .rvar _, hb, _, _, _, _ => hb.elim
   | .seq _ _, hb, _, _, _, _ => hb.elim
@@ -254,82 +359,110 @@ theorem branches_disabled {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
   | .mu _ _, hb, _, _ => hb.elim
   | .extChoiceDefault _ _ _, hb, _, _ => hb.elim
 
-/-- **Blocked trichotomy.** A shallowly-guarded process with Wf3-disciplined
-    choices, all of whose sends have buffer entries within capacity, either
-    steps, has successfully finished, or waits on some channel. The only
-    blocking primitive is an empty-buffer receive: computations and `Ω`
-    always step, sends never block (Send/Loss), false-guard branch trees are
-    rescued by Wf3 exhaustiveness (plain choice) or the default escape. -/
+/-- **Blocked trichotomy** — now *four* dispositions. A shallowly-guarded
+    process with Wf3-disciplined choices, each of whose mentioned send channels
+    is either buffered within capacity (async) or entry-less (declared sync),
+    either steps, has successfully finished, waits on a receive, or holds a
+    ready send-offer on an entry-less channel (a blocked sync rendezvous
+    sender). The blocking primitives are an empty-buffer receive and a
+    bufferless send: computations and `Ω` always step, buffered sends never
+    block (Send/Loss), false-guard branch trees are rescued by Wf3
+    exhaustiveness (plain choice) or the default escape. -/
 theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
     ∀ ρ : Proc, ρ.recGuarded → choicesWf ρ →
-      (∀ c, mentionsSend c ρ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c) →
-      canStep N σ γ ρ ∨ terminated N σ γ ρ ∨ ∃ c, waitsOn N σ γ ρ c
+      (∀ c, mentionsSend c ρ →
+        (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none) →
+      canStep N σ γ ρ ∨ terminated N σ γ ρ ∨ (∃ c, waitsOn N σ γ ρ c) ∨
+        (∃ c, waitsOnSend N σ γ ρ c ∧ γ.lookup c = none)
   | .skip, _, _, _ => Or.inr (Or.inl trivial)
   | .div, _, _, _ => Or.inl trivial
   | .rvar _, hg, _, _ => hg.elim
   | .evtPfx (.comp _ _) _, _, _, _ => Or.inl trivial
-  | .evtPfx (.send c e) k, _, _, hsb => Or.inl (hsb c (Or.inl rfl))
-  | .evtPfx (.recv c x) k, _, _, _ => Or.inr (Or.inr ⟨c, rfl⟩)
+  | .evtPfx (.send c e) k, _, _, hsb => by
+      rcases hsb c (Or.inl rfl) with hbuf | hnone
+      · exact Or.inl hbuf
+      · exact Or.inr (Or.inr (Or.inr ⟨c, rfl, hnone⟩))
+  | .evtPfx (.recv c x) k, _, _, _ => Or.inr (Or.inr (Or.inl ⟨c, rfl⟩))
   | .guard _ _, _, hw, _ => hw.elim
   | .extChoice ρ₁ ρ₂, hg, hw, hsb => by
       obtain ⟨hb₁, hb₂, hdisj, hex⟩ := hw
       obtain ⟨pr, hpr, heval⟩ := hex σ γ
-      have hsb₁ : ∀ c, mentionsSend c ρ₁ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
+      have hsb₁ : ∀ c, mentionsSend c ρ₁ →
+          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
         fun c hc => hsb c (Or.inl hc)
-      have hsb₂ : ∀ c, mentionsSend c ρ₂ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
+      have hsb₂ : ∀ c, mentionsSend c ρ₂ →
+          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
         fun c hc => hsb c (Or.inr hc)
       rcases List.mem_append.mp hpr with hin | hin
-      · rcases branch_enabled ρ₁ hb₁ pr hin heval hsb₁ with hc | ⟨c, hw'⟩
+      · rcases branch_enabled ρ₁ hb₁ pr hin heval hsb₁ with hc | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
         · exact Or.inl (by rw [canStep]; exact Or.inl hc)
-        · exact Or.inr (Or.inr ⟨c, by rw [waitsOn]; exact Or.inl hw'⟩)
-      · rcases branch_enabled ρ₂ hb₂ pr hin heval hsb₂ with hc | ⟨c, hw'⟩
+        · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inl hw'⟩))
+        · exact Or.inr (Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact Or.inl hw', hn⟩))
+      · rcases branch_enabled ρ₂ hb₂ pr hin heval hsb₂ with hc | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
         · exact Or.inl (by rw [canStep]; exact Or.inr hc)
-        · exact Or.inr (Or.inr ⟨c, by rw [waitsOn]; exact Or.inr hw'⟩)
+        · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inr hw'⟩))
+        · exact Or.inr (Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact Or.inr hw', hn⟩))
   | .extChoiceDefault ρ₁ ρ₂ ρ_d, hg, hw, hsb => by
       obtain ⟨hb₁, hb₂, hdisj, hwd⟩ := hw
-      have hsb₁ : ∀ c, mentionsSend c ρ₁ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
+      have hsb₁ : ∀ c, mentionsSend c ρ₁ →
+          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
         fun c hc => hsb c (Or.inl hc)
-      have hsb₂ : ∀ c, mentionsSend c ρ₂ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
+      have hsb₂ : ∀ c, mentionsSend c ρ₂ →
+          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
         fun c hc => hsb c (Or.inr (Or.inl hc))
-      have hsbd : ∀ c, mentionsSend c ρ_d → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
+      have hsbd : ∀ c, mentionsSend c ρ_d →
+          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
         fun c hc => hsb c (Or.inr (Or.inr hc))
       by_cases hen : ∃ pr ∈ branchesOf ρ₁ ++ branchesOf ρ₂, pr.1.eval σ γ = true
       · obtain ⟨pr, hpr, heval⟩ := hen
         rcases List.mem_append.mp hpr with hin | hin
-        · rcases branch_enabled ρ₁ hb₁ pr hin heval hsb₁ with hc | ⟨c, hw'⟩
+        · rcases branch_enabled ρ₁ hb₁ pr hin heval hsb₁ with hc | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
           · exact Or.inl (by rw [canStep]; exact Or.inl hc)
-          · exact Or.inr (Or.inr ⟨c, by rw [waitsOn]; exact Or.inl hw'⟩)
-        · rcases branch_enabled ρ₂ hb₂ pr hin heval hsb₂ with hc | ⟨c, hw'⟩
+          · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inl hw'⟩))
+          · exact Or.inr (Or.inr (Or.inr
+              ⟨c, by rw [waitsOnSend]; exact Or.inl hw', hn⟩))
+        · rcases branch_enabled ρ₂ hb₂ pr hin heval hsb₂ with hc | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
           · exact Or.inl (by rw [canStep]; exact Or.inr (Or.inl hc))
-          · exact Or.inr (Or.inr ⟨c, by rw [waitsOn]; exact Or.inr (Or.inl hw')⟩)
+          · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inr (Or.inl hw')⟩))
+          · exact Or.inr (Or.inr (Or.inr
+              ⟨c, by rw [waitsOnSend]; exact Or.inr (Or.inl hw'), hn⟩))
       · push_neg at hen
         have hnc₁ : ¬ canStep N σ γ ρ₁ := branches_disabled ρ₁ hb₁
           (fun pr hpr => hen pr (List.mem_append.mpr (Or.inl hpr)))
         have hnc₂ : ¬ canStep N σ γ ρ₂ := branches_disabled ρ₂ hb₂
           (fun pr hpr => hen pr (List.mem_append.mpr (Or.inr hpr)))
-        rcases blocked_trichotomy ρ_d hg.2.2 hwd hsbd with hc | ht | ⟨c, hw'⟩
+        rcases blocked_trichotomy ρ_d hg.2.2 hwd hsbd with hc | ht | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
         · exact Or.inl (by rw [canStep]; exact Or.inr (Or.inr hc))
         · exact Or.inr (Or.inl (by rw [terminated]; exact ⟨hnc₁, hnc₂, ht⟩))
-        · exact Or.inr (Or.inr ⟨c, by rw [waitsOn]; exact Or.inr (Or.inr hw')⟩)
+        · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inr (Or.inr hw')⟩))
+        · exact Or.inr (Or.inr (Or.inr
+            ⟨c, by rw [waitsOnSend]; exact Or.inr (Or.inr hw'), hn⟩))
   | .seq ρ₁ ρ₂, hg, hw, hsb => by
-      have hsb₁ : ∀ c, mentionsSend c ρ₁ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
+      have hsb₁ : ∀ c, mentionsSend c ρ₁ →
+          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
         fun c hc => hsb c (Or.inl hc)
-      have hsb₂ : ∀ c, mentionsSend c ρ₂ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
+      have hsb₂ : ∀ c, mentionsSend c ρ₂ →
+          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
         fun c hc => hsb c (Or.inr hc)
-      rcases blocked_trichotomy ρ₁ hg.1 hw.1 hsb₁ with hc | ht | ⟨c, hw'⟩
+      rcases blocked_trichotomy ρ₁ hg.1 hw.1 hsb₁ with hc | ht | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
       · exact Or.inl (by rw [canStep]; exact Or.inl hc)
-      · rcases blocked_trichotomy ρ₂ hg.2 hw.2 hsb₂ with hc | ht₂ | ⟨c, hw'⟩
+      · rcases blocked_trichotomy ρ₂ hg.2 hw.2 hsb₂ with hc | ht₂ | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
         · exact Or.inl (by rw [canStep]; exact Or.inr ⟨ht, hc⟩)
         · exact Or.inr (Or.inl (by rw [terminated]; exact ⟨ht, ht₂⟩))
-        · exact Or.inr (Or.inr ⟨c, by rw [waitsOn]; exact Or.inr ⟨ht, hw'⟩⟩)
-      · exact Or.inr (Or.inr ⟨c, by rw [waitsOn]; exact Or.inl hw'⟩)
+        · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inr ⟨ht, hw'⟩⟩))
+        · exact Or.inr (Or.inr (Or.inr
+            ⟨c, by rw [waitsOnSend]; exact Or.inr ⟨ht, hw'⟩, hn⟩))
+      · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inl hw'⟩))
+      · exact Or.inr (Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact Or.inl hw', hn⟩))
   | .mu x ρ, hg, hw, hsb => by
-      have hsb' : ∀ c, mentionsSend c ρ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
+      have hsb' : ∀ c, mentionsSend c ρ →
+          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
         fun c hc => hsb c hc
-      rcases blocked_trichotomy ρ hg hw hsb' with hc | ht | ⟨c, hw'⟩
+      rcases blocked_trichotomy ρ hg hw hsb' with hc | ht | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
       · exact Or.inl (by rw [canStep]; exact hc)
       · exact Or.inr (Or.inl (by rw [terminated]; exact ht))
-      · exact Or.inr (Or.inr ⟨c, by rw [waitsOn]; exact hw'⟩)
+      · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact hw'⟩))
+      · exact Or.inr (Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact hw', hn⟩))
 
 -- ───────────────────────────────────────────────────────────────────
 -- The handler wrapper: shape, non-termination, steps, offers
@@ -464,28 +597,34 @@ theorem shaped_localTr_of_canStep {prog : Program} {env : FnEnv} {N : ChanId →
     · obtain ⟨l, s', hstep⟩ := handler_localTr_of_canStep hbwf (canStep_handler.mp hcH)
       exact ⟨l, s', .seqTerm htk hstep⟩
 
-/-- A quiet handler-shaped process waits on some channel: the remnant's
-    trichotomy cannot land on `canStep` (quiet) and its `terminated` case
-    falls through to the loop head, whose fresh body is receive-headed. -/
+/-- A quiet handler-shaped process waits on some channel — either a ready
+    receive-offer, or a ready send-offer on an entry-less (declared sync)
+    channel: the remnant's trichotomy cannot land on `canStep` (quiet) and its
+    `terminated` case falls through to the loop head, whose fresh body is
+    receive-headed. -/
 theorem shaped_waits {prog : Program} {N : ChanId → ℕ}
     {p : PDId} {ρ : Proc} {σ : LocalStore} {γ : ChanView}
     (hwt : WellTyped prog) (hs : HandlerShaped prog p ρ)
     (hnc : ¬ canStep N σ γ ρ)
-    (hsb : ∀ c, mentionsSend c ρ → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c) :
-    ∃ c, waitsOn N σ γ ρ c := by
+    (hsb : ∀ c, mentionsSend c ρ →
+      (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none) :
+    (∃ c, waitsOn N σ γ ρ c) ∨
+      (∃ c, waitsOnSend N σ γ ρ c ∧ γ.lookup c = none) := by
   obtain ⟨pd, hpd, hshape⟩ := hs
   have hrh := hwt.recvHeadedBodies p pd hpd
   rcases hshape with rfl | ⟨k, rfl, hk⟩
   · obtain ⟨c, hw⟩ := recvHeaded_waits (N := N) (σ := σ) (γ := γ) _ hrh
-    exact ⟨c, waitsOn_handler hw⟩
-  · have hsbk : ∀ c, mentionsSend c k → ∃ q, γ.lookup c = some q ∧ q.length ≤ N c :=
+    exact Or.inl ⟨c, waitsOn_handler hw⟩
+  · have hsbk : ∀ c, mentionsSend c k →
+        (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
       fun c hc => hsb c (Or.inl hc)
     rcases blocked_trichotomy k (recGuarded_of_closed_allMuGuarded k hk.1 hk.2.1)
-        hk.2.2.2 hsbk with hck | htk | ⟨c, hw⟩
+        hk.2.2.2 hsbk with hck | htk | ⟨c, hw⟩ | ⟨c, hw, hn⟩
     · exact absurd (by rw [canStep]; exact Or.inl hck) hnc
     · obtain ⟨c, hw⟩ := recvHeaded_waits (N := N) (σ := σ) (γ := γ) _ hrh
-      exact ⟨c, by rw [waitsOn]; exact Or.inr ⟨htk, waitsOn_handler hw⟩⟩
-    · exact ⟨c, by rw [waitsOn]; exact Or.inl hw⟩
+      exact Or.inl ⟨c, by rw [waitsOn]; exact Or.inr ⟨htk, waitsOn_handler hw⟩⟩
+    · exact Or.inl ⟨c, by rw [waitsOn]; exact Or.inl hw⟩
+    · exact Or.inr ⟨c, by rw [waitsOnSend]; exact Or.inl hw, hn⟩
 
 -- ───────────────────────────────────────────────────────────────────
 -- Channel mentions: substitution and backwards preservation
@@ -1015,9 +1154,15 @@ theorem deadlock_freedom {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
         ∀ v q', gs.chan.lookup c ≠ some (v :: q') := by
       intro p hp
       obtain ⟨hshape, _⟩ := hdf p hp
-      obtain ⟨c, hw⟩ := shaped_waits hwt hshape (hquiet p hp) (hsb p hp)
-      refine ⟨c, hw, fun v q' hlk => hquiet p hp ?_⟩
-      exact canStep_of_waitsOn _ c hw ⟨v, q', hlk⟩
+      rcases shaped_waits hwt hshape (hquiet p hp)
+          (fun c hc => Or.inl (hsb p hp c hc)) with ⟨c, hw⟩ | ⟨c, hw, hn⟩
+      · refine ⟨c, hw, fun v q' hlk => hquiet p hp ?_⟩
+        exact canStep_of_waitsOn _ c hw ⟨v, q', hlk⟩
+      · -- A bufferless send-offer is excluded while `chanUsageAsync` scopes
+        -- every body send to async (buffered) channels.
+        obtain ⟨q, hq, -⟩ := hsb p hp c (waitsOnSend_mentionsSend _ c hw)
+        rw [hn] at hq
+        cases hq
     by_cases henv : ∃ p ∈ prog.pds, ∃ c,
         waitsOn prog.capacity (gs.store p) gs.chan (gs.proc p) c ∧ prog.envChan c
     · -- Some PD is parked on an environment channel.

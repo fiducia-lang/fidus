@@ -35,6 +35,31 @@ theorem GammaBufWf.async_of_lookup {prog : Program} {N : ChanId → ℕ} {Γ : C
     c ∈ prog.asyncChans :=
   (hwf.1 c).mp (by rw [h]; rfl)
 
+/-- A declared **sync** channel has no buffer entry: the domain clause says
+    buffered ↔ async, and the declaration kind is unique. -/
+theorem GammaBufWf.lookup_none_of_sync {prog : Program} {N : ChanId → ℕ}
+    {Γ : ChanState} {c : ChanId} {ch : Chan} (hwf : GammaBufWf prog N Γ)
+    (hch : prog.chanDecl.lookup c = some ch) (hkind : ch.kind = .sync) :
+    Γ.lookup c = none := by
+  cases hlk : Γ.lookup c with
+  | none => rfl
+  | some q =>
+      exact absurd (hwf.async_of_lookup hlk)
+        (Program.not_mem_asyncChans_of_sync hch hkind)
+
+/-- Kind from absence: a **declared** channel with no buffer entry is sync
+    (the domain clause forces async channels to be buffered). -/
+theorem GammaBufWf.sync_of_lookup_none {prog : Program} {N : ChanId → ℕ}
+    {Γ : ChanState} {c : ChanId} {ch : Chan} (hwf : GammaBufWf prog N Γ)
+    (hch : prog.chanDecl.lookup c = some ch) (hnone : Γ.lookup c = none) :
+    ch.kind = .sync := by
+  cases hkind : ch.kind with
+  | sync => rfl
+  | async =>
+      have hsome := (hwf.1 c).mpr (Program.mem_asyncChans_of_lookup hch hkind)
+      rw [hnone] at hsome
+      exact absurd hsome (by simp)
+
 /-- The structural invariant of a global configuration. -/
 structure Invariants (prog : Program) (N : ChanId → ℕ) (gs : GlobalState) : Prop where
   gamWf : GammaBufWf prog N gs.chan
