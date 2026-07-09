@@ -68,7 +68,9 @@ def primToGlobal : PrimEvent → GlobalLabel
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The llts-composed global system: single local steps lifted directly —
-    G-Tau for hidden (computation) steps, G-Ileave for channel steps. This is
+    G-Tau for hidden (computation) steps, G-Ileave for channel steps, and
+    G-Sync verbatim (it is already stated over `LocalState` offers, not over
+    `AltsTr`, so it needs no unfolding between the two layers). This is
     `|||_p p`, the concrete composition of cor:composition-refinement. -/
 inductive GlobalTrL (prog : Program) (env : FnEnv) :
     GlobalState → GlobalLabel → GlobalState → Prop where
@@ -80,6 +82,15 @@ inductive GlobalTrL (prog : Program) (env : FnEnv) :
       (hchan : (hideLabel l).isChan)
       (h : LocalTr env prog.capacity (gs.localStateOf p) l sp') :
       GlobalTrL prog env gs (glabel (hideLabel l)) (gs.setLocalFrom p sp')
+  | gSyncL {c : ChanId} {ch : Chan} {v : Val} {ss' sr' : LocalState}
+      {gs : GlobalState}
+      (hch : prog.chanDecl.lookup c = some ch) (hkind : ch.kind = .sync)
+      (hΓ : gs.chan.lookup c = none)
+      (hne : ch.sender ≠ ch.receiver)
+      (hs : SendOffer env prog.capacity (gs.localStateOf ch.sender) c v ss')
+      (hr : RecvOffer env prog.capacity (gs.localStateOf ch.receiver) c v sr') :
+      GlobalTrL prog env gs (.sync c v)
+        ((gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr')
 
 /-- The concrete composition as a CSLib `LTS`. -/
 def globalLTSL (prog : Program) (env : FnEnv) : LTS GlobalState GlobalLabel :=
@@ -176,6 +187,7 @@ theorem globalTrL_to_globalTr {gs : GlobalState} {α : GlobalLabel}
   cases h with
   | gTauL hsil hloc => exact .gTau hsil (altsTr_of_localTr hloc)
   | gIleaveL hchan hloc => exact .gIleave hchan (altsTr_of_localTr hloc)
+  | gSyncL hch hkind hΓ hne hs hr => exact .gSync hch hkind hΓ hne hs hr
 
 /-- Multi-step lift of `globalTrL_to_globalTr`: every concrete global run is
     an abstract global run over the identical label sequence. -/
@@ -247,6 +259,8 @@ theorem globalTr_to_globalMTrL {gs : GlobalState} {α : GlobalLabel}
         localMTr_lift_globalMTrL hmtr rfl, ?_⟩
       rw [globalObsTrace_map_glabel_hide, hobs]
       exact obsC_singleton_glabel _ (Or.inr hchan)
+  | gSync hch hkind hΓ hne hs hr =>
+      exact ⟨[.sync _ _], .stepL (.gSyncL hch hkind hΓ hne hs hr) .refl, rfl⟩
 
 /-- Multi-step unfold: every abstract global run is realised by a concrete
     global run with the same observable global trace. -/

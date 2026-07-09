@@ -1,4 +1,5 @@
 import CoreFi.Alts
+import CoreFi.SyncOffers
 
 /-!
 # §5.4.3 Global LTS (glts)
@@ -30,14 +31,23 @@ updated. Consequently:
   `view.lookup c = some …`, cannot fire for a sync channel — it has no buffer
   entry. Sync rendezvous is therefore left entirely to `G-Sync`, deferred to a
   follow-up PR (it needs a structural sync-readiness predicate). This module
-  covers the **asynchronous** fragment: `G-Tau` and `G-Ileave`.
+  was the **asynchronous** fragment: `G-Tau` and `G-Ileave`; `G-Sync` (below)
+  completes the paper's rule set, with readiness matched on the endpoint terms
+  via the `SendOffer`/`RecvOffer` relations of `SyncOffers.lean`. The
+  sync-aware `WellTyped` discipline has landed: bodies may use declared
+  channels of either kind (the async-scoping `chanUsageAsync` field is gone),
+  Wf2's dependency graph carries the sync sender→receiver edges, Wf3 gains
+  the `DefaultsSyncFree` clause (no sync events under default branches — see
+  the Ext-Default/sync tension in `Sync.lean`'s header), and `DeadlockFree`
+  treats a bufferless sync send-offer as a genuine waiting state.
 
 ## Rules (paper Table tab:sos-compose)
 
 * **G-Tau** — lift a silent alts step (`τ̂` or `[b]τ̂`) of one PD; `Γ` unchanged.
 * **G-Ileave** — lift a channel alts step of one PD; `Γ ←` the step's result
   view. The global label erases the guard (`glabel`).
-* **G-Sync** — sync rendezvous; **deferred** (own PR).
+* **G-Sync** — sync rendezvous: both endpoints' offers matched on a declared
+  sync channel, label `c.v`, `Γ` unchanged.
 
 No `G-Restart`: removed with the merged recursive handler (DD-1); the
 grammar-derived loop `μX.(ρ_notified; X)` means a PD never reaches a terminal
@@ -142,6 +152,21 @@ inductive GlobalTr (prog : Program) (env : FnEnv) :
       (h : AltsTr env prog.capacity (gs.localStateOf p) lab sp') :
       GlobalTr prog env gs (glabel lab) (gs.setLocalFrom p sp')
 
+  /-- **G-Sync**: synchronous rendezvous. Both endpoints of a declared sync
+      channel simultaneously offer the send and the receive — readiness is
+      matched on the *terms* (`SendOffer`/`RecvOffer`, `SyncOffers.lean`),
+      since sync channels have no buffer (`c ∉ dom Γ`). The label is the
+      rendezvous event `c.v`; `Γ` is unchanged (offers preserve the view). -/
+  | gSync {c : ChanId} {ch : Chan} {v : Val} {ss' sr' : LocalState}
+      {gs : GlobalState}
+      (hch : prog.chanDecl.lookup c = some ch) (hkind : ch.kind = .sync)
+      (hΓ : gs.chan.lookup c = none)
+      (hne : ch.sender ≠ ch.receiver)
+      (hs : SendOffer env prog.capacity (gs.localStateOf ch.sender) c v ss')
+      (hr : RecvOffer env prog.capacity (gs.localStateOf ch.receiver) c v sr') :
+      GlobalTr prog env gs (.sync c v)
+        ((gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr')
+
 open Cslib in
 /-- The glts as a CSLib `LTS`. -/
 def globalLTS (prog : Program) (env : FnEnv) : LTS GlobalState GlobalLabel :=
@@ -181,8 +206,6 @@ is asynchronous, which is what confines the local `Send`/`Recv` rules to
 async channels — is `GammaBufWf` (`Invariants.lean`), preserved by every
 global rule (`Preservation.lean`).
 
-* **G-Sync** + sync-readiness predicates `SyncSendReady`/`SyncRecvReady`
-  (own PR): the synchronous rendezvous rule.
 * **`cor:composition-refinement`** (`|||p ⊑_T |||A_p`): parameterise this
   composition over the per-PD step relation and instantiate on llts and alts.
 -/
