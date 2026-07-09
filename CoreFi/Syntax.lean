@@ -314,6 +314,14 @@ theorem Program.mem_asyncChans_of_lookup {prog : Program} {c : ChanId}
   refine ⟨Finmap.mem_keys.mpr (Finmap.mem_iff.mpr ⟨_, hlook⟩),
     by simp [asyncFilter, hlook, hkind, ChanKind.isAsync]⟩
 
+/-- A channel declared as sync is not in asyncChans (kind-uniqueness of the
+    declaration lookup). -/
+theorem Program.not_mem_asyncChans_of_sync {prog : Program} {c : ChanId}
+    {ch : Chan} (hlook : prog.chanDecl.lookup c = some ch)
+    (hkind : ch.kind = .sync) :
+    c ∉ prog.asyncChans := by
+  simp [asyncChans, Finset.mem_filter, asyncFilter, hlook, hkind]
+
 -- ───────────────────────────────────────────────────────────────────
 -- Memory helpers (used by Context and Declaration)
 -- ───────────────────────────────────────────────────────────────────
