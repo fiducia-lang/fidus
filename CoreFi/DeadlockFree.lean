@@ -20,14 +20,18 @@ No environment transition rule is added (it would make the theorem trivially
 true whenever an irq channel exists); "idle awaiting the environment" is
 distinguished from deadlock in the conclusion instead.
 
-## Proof structure
+## Proof structure (sync channels first-class — the full glts rule set)
 
-1. **Blocked trichotomy** (`blocked_trichotomy`): a shallowly-guarded process
-   with Wf3-disciplined choices, whose sends all have buffer entries, either
-   `canStep`s, is `terminated`, or *waits on* some channel (`waitsOn` — a
-   ready receive-offer at its enabled frontier). Wf3 exhaustiveness handles
-   plain choices; the default escape recurses into `ρ_d`; sends never block
-   (Send/Loss); the only blocking primitive is an empty-buffer receive.
+1. **Blocked trichotomy** (`blocked_trichotomy`) — now *four* dispositions: a
+   shallowly-guarded process with Wf3-disciplined choices, each of whose
+   mentioned send channels is either buffered within capacity (async) or
+   entry-less (sync), either `canStep`s, is `terminated`, *waits on* a
+   receive (`waitsOn` — a ready receive-offer at its enabled frontier), or
+   holds a ready send-offer on an entry-less channel (`waitsOnSend` — a
+   blocked sync rendezvous sender). Wf3 exhaustiveness handles plain
+   choices; the default escape recurses into `ρ_d`; buffered sends never
+   block (Send/Loss); the blocking primitives are an empty-buffer receive
+   and a bufferless (sync) send.
 2. **Handler shape** (`HandlerShaped`): at every reachable state a declared
    PD's process is `handler` or `k ; handler` with `LocalWf k` — the wrapper
    `μX.(body; X)` is exempt from `recGuarded`, so the metatheory tracks its
@@ -35,14 +39,19 @@ distinguished from deadlock in the conclusion instead.
    the `rvar` tail never terminates). At the loop head the fresh body is
    receive-headed, so a quiet PD always has a ready receive-offer.
 3. **Channel-mention invariant** (`MentionsBounded`): runtime processes
-   mention only channels their declared body mentions — receives certify
-   `dependsOn` edges via `ChanUsageWf`, sends certify buffer entries via
-   `chanUsageAsync` + ΓBufWf.
+   mention only channels their declared body mentions — waits certify
+   declaredness via `ChanUsageWf`, and the channel's *kind* is then read off
+   the invariant: buffered ⇒ async, entry-less ⇒ sync (ΓBufWf's domain
+   clause). No well-typedness field scopes bodies to async channels any
+   more (`chanUsageAsync` removed) — G-Sync is live.
 4. **Main theorem**: if no global transition is enabled, every declared PD
-   waits on some channel with no message available. If none waits on an
-   environment channel, every waited channel has a declared sender, so every
-   PD has a `dependsOn` edge inside `pds` — a cycle in a finite set,
-   contradicting Wf2.
+   waits — receive-side with no message available, or sync-send-side with no
+   buffer entry. If none receive-waits on an environment channel, every wait
+   yields a `dependsOn` edge inside `pds`: receive-waits point at the
+   declared sender, sync send-waits at the declared receiver (the NEW
+   sender→receiver edge of the strengthened Wf2; receivers are always
+   declared, `ChanEndpointsWf`, so sends have no environment case) — a cycle
+   in a finite set, contradicting Wf2.
 -/
 
 namespace CoreFi
@@ -1125,21 +1134,32 @@ theorem deadlock_freedom {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
   · exact Or.inl hstep
   · -- No global step: every declared PD is quiet and therefore waiting.
     right
-    -- Sends of runtime processes always have buffer entries within capacity
-    -- (mention invariant → declared async usage → ΓBufWf).
+    -- Kind-split send bound: every mentioned send channel is declared
+    -- (mention invariant → `ChanUsageWf`); by kind it is either buffered
+    -- within capacity (async, ΓBufWf) or entry-less (sync, ΓBufWf's domain
+    -- clause). The kind is derived from the INVARIANT plus the declaration,
+    -- not from any async-scoping well-typedness field (`chanUsageAsync` is
+    -- gone — bodies may use declared channels of either kind).
     have hsb : ∀ p ∈ prog.pds, ∀ c, mentionsSend c (gs.proc p) →
-        ∃ q, gs.chan.lookup c = some q ∧ q.length ≤ prog.capacity c := by
+        (∃ q, gs.chan.lookup c = some q ∧ q.length ≤ prog.capacity c) ∨
+        gs.chan.lookup c = none := by
       intro p hp c hc
       obtain ⟨⟨pd, hpd, _⟩, hmb⟩ := hdf p hp
       have hcbody : mentionsSend c pd.notifiedBody := by
         have := hmb.1 c hc
         rwa [bodyOf_eq hpd] at this
-      obtain ⟨ch, hch, hkind⟩ := (hwt.chanUsageAsync p pd hpd).1 c hcbody
-      have hasync : c ∈ prog.asyncChans := Program.mem_asyncChans_of_lookup hch hkind
-      obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp ((hinv.gamWf.1 c).mpr hasync)
-      refine ⟨q, hq, ?_⟩
-      have := hinv.gamWf.2 c hasync
-      rwa [ChanState.qlen, hq, Option.getD_some] at this
+      obtain ⟨ch, hch, -⟩ := (hwt.chanUsage p pd hpd).1 c hcbody
+      cases hkind : ch.kind with
+      | async =>
+          left
+          have hasync : c ∈ prog.asyncChans :=
+            Program.mem_asyncChans_of_lookup hch hkind
+          obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp ((hinv.gamWf.1 c).mpr hasync)
+          refine ⟨q, hq, ?_⟩
+          have := hinv.gamWf.2 c hasync
+          rwa [ChanState.qlen, hq, Option.getD_some] at this
+      | sync =>
+          exact Or.inr (hinv.gamWf.lookup_none_of_sync hch hkind)
     -- Every declared PD is quiet: a canStep would lift to a global step.
     have hquiet : ∀ p ∈ prog.pds,
         ¬ canStep prog.capacity (gs.store p) gs.chan (gs.proc p) := by
@@ -1148,48 +1168,70 @@ theorem deadlock_freedom {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
       obtain ⟨l, sp', hstep'⟩ :=
         shaped_localTr_of_canStep (env := env) hwt hshape hc
       exact hstep (globalTr_of_localTr (p := p) hstep')
-    -- Every declared PD waits on some channel, necessarily empty.
-    have hwaits : ∀ p ∈ prog.pds, ∃ c,
-        waitsOn prog.capacity (gs.store p) gs.chan (gs.proc p) c ∧
-        ∀ v q', gs.chan.lookup c ≠ some (v :: q') := by
+    -- Every declared PD waits: on a receive with no message available (for a
+    -- sync receive the buffer is *absent*, which the `≠ some (v :: q')`
+    -- phrasing covers), or on a sync send with no buffer entry — a blocked
+    -- rendezvous sender.
+    have hwaits : ∀ p ∈ prog.pds,
+        (∃ c, waitsOn prog.capacity (gs.store p) gs.chan (gs.proc p) c ∧
+          ∀ v q', gs.chan.lookup c ≠ some (v :: q')) ∨
+        (∃ c, waitsOnSend prog.capacity (gs.store p) gs.chan (gs.proc p) c ∧
+          gs.chan.lookup c = none) := by
       intro p hp
       obtain ⟨hshape, _⟩ := hdf p hp
-      rcases shaped_waits hwt hshape (hquiet p hp)
-          (fun c hc => Or.inl (hsb p hp c hc)) with ⟨c, hw⟩ | ⟨c, hw, hn⟩
-      · refine ⟨c, hw, fun v q' hlk => hquiet p hp ?_⟩
+      rcases shaped_waits hwt hshape (hquiet p hp) (hsb p hp)
+          with ⟨c, hw⟩ | ⟨c, hw, hn⟩
+      · refine Or.inl ⟨c, hw, fun v q' hlk => hquiet p hp ?_⟩
         exact canStep_of_waitsOn _ c hw ⟨v, q', hlk⟩
-      · -- A bufferless send-offer is excluded while `chanUsageAsync` scopes
-        -- every body send to async (buffered) channels.
-        obtain ⟨q, hq, -⟩ := hsb p hp c (waitsOnSend_mentionsSend _ c hw)
-        rw [hn] at hq
-        cases hq
+      · exact Or.inr ⟨c, hw, hn⟩
     by_cases henv : ∃ p ∈ prog.pds, ∃ c,
         waitsOn prog.capacity (gs.store p) gs.chan (gs.proc p) c ∧ prog.envChan c
-    · -- Some PD is parked on an environment channel.
+    · -- Some PD is parked on an environment channel (receiver-side only:
+      -- send-waiters never face the environment — `ChanEndpointsWf` puts
+      -- every declared receiver inside pds).
       obtain ⟨p, hp, c, hw, hec⟩ := henv
       refine ⟨p, hp, c, hw, hec, fun v q' hlk => hquiet p hp ?_⟩
       exact canStep_of_waitsOn _ c hw ⟨v, q', hlk⟩
-    · -- No environment waiter: every waited channel has a declared sender,
-      -- so every PD has a dependency edge inside pds — a cycle, against Wf2.
+    · -- No environment waiter: every waited channel yields a dependency edge
+      -- inside pds — receive-waits point at the declared sender (as before);
+      -- sync send-waits point at the declared receiver, the NEW
+      -- sender→receiver edge of the strengthened Wf2 (`dependsOn`). A finite
+      -- non-empty edge-total set has a cycle, against Wf2.
       exfalso
       push_neg at henv
       have hedge : ∀ p ∈ prog.pds, ∃ q ∈ prog.pds, dependsOn prog p q := by
         intro p hp
-        obtain ⟨c, hw, _⟩ := hwaits p hp
         obtain ⟨_, hmb⟩ := hdf p hp
         obtain ⟨pd, hpd, _⟩ := (hdf p hp).1
-        have hcbody : mentionsRecv c pd.notifiedBody := by
-          have := hmb.2 c (waitsOn_mentionsRecv _ c hw)
-          rwa [bodyOf_eq hpd] at this
-        obtain ⟨ch, hch, hrecv⟩ := (hwt.chanUsage p pd hpd).2 c hcbody
-        have hsender : ch.sender ∈ prog.pds := by
-          by_contra hout
-          exact henv p hp c hw ⟨ch, hch, hout⟩
-        refine ⟨ch.sender, hsender, c, ?_, ?_⟩
-        · simp only [Program.chans]
-          exact Finmap.mem_keys.mpr (Finmap.mem_iff.mpr ⟨_, hch⟩)
-        · simp only [hch]
-          exact ⟨hrecv.symm, trivial⟩
+        rcases hwaits p hp with ⟨c, hw, _⟩ | ⟨c, hw, hnone⟩
+        · -- Receive-wait: edge p → sender(c).
+          have hcbody : mentionsRecv c pd.notifiedBody := by
+            have := hmb.2 c (waitsOn_mentionsRecv _ c hw)
+            rwa [bodyOf_eq hpd] at this
+          obtain ⟨ch, hch, hrecv⟩ := (hwt.chanUsage p pd hpd).2 c hcbody
+          have hsender : ch.sender ∈ prog.pds := by
+            by_contra hout
+            exact henv p hp c hw ⟨ch, hch, hout⟩
+          refine ⟨ch.sender, hsender, c, ?_, ?_⟩
+          · simp only [Program.chans]
+            exact Finmap.mem_keys.mpr (Finmap.mem_iff.mpr ⟨_, hch⟩)
+          · simp only [hch]
+            exact Or.inl ⟨hrecv.symm, trivial⟩
+        · -- Sync send-wait: edge p → receiver(c). The channel is declared
+          -- (mention + `ChanUsageWf`); its kind is sync because it has no
+          -- buffer entry (ΓBufWf's domain clause); its receiver is a
+          -- declared PD (`ChanEndpointsWf`) — no environment case for sends.
+          have hcbody : mentionsSend c pd.notifiedBody := by
+            have := hmb.1 c (waitsOnSend_mentionsSend _ c hw)
+            rwa [bodyOf_eq hpd] at this
+          obtain ⟨ch, hch, hsend⟩ := (hwt.chanUsage p pd hpd).1 c hcbody
+          have hkind : ch.kind = .sync := hinv.gamWf.sync_of_lookup_none hch hnone
+          have hrecvr : ch.receiver ∈ prog.pds := hwt.chanEp c ch hch
+          refine ⟨ch.receiver, hrecvr, c, ?_, ?_⟩
+          · simp only [Program.chans]
+            exact Finmap.mem_keys.mpr (Finmap.mem_iff.mpr ⟨_, hch⟩)
+          · simp only [hch]
+            exact Or.inr ⟨hkind, hsend.symm, trivial⟩
       obtain ⟨pstar, hpstar, hsink⟩ := dag_has_sink prog.pds hne hwt.wf2
       obtain ⟨q, hq, hdep⟩ := hedge pstar hpstar
       exact hsink q hq hdep
