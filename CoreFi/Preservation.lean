@@ -158,6 +158,15 @@ theorem preservation {prog : Program} {env : FnEnv} {gs gs' : GlobalState} {α :
       · rw [heq]; exact hinv.gamWf
       · rw [hins]; exact gammaBufWf_send hinv.gamWf hlk hroom
       · rw [hins]; exact gammaBufWf_recv hinv.gamWf hlk
+  | @gSync c ch v ss' sr' gs hch hkind hΓ hne hs hr =>
+      -- G-Sync is bufferless: both offers preserve the view, so Γ is
+      -- unchanged and the invariant transports directly.
+      refine ⟨?_⟩
+      show GammaBufWf prog prog.capacity
+        (((gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr').chan)
+      rw [show ((gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr').chan
+            = sr'.view from rfl, hr.view_eq]
+      exact hinv.gamWf
 
 /-- All reachable configurations satisfy the invariant. -/
 theorem invariants_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}

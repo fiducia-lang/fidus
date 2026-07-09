@@ -616,6 +616,28 @@ theorem undeclaredSkip_step {prog : Program} {env : FnEnv}
   cases h with
   | gTau _ halts => exact key _ _ _ halts
   | gIleave _ halts => exact key _ _ _ halts
+  | @gSync c ch v ss' sr' gs hch hkind hΓ hne hs hr =>
+      -- An undeclared endpoint would have to offer from `Skip` — impossible.
+      intro q hq
+      by_cases hqr : q = ch.receiver
+      · subst hqr
+        exfalso
+        have hstate : gs.localStateOf ch.receiver
+            = ⟨.skip, gs.store ch.receiver, gs.chan⟩ := by
+          rw [GlobalState.localStateOf, hus _ hq]
+        rw [hstate] at hr
+        exact skip_no_recvOffer hr
+      · rw [(gs.setLocalFrom ch.sender ss').setLocalFrom_proc_ne sr' hqr]
+        by_cases hqs : q = ch.sender
+        · subst hqs
+          exfalso
+          have hstate : gs.localStateOf ch.sender
+              = ⟨.skip, gs.store ch.sender, gs.chan⟩ := by
+            rw [GlobalState.localStateOf, hus _ hq]
+          rw [hstate] at hs
+          exact skip_no_sendOffer hs
+        · rw [gs.setLocalFrom_proc_ne ss' hqs]
+          exact hus q hq
 
 -- ───────────────────────────────────────────────────────────────────
 -- §6 per-observed-label determinism, step 5:
@@ -644,6 +666,7 @@ theorem globalTr_send_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
   cases h with
   | gTau _ _ => simp at hα
   | gIleave _ halts => exact ⟨_, _, _, glabel_send_shape hα, halts, rfl⟩
+  | gSync _ _ _ _ _ _ => simp at hα
 
 /-- **Global per-label determinism, async fragment, send labels**
     (`thm:determinism`, global lift): two global transitions with the same
