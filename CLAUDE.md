@@ -6,7 +6,7 @@ Repo-specific guidance. Read alongside the global `~/.claude/` instructions.
 
 Lean 4 mechanisation of [CoreFi](corefi.pdf), the formal kernel of the Fiducia language. The repo proves:
 
-- **CoreFi metatheory**: subject reduction, preservation, deadlock freedom, refinement, determinism (under appropriate well-formedness conditions Wf1–Wf3).
+- **CoreFi metatheory**: subject reduction, preservation, deadlock freedom, determinism (under appropriate well-formedness conditions Wf1–Wf3).
 - **Translation validity**: CoreFi → UPPAAL XTA is a *timed weak bisimulation*, modulo a value abstraction `α` and an observability projection `obs` (issue #4).
 
 The XTA system produced by the translation is then handed to `verifyta` (out of repo) for actual model checking. **Our trust boundary ends at XTA** — `verifyta` and the execution-side toolchain are not in scope.
@@ -29,7 +29,7 @@ CoreFi's operational semantics, mirrored in code:
 
 - **`localLTS`** (`CoreFi/Llts.lean`) — per-PD local LTS, paper-faithful (reconstructed 2026-06, PR #8). State = `⟨Proc, LocalStore, ChanView⟩` (the paper's `⟨ρ, σ, γ⟩` — γ is part of the *local* state; Send/Loss/Recv are local rules over γ, lifted globally by Ileave). Labels = `Λ^p`: `PrimEvent` (`comp | send | recv | tick`) plus guarded labels `[b]ℓ` (`LocalLabel.gev`; `gmerge` flattens nesting). **There is no τ constructor at all** — τ ∉ Λ^p by definition; structural reductions (`Seq-Skip`, `Rec`, `Guard-T`, `Ext-Default`) fold into the next observable event. Ext-Default's negative premises use the stratified `canStep` (agreement lemma = metatheory-PR obligation). Parameterised by `FnEnv` (opaque `⟦g⟧`) and capacities `N : ChanId → ℕ` (source of truth `Program.capacity`). Expressions/guards are deep-embedded and evaluate over `(σ, γ)`. This design is load-bearing for #4's bisim being one-sided in τs.
 - **`globalLTS`** (`CoreFi/Glts.lean`) — the paper's glts: the llts composed **directly** over the shared channel store `Γ` (paper §Global Composition). State = `GlobalState = (proc, store, Γ)`; a PD's view is `Γ` at step time (G-Coh by construction). Two rules: `ileave` lifts *any* local step — label `liftLabel p l`: guard erased, computation events qualified by their PD (`GlobalLabel.comp p a`), so **Σ_g has no τ** — and `gSync`. This is the **source LTS for translation validity** (#4) and the object of `preservation`, `deadlock_freedom`/`progress` and `global_det`; already a `Cslib.LTS` instance.
-- **`altsLTS`** (`CoreFi/Alts.lean`) and **`AltsGlobalTr`** (`CoreFi/AltsGlts.lean`) — the *archived* line: computation events hidden to τ and collapsed (Hide/Collapse/Seq), then composed. Kept building, with `alts_*` variants of the theorems and the trace equality between the two compositions (`CompositionRefinement.lean`). Its history as the primary glts is branch `alts-glts`, tag `alts-glts-2026-09-23`. Do not extend this line unprompted — the paper no longer presents it.
+- *Archived*: an earlier third layer hid computation events to τ and collapsed them (`altsLTS`), then composed those. It lives only on branch `alts-glts` (tag `alts-glts-2026-09-23`), with `alts_*` variants of the theorems and the trace equality between the two compositions. Do not revive it on `main` unprompted — the paper no longer presents it.
 
 ✅ **Re-alignment complete (PRs #8–#11), G-Sync landed (#22–#23), direct composition primary (glts PRs 1–5, 2026-09):** every module builds on the reconstructed local layer with no sorries; Preservation, Deadlock Freedom and per-label Determinism are stated over `GlobalTr`. DeadlockFree follows the issue #23 decision: `recvHeaded` platform structure closes the quiescent-PD hole, and the conclusion is "enabled transition ∨ some PD waits on an environment channel" (no environment transition rule). Determinism's per-PD discipline bundles (`hdet`, `hsync`) are still hypotheses at `gs`, not yet derived from `WellFormed` at reachable states.
 
@@ -55,7 +55,7 @@ leanprover/cslib (upstream)
 - **Bisim quoted against cslib's `IsWeakBisimulation`**, not redefined. `HasTau` carries τ.
 - **τs on XTA side only.** CoreFi's `localLTS` emits no τ by design; XTA's time-elapse and intermediate chained-edge locations are absorbed by weak bisim. Do **not** lift CoreFi with idle time-elapse transitions.
 - **Translation cases per llts label, not per syntactic construct.** `comp α` / `send c v` / `recv c v` are the three cases (with sync vs async sub-cases on channels). Structural constructs (`seq`, `μX`, `guard`, choice) emit no label of their own — they shape the template's location graph, not its τ-edges.
-- **No CLAUDE.md-driven feature flags.** Use the issues (#1–#4) as the roadmap; the repo's `Refinement.lean`, `Preservation.lean`, etc. are existing metatheory, not in-flight scope.
+- **No CLAUDE.md-driven feature flags.** Use the issues (#1–#4) as the roadmap; the repo's `Preservation.lean`, `DeadlockFree.lean`, etc. are existing metatheory, not in-flight scope.
 
 ## Issue roadmap
 
@@ -79,7 +79,7 @@ leanprover/cslib (upstream)
 |----------|------|
 | What is CoreFi's syntax? | `CoreFi/Syntax.lean` |
 | What does a local PD step look like? | `CoreFi/Llts.lean` |
-| How are channels and PDs composed? | `CoreFi/Glts.lean` (direct); `CoreFi/AltsGlts.lean` (archived alts composition) |
+| How are channels and PDs composed? | `CoreFi/Glts.lean` |
 | What does "well-formed" mean? | `CoreFi/WellFormed.lean`, `CoreFi/Declaration.lean` |
-| Existing metatheory | `CoreFi/Preservation.lean`, `CoreFi/DeadlockFree.lean`, `CoreFi/Determinism.lean` + `DeterminismGlobal.lean` + `Sync.lean` (`global_det`), `CoreFi/SubjectReduction.lean`; alts line: `Refinement.lean`, `CompositionRefinement.lean` |
+| Existing metatheory | `CoreFi/Preservation.lean`, `CoreFi/DeadlockFree.lean`, `CoreFi/Determinism.lean` + `DeterminismGlobal.lean` + `Sync.lean` (`global_det`), `CoreFi/SubjectReduction.lean` |
 | Paper | `corefi.pdf` |
