@@ -49,7 +49,7 @@ Three disjoint classes of quiet-ness for a local state ⟨ρ, σ, γ⟩:
    channel awaiting rendezvous. Locally quiet, resolved (or indicted) at the
    global level: a blocked recv is re-enabled when a sender fills the buffer;
    a configuration of non-terminated, permanently blocked PDs is exactly what
-   thm:deadlock-freedom rules out for well-typed programs.
+   thm:deadlock-freedom rules out for well-formed programs.
 
 ## Rules (paper Table 2, post ✓-removal)
 
