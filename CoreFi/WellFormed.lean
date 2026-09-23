@@ -3,60 +3,40 @@ import Mathlib.Data.Finset.Basic
 import Mathlib.Logic.Relation
 
 /-!
-# §6 Well-Formedness (Wf1–Wf3) + Platform Structure
+# Well-formedness (Wf1–Wf3) and platform structure
 
-Reconstructed for the new local layer, revised per the open-system decision
-(deadlock-freedom hole). The paper's `def:well-formed` is **three checked
-conditions plus platform-structure/by-construction guarantees**:
+The paper's `def:well-formed`: three checked conditions plus by-construction
+facts.
 
 * **Unique endpoints** — by construction (Chan-Async requires p₁ ≠ p₂;
   Chan-Sync requires p₁.pri < p₂.pri).
-* **Wf1** (channel engagement): each channel's sender body has ≥1 send on it
-  (when the sender is a declared PD — environment/irq channels have none),
-  the receiver body ≥1 recv, and `N_c ≥ 1` (async).
-* **Wf2** (acyclic dependency): the channel dependency graph is a DAG. The
-  graph has receiver→sender edges for every channel **plus sender→receiver
-  edges for sync channels** — a blocked rendezvous sender waits on its
-  receiver's readiness. This is a real strengthening of the paper's Wf2
-  (see the `dependsOn` docstring: PAPER FINDING, adopt in §6).
-* **Wf3** (choice partition): per external choice, over the **⊤-guard
-  convention** branches (`branchesOf`: unguarded branches are `[⊤]`-guarded,
-  nested guards merge by conjunction — fixing the old Lean rendering, which
-  ignored unguarded branches and thereby got both disjointness and
-  exhaustiveness wrong): same-head-event branches have mutually exclusive
-  guards; a plain choice is exhaustive; a default choice need not be (ρ_d
-  covers the gap). Branches are **event-headed** (`branchWf`) — Wf3's
-  "branches offering the same event" is only well-defined when a branch's
-  first event is syntax; a bare-`rvar` branch (e.g. `μX. f→(X □ f→X)`) is
-  genuinely nondeterministic after unfolding (determinism audit finding).
-  The "else-continue" idiom `[¬b] X` is sugar for `default X` (paper-side
-  desugaring sentence). Standalone guards are ill-formed outright.
-  **Sync clause** (`DefaultsSyncFree`): branches *directly under a `default`
-  node* never head a sync-channel event — Ext-Default's negative premises
-  are local, and sync readiness (the partner's offer) is the one enabledness
-  fact the local semantics cannot see. Notified heads are plain choices
-  (`recvHeaded`), so sync receives at the dispatch level are unaffected; see
-  `defaultSyncFree` for the full scope analysis and the rejected MicroKit
-  alternative reading.
+* **Wf1** (channel engagement): the sender body has a send on the channel
+  (when the sender is a declared PD — interrupt channels have no sender
+  body), the receiver body a receive, and `N_c ≥ 1` for async channels.
+* **Wf2** (acyclic dependency): the wait relation `dependsOn` — receiver →
+  sender for every channel, sender → receiver for sync channels, since a
+  rendezvous sender waits on its partner — is acyclic.
+* **Wf3** (choice partition): over the ⊤-guard-convention branches of each
+  external choice (`branchesOf`: unguarded branches are `[⊤]`-guarded, nested
+  guards merge by conjunction), branches with the same head event have
+  mutually exclusive guards; a plain choice is exhaustive; a default choice
+  need not be. Branches are event-headed (`branchWf`), which is what makes
+  "the same event" well-defined and keeps determinism after μ-unfolding.
+  Standalone guards are ill-formed. **Sync clause** (`DefaultsSyncFree`):
+  branches directly under a `default` never head a sync-channel event, since
+  Ext-Default's negative premises are local and sync readiness is not.
 
-## Platform structure (§4 Entry Points — MicroKit)
+## Platform structure (entry points)
 
-Not Wf conditions but the platform contract, enforced by the entry-point
-grammar paper-side and carried as by-construction fields here (the seam that
-a future explicit platform semantics — kernel model, scheduling — replaces
-when re-targeting):
+Not Wf conditions but the MicroKit contract, enforced by the entry-point
+grammar and carried here as by-construction facts:
 
 * **Receive-headed dispatch** (`recvHeaded`): every notified body begins with
-  its receive events — `notified(channel)` is invoked *with* the fired
-  channel. Closes the DF hole: no PD can be silently quiescent.
-* **Run-once, receive-free `init`** (`InitRecvFree`).
-* The handler loop `handler = μX.(notifiedBody; X)` (in `Syntax.lean`).
+  its receive events, so no PD is ever silently quiescent.
+* **Receive-free `init`** (`InitRecvFree`), run once.
+* The handler loop `handler = μX.(notifiedBody; X)` (`Syntax.lean`).
 
-Conditions are stated on **`notifiedBody`**; guards are `BExpr` over `(σ, γ)`.
-
-The old Lean-only Wf4 (single-recv, recv-free body) remains dropped — it
-contradicted the drain idiom (DD-1). `recvHeaded` keeps only its sound half:
-the *head* must be receives; drain loops live after the initial receive.
+Conditions are stated on `notifiedBody`; guards are `BExpr` over `(σ, γ)`.
 -/
 
 namespace CoreFi
@@ -122,21 +102,12 @@ def Wf1 (prog : Program) : Prop :=
     waits for the sender to produce). A **sync** channel *additionally*
     contributes the **sender→receiver** edge: a synchronous send is a
     rendezvous, so a sender whose partner is not at its matching receive is a
-    genuine *waiting* state — a wait the receiver→sender-only graph cannot
-    see.
-
-    **PAPER FINDING (Wf2 must be strengthened; adopt in §6).** The paper's
-    dependency graph draws only receiver→sender edges. That suffices for the
-    async fragment (a buffered send never blocks: Send fires with room, Loss
-    at capacity), but once G-Sync is in the rule set a blocked sync *sender*
-    is a third blocking primitive, and deadlock freedom's DAG argument needs
-    its wait edges. Note the 2-PD pure-sync-send *cycle* (p sync-sends to q
-    and q sync-sends to p) is already excluded by Chan-Sync's priority order
-    (p₁.pri < p₂.pri totally orders the endpoints), but **mixed** cycles
-    threading a sync sender-wait through async receiver-waits (e.g. p
-    sync-sends to q while q async-receives from p) are invisible to the old
-    graph and genuinely deadlock. Wf2 over the extended graph rules them out;
-    the mechanised `deadlock_freedom` consumes exactly these edges. -/
+    genuine *waiting* state — a wait the receiver→sender edges alone cannot
+    see. Buffered sends never block (Send with room, Loss at capacity), so
+    async channels need no sender edge; a pure sync cycle is already excluded
+    by Chan-Sync's priority order, but a mixed cycle threading a sync
+    sender-wait through async receiver-waits genuinely deadlocks, and the
+    sender edges are what let `deadlock_freedom` rule it out. -/
 def dependsOn (prog : Program) (p q : PDId) : Prop :=
   ∃ c ∈ prog.chans,
     match prog.chanDecl.lookup c with
@@ -199,15 +170,12 @@ def branchesExhaustive (bs : List (BExpr × Proc)) : Prop :=
 mutual
 
 /-- Per-node choice well-formedness (Wf3), deep. A standalone guard is
-    ill-formed outright (`.guard → False` — it would permanently block when
-    false, with no rule to rescue it; this subsumes the old
-    `noStandaloneGuard`). A plain external choice must be disjoint and
-    exhaustive over its ⊤-convention branches; a default choice need only be
-    disjoint (ρ_d covers the gap). Branches themselves must be *event-headed*
-    (`branchWf`): Wf3's "branches offering the same event" is only well-defined
-    when each branch's first event is syntax (determinism audit
-    finding — a bare-`rvar` branch is genuinely nondeterministic after
-    μ-unfolding). -/
+    ill-formed (it would block for ever once false). A plain external choice
+    is disjoint and exhaustive over its ⊤-convention branches; a default
+    choice need only be disjoint (ρ_d covers the gap). Branches are
+    event-headed (`branchWf`): "branches offering the same event" is only
+    well-defined when a branch's first event is syntax, and a bare-`rvar`
+    branch is genuinely nondeterministic after μ-unfolding. -/
 def choicesWf : Proc → Prop
   | .skip | .div | .rvar _       => True
   | .seq ρ₁ ρ₂                   => choicesWf ρ₁ ∧ choicesWf ρ₂
@@ -256,8 +224,8 @@ def Wf3 (prog : Program) : Prop :=
     is fine), plain external choices anywhere, and sync events in sequences,
     under guards, in loop bodies, and in the default escape `ρ_d` itself.
 
-    **Rationale** (design decision, G-Sync follow-up): Ext-Default's negative
-    premises `¬ canStep` are sound only over *locally decidable* enabledness,
+    **Rationale.** Ext-Default's negative premises `¬ canStep` are sound
+    only over *locally decidable* enabledness,
     and sync readiness — the rendezvous partner's offer — is the one
     enabledness fact the local semantics cannot see: a sync-headed branch
     never `canStep`s (sync channels have no buffer entry) even when its
@@ -267,19 +235,14 @@ def Wf3 (prog : Program) : Prop :=
     "nothing *locally visible* enabled". The clause restores "locally stuck ⇒
     globally stuck" for the escape's negative premises.
 
-    **Considered and rejected alternative** (recorded so the paper edit can
-    cite both readings): the MicroKit reading — `default` *means* "nothing
-    locally pending", firing it while a sync partner waits is intended
-    semantics, and the default-vs-G-Sync race is accepted as real
-    nondeterminism (to be managed by an explicit hypothesis).
-    Rejected in favour of the discipline above.
+    The alternative reading — `default` means "nothing locally pending", and
+    the default-versus-G-Sync race is accepted as nondeterminism — is not
+    taken.
 
-    **Consumers**: Ext-Default soundness and the determinism development —
-    this clause is what makes a branch offer under a default impossible on a
-    sync channel (`no_branch_sendOffer_sync`, `SyncDeterminismWf.lean`), the
-    branch-vs-default offer clash that determinism of `G-Sync` must exclude. The
-    deadlock-freedom proof itself does not consume it; it is kept as adopted
-    design, and the paper's Wf3 gains the clause. -/
+    **Consumers**: the determinism development — this clause is what makes a
+    branch offer under a default impossible on a sync channel
+    (`no_branch_sendOffer_sync`, `SyncDeterminismWf.lean`). The
+    deadlock-freedom proof does not consume it. -/
 def defaultSyncFree (isSync : ChanId → Prop) : Proc → Prop
   | .skip | .div | .rvar _      => True
   | .seq ρ₁ ρ₂                  => defaultSyncFree isSync ρ₁ ∧ defaultSyncFree isSync ρ₂
@@ -369,9 +332,7 @@ def recvFree : Proc → Prop
 /-- Receives occur only in `notified`, never in the constructor: `init` is
     receive-free. A platform invariant from MicroKit — a receive needs a
     delivered notification, impossible during the boot-time constructor phase.
-    This is the always-true part of the old Wf4 observation (the receive-choice
-    *shape* of the body is **not** enforced — it would contradict the drain
-    idiom). Sends in `init` are allowed: they populate the initial buffer state
+    Sends in `init` are allowed: they populate the initial buffer state
     Γ₀, which the global model supports. Stated as well-formedness rather than
     grammar because forbidding only receives (not sends) in `init` would need a
     separate restricted process type. -/
@@ -414,11 +375,9 @@ structure WellFormed (prog : Program) : Prop where
   /-- Declared `ch.id` matches the lookup key. -/
   chanDeclIdWf : ∀ c ch, prog.chanDecl.lookup c = some ch → ch.id = c
   /-- Wf3's sync clause: default choices never head sync-channel events
-      (`DefaultsSyncFree` — Ext-Default's negative premises are local, sync
-      readiness is global; see the `defaultSyncFree` docstring). Replaces the
-      old `chanUsageAsync` field, which scoped every body to async channels
-      and made G-Sync vacuous: bodies may now use declared channels of
-      *either* kind (declaredness itself comes from `chanUsage`). -/
+      (`DefaultsSyncFree`; see the `defaultSyncFree` docstring). Bodies may
+      use declared channels of either kind; declaredness comes from
+      `chanUsage`. -/
   defaultsSyncFree : DefaultsSyncFree prog
 
 end CoreFi
