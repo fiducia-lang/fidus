@@ -32,10 +32,10 @@ default choice one of whose branches is *offering* a sync event.
 
 **Resolution (decided Yan, 2026-07)**: the Wf restriction is adopted — no
 sync events under default-choice branches (`defaultSyncFree` /
-`DefaultsSyncFree`, a `WellTyped` field; see its docstring in
-`WellTyped.lean` for the scope analysis — notified heads are *plain* choices
+`DefaultsSyncFree`, a `WellFormed` field; see its docstring in
+`WellFormed.lean` for the scope analysis — notified heads are *plain* choices
 and unaffected — and for the considered-and-rejected MicroKit reading,
-default = "nothing **locally** enabled"). At well-typed programs the clause
+default = "nothing **locally** enabled"). At well-formed programs the clause
 is what discharges `SyncBranchDisjoint`'s clauses 3–4 below. The
 mechanised consequence stands regardless: an offer does **not** imply
 `canStep`, so `Determinism.lean`'s trick of killing branch-vs-default
@@ -776,7 +776,7 @@ theorem global_det_sync {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
     disciplines at `gs`. -/
 theorem global_det {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {α : GlobalLabel}
-    (hwt : WellTyped prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
+    (hwf : WellFormed prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
     (hdet : ∀ p ∈ prog.pds,
       BranchDisjointObs (env := env) (N := prog.capacity) (gs.proc p) ∧
       LocalWf (gs.proc p) ∧ BranchHeaded (gs.proc p))
@@ -788,8 +788,8 @@ theorem global_det {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
   cases α with
   | tau => exact (globalTr_tau_inv h₁ rfl).elim
   | comp q a => exact global_det_comp hus hdet h₁ h₂
-  | send c v => exact global_det_send hwt hdf hus hdet h₁ h₂
-  | recv c v => exact global_det_recv hwt hdf hus hdet h₁ h₂
+  | send c v => exact global_det_send hwf hdf hus hdet h₁ h₂
+  | recv c v => exact global_det_recv hwf hdf hus hdet h₁ h₂
   | sync c v => exact global_det_sync hsync h₁ h₂
 
 -- ── The same results over the alts-composed glts ─────────────────────
@@ -816,7 +816,7 @@ theorem alts_globalTr_sync_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalSt
 /-- **Global per-label determinism, sync labels**: two rendezvous on the same
     channel with the same value from one configuration coincide, given the
     sync branch discipline at both endpoints. (Discharging the discipline
-    from `WellTyped` at reachable states is the follow-up tracked in issue
+    from `WellFormed` at reachable states is the follow-up tracked in issue
     #21's road map, mirroring the async treatment.) -/
 theorem alts_global_det_sync {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {c : ChanId} {v : Val}

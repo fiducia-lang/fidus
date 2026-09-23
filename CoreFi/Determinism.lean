@@ -1,5 +1,5 @@
 import CoreFi.Llts
-import CoreFi.WellTyped
+import CoreFi.WellFormed
 
 /-!
 # §6 Determinism (thm:determinism, local ingredient)

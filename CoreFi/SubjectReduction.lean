@@ -1,5 +1,5 @@
 import CoreFi.Llts
-import CoreFi.WellTyped
+import CoreFi.WellFormed
 
 /-!
 # §6 Subject Reduction — the local well-formedness bundle is preserved
@@ -293,7 +293,7 @@ end
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The local well-formedness bundle at a state: closed, μ-guarded, μ-closed,
-    with Wf3's choice discipline. Established at the handler by well-typedness
+    with Wf3's choice discipline. Established at the handler by well-formedness
     and preserved by every step (`localWf_preserved`). -/
 def LocalWf (ρ : Proc) : Prop :=
   ρ.closed ∧ ρ.allMuGuarded ∧ ρ.musClosed ∧ choicesWf ρ
