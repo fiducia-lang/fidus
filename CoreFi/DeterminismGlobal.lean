@@ -1,5 +1,5 @@
 import CoreFi.AltsGlts
-import CoreFi.WellTyped
+import CoreFi.WellFormed
 import CoreFi.Determinism
 import CoreFi.DeadlockFree
 
@@ -68,7 +68,7 @@ a choice-resolving hidden step stays an explicit (unobservable)
 Collapse/Collapse-G big-step, and each resolved branch fires its events
 from a different state. A strengthened (Wf3) — computation-headed branches
 guard-exclusive with every sibling — is then needed only to guarantee
-committedness holds everywhere in well-typed programs (keeping the
+committedness holds everywhere in well-formed programs (keeping the
 abstraction maximally collapsed) and for the trace-level "same inputs,
 same outputs" reading; the per-label theorem no longer depends on it.
 
@@ -756,7 +756,7 @@ theorem alts_globalTr_send_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalSt
     the theorem as stated isolates the routing + per-label argument. -/
 theorem alts_global_det_send {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {c : ChanId} {v : Val}
-    (hwt : WellTyped prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
+    (hwf : WellFormed prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
     (hdet : ∀ p ∈ prog.pds,
       BranchDisjointObs (env := env) (N := prog.capacity) (gs.proc p) ∧
       LocalWf (gs.proc p) ∧ BranchHeaded (gs.proc p))
@@ -780,7 +780,7 @@ theorem alts_global_det_send {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : Gl
     have hbody : mentionsSend c pd.notifiedBody := by
       have := hmb.1 c hm
       rwa [bodyOf_eq hpd] at this
-    exact ⟨hp, (hwt.chanUsage p pd hpd).1 c hbody⟩
+    exact ⟨hp, (hwf.chanUsage p pd hpd).1 c hbody⟩
   obtain ⟨hp₁, ch₁, hch₁, hs₁⟩ := hsender p₁ lab₁ sp₁ hsh₁ halts₁
   obtain ⟨hp₂, ch₂, hch₂, hs₂⟩ := hsender p₂ lab₂ sp₂ hsh₂ halts₂
   have hch : ch₁ = ch₂ := by
@@ -887,7 +887,7 @@ theorem global_det_comp {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
     `local_det_obs` then forces the same successor. -/
 theorem global_det_send {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {c : ChanId} {v : Val}
-    (hwt : WellTyped prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
+    (hwf : WellFormed prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
     (hdet : ∀ p ∈ prog.pds,
       BranchDisjointObs (env := env) (N := prog.capacity) (gs.proc p) ∧
       LocalWf (gs.proc p) ∧ BranchHeaded (gs.proc p))
@@ -906,7 +906,7 @@ theorem global_det_send {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
     have hbody : mentionsSend c pd.notifiedBody := by
       have := hmb.1 c hm
       rwa [bodyOf_eq hpd] at this
-    exact ⟨hp, (hwt.chanUsage p pd hpd).1 c hbody⟩
+    exact ⟨hp, (hwf.chanUsage p pd hpd).1 c hbody⟩
   obtain ⟨hp₁, ch₁, hch₁, hs₁⟩ := hsender p₁ l₁ sp₁ hb₁ hloc₁
   obtain ⟨hp₂, ch₂, hch₂, hs₂⟩ := hsender p₂ l₂ sp₂ hb₂ hloc₂
   have hch : ch₁ = ch₂ := by
@@ -923,7 +923,7 @@ theorem global_det_send {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
     as for sends, with routing to `c`'s unique declared receiver. -/
 theorem global_det_recv {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {c : ChanId} {v : Val}
-    (hwt : WellTyped prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
+    (hwf : WellFormed prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
     (hdet : ∀ p ∈ prog.pds,
       BranchDisjointObs (env := env) (N := prog.capacity) (gs.proc p) ∧
       LocalWf (gs.proc p) ∧ BranchHeaded (gs.proc p))
@@ -942,7 +942,7 @@ theorem global_det_recv {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
     have hbody : mentionsRecv c pd.notifiedBody := by
       have := hmb.2 c hm
       rwa [bodyOf_eq hpd] at this
-    exact ⟨hp, (hwt.chanUsage p pd hpd).2 c hbody⟩
+    exact ⟨hp, (hwf.chanUsage p pd hpd).2 c hbody⟩
   obtain ⟨hp₁, ch₁, hch₁, hr₁⟩ := hreceiver p₁ l₁ sp₁ hb₁ hloc₁
   obtain ⟨hp₂, ch₂, hch₂, hr₂⟩ := hreceiver p₂ l₂ sp₂ hb₂ hloc₂
   have hch : ch₁ = ch₂ := by

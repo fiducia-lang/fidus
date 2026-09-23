@@ -136,7 +136,7 @@ def TauStep (env : FnEnv) (N : ChanId → ℕ) (s s' : LocalState) : Prop :=
     Absorption is restricted to committed steps, so **absorbing a hidden
     step never resolves a choice**: a choice-resolving τ must be taken as
     an explicit big-step τ̂ (Collapse), which is where the choice visibly
-    resolves at the alts level. In well-typed programs whose choice guards
+    resolves at the alts level. In well-formed programs whose choice guards
     partition the state space (at most one branch enabled per state — all
     paper examples), every hidden step is committed and absorption is as
     aggressive as the unrestricted rules. -/

@@ -9,7 +9,7 @@ import CoreFi.Refinement
 import CoreFi.CompositionRefinement
 import CoreFi.Glts
 import CoreFi.AltsGlts
-import CoreFi.WellTyped
+import CoreFi.WellFormed
 import CoreFi.Invariants
 import CoreFi.Preservation
 import CoreFi.Determinism
@@ -69,7 +69,7 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/CompositionRefinement` | archived | The two compositions have the same observable-trace set (`composition_traces_eq`) |
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
-| `CoreFi/WellTyped` | §6 def:well-typed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)); structural by-construction facts. Wf4 dropped (incompatible with the drain idiom; not in paper) |
+| `CoreFi/WellFormed` | §6 def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)); structural by-construction facts. Wf4 dropped (incompatible with the drain idiom; not in paper) |
 | `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
 | `CoreFi/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every `GlobalTr` rule (`preservation`, `invariants_reachable`); `alts_*` variants |
 | `CoreFi/Determinism` | thm:determinism (local) | `local_det`: observable-label determinism from Wf3 branch disjointness |
