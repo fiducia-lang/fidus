@@ -29,8 +29,8 @@ Proved by induction on `LocalTr`, using:
   mutually exclusive.
 
 Remaining: the syntactic Wf3 → `BranchDisjointProc` bridge (deriving the
-semantic disjointness from `branchesDisjoint` over headed branches), and the
-alts/glts lift of per-label determinism.
+semantic disjointness from `branchesDisjoint` over headed branches); the
+global lift is in `DeterminismGlobal.lean` and `Sync.lean`.
 -/
 
 namespace CoreFi

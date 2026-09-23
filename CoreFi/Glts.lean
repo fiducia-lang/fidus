@@ -30,9 +30,9 @@ new `Γ` (`setLocalFrom`). (G-Coh) therefore holds by construction.
   `Γ` unchanged.
 
 Computation events are labels of the glts, not hidden behind `τ`: the paper's
-Σ_g has no silent event. The label constructor `GlobalLabel.tau` exists only
-for the *alts-composed* glts of `AltsGlts.lean` (the archived line, branch
-`alts-glts`), which the direct composition never emits.
+Σ_g has no silent event, and neither has `GlobalLabel`. The earlier line that
+hid computation events and composed the abstracted local LTSs is archived on
+branch `alts-glts` (tag `alts-glts-2026-09-23`).
 -/
 
 namespace CoreFi
@@ -113,12 +113,8 @@ theorem GlobalState.setLocalFrom_localStateOf_self
 
 /-- Global event alphabet `Σ_g` (def:global-lts): the local events of every
     PD — computation events qualified by their PD, asynchronous channel
-    events — and the synchronous rendezvous labels `c.v`.
-
-    `tau` is **not** in the paper's Σ_g and is never emitted by `GlobalTr`; it
-    is retained only for the alts-composed glts (`AltsGlts.lean`). -/
+    events — and the synchronous rendezvous labels `c.v`. No silent label. -/
 inductive GlobalLabel : Type where
-  | tau                          : GlobalLabel
   | comp (p : PDId) (a : Var)    : GlobalLabel
   | send (c : ChanId) (v : Val)  : GlobalLabel
   | recv (c : ChanId) (v : Val)  : GlobalLabel
@@ -156,10 +152,7 @@ def liftLabel (p : PDId) (l : LocalLabel) : GlobalLabel :=
 @[simp] theorem liftLabel_gev_recv (p : PDId) (b : BExpr) (c : ChanId) (v : Val) :
     liftLabel p (.gev b (.recv c v)) = .recv c v := rfl
 
-/-- The lift never produces `tau` or a rendezvous label. -/
-theorem liftLabel_ne_tau (p : PDId) (l : LocalLabel) : liftLabel p l ≠ .tau := by
-  rcases l with ℓ | ⟨b, ℓ⟩ <;> rcases ℓ with a | ⟨c, v⟩ | ⟨c, v⟩ <;> simp [liftLabel, LocalLabel.base]
-
+/-- The lift never produces a rendezvous label. -/
 theorem liftLabel_ne_sync (p : PDId) (l : LocalLabel) (c : ChanId) (v : Val) :
     liftLabel p l ≠ .sync c v := by
   rcases l with ℓ | ⟨b, ℓ⟩ <;> rcases ℓ with a | ⟨c', v'⟩ | ⟨c', v'⟩ <;>
@@ -217,12 +210,6 @@ open Cslib in
 /-- The glts as a CSLib `LTS`. -/
 def globalLTS (prog : Program) (env : FnEnv) : LTS GlobalState GlobalLabel :=
   ⟨GlobalTr prog env⟩
-
-open Cslib in
-/-- CSLib's silent label for `GlobalLabel`. Only the alts-composed glts
-    (`AltsGlts.lean`) ever emits it; the direct composition has no silent
-    step. -/
-instance : HasTau GlobalLabel := ⟨.tau⟩
 
 /-- A local step of any PD is a global transition. -/
 theorem globalTr_of_localTr {prog : Program} {env : FnEnv} {gs : GlobalState}

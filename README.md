@@ -19,11 +19,9 @@ The mechanisation covers:
   configuration of a well-formed system has an enabled transition or awaits
   the environment), per-label Determinism (computation, send, recv and sync
   labels), and Subject Reduction at the local level
-- The abstracted local LTS (alts: Hide/Collapse/Seq big-steps), the
-  alts-composed glts and their results (`alts_*`), kept alongside with the
-  proof that the two compositions have the same observable traces
-  (`CompositionRefinement.lean`); the line with the alts composition as the
-  primary glts is archived on branch `alts-glts` (tag `alts-glts-2026-09-23`)
+- An earlier line with an abstracted local LTS (alts) and a glts composed
+  from it is archived on branch `alts-glts` (tag `alts-glts-2026-09-23`) and
+  is not part of `main`
 
 The development has no `sorry`s; the theorems depend only on Lean's three
 standard axioms.
