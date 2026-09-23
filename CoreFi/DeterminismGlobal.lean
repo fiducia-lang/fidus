@@ -1,4 +1,4 @@
-import CoreFi.Glts
+import CoreFi.AltsGlts
 import CoreFi.WellTyped
 import CoreFi.Determinism
 import CoreFi.DeadlockFree
@@ -598,7 +598,7 @@ theorem undeclaredSkip_init (prog : Program) (initStore : InitStoreFn)
     impossible (`skip_no_altsTr`). -/
 theorem undeclaredSkip_step {prog : Program} {env : FnEnv}
     {gs gs' : GlobalState} {α : GlobalLabel}
-    (h : GlobalTr prog env gs α gs') (hus : UndeclaredSkip prog gs) :
+    (h : AltsGlobalTr prog env gs α gs') (hus : UndeclaredSkip prog gs) :
     UndeclaredSkip prog gs' := by
   have key : ∀ (p₀ : PDId) (lab : AltsLabel) (sp' : LocalState),
       AltsTr env prog.capacity (gs.localStateOf p₀) lab sp' →
@@ -658,7 +658,7 @@ theorem glabel_send_shape {lab : AltsLabel} {c : ChanId} {v : Val}
     alts big-step whose label is the (possibly guarded) send. -/
 theorem globalTr_send_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} {c : ChanId} {v : Val}
-    (h : GlobalTr prog env gs α gs') (hα : α = .send c v) :
+    (h : AltsGlobalTr prog env gs α gs') (hα : α = .send c v) :
     ∃ (p : PDId) (lab : AltsLabel) (sp' : LocalState),
       (lab = .ev (.send c v) ∨ ∃ b, lab = .gev b (.send c v)) ∧
       AltsTr env prog.capacity (gs.localStateOf p) lab sp' ∧
@@ -694,8 +694,8 @@ theorem global_det_send {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
     (hdet : ∀ p ∈ prog.pds,
       BranchDisjointObs (env := env) (N := prog.capacity) (gs.proc p) ∧
       LocalWf (gs.proc p) ∧ BranchHeaded (gs.proc p))
-    (h₁ : GlobalTr prog env gs (.send c v) gs₁)
-    (h₂ : GlobalTr prog env gs (.send c v) gs₂) : gs₁ = gs₂ := by
+    (h₁ : AltsGlobalTr prog env gs (.send c v) gs₁)
+    (h₂ : AltsGlobalTr prog env gs (.send c v) gs₂) : gs₁ = gs₂ := by
   obtain ⟨p₁, lab₁, sp₁, hsh₁, halts₁, rfl⟩ := globalTr_send_inv h₁ rfl
   obtain ⟨p₂, lab₂, sp₂, hsh₂, halts₂, rfl⟩ := globalTr_send_inv h₂ rfl
   -- Routing: each stepping PD is declared (else its process is Skip, which
