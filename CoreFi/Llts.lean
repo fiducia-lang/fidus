@@ -5,8 +5,8 @@ import Cslib.Foundations.Semantics.LTS.Basic
 # §5.3 Local Labelled Transition System (llts)
 
 Paper-faithful local LTS for a single protection domain (def:local-automaton,
-def:local-store, Tables 1–2), reconstructed per the re-alignment (PR #8) and
-the ✓-removal decision (Yan, 2026-06-12; see below).
+def:local-store, Tables 1–2), reconstructed per the re-alignment and
+the ✓-removal decision (2026-06-12; see below).
 
 ## Local state (def:local-store)
 
@@ -21,8 +21,7 @@ the ✓-removal decision (Yan, 2026-06-12; see below).
 λ  ::= ℓ | [b]ℓ                  (LocalLabel, the paper's Λ^p)
 ```
 
-Neither τ **nor ✓** exists in the label set (✓-removal decided Yan,
-2026-06-12, superseding audit items B2/C6/D1 and questions Q1/Q2):
+Neither τ **nor ✓** exists in the label set (✓-removal decided 2026-06-12, superseding audit items B2/C6/D1 and questions Q1/Q2):
 
 * τ ∉ Λ^p — every structural reduction (Seq-Term, Rec, Guard-T, Ext-Default)
   folds into the first event of its continuation; no τ exists at any level.
@@ -256,7 +255,7 @@ def canStep (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Pr
     ✓-replacement (termination is a predicate, not an event). State-dependent:
     `[b] Skip` is terminated when b holds; `(ρ₁ □ ρ₂) default Skip` is
     terminated when both branches are stuck (stratified default — the
-    "nothing enabled → done" exit idiom; decided Yan, 2026-06-12). Plain
+    "nothing enabled → done" exit idiom; decided 2026-06-12). Plain
     external choice never terminates: termination through a choice goes only
     via the default escape. -/
 def terminated (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Prop

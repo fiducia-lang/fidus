@@ -1,7 +1,7 @@
 import CoreFi.Llts
 
 /-!
-# G-Sync readiness offers — the low layer (issue #18)
+# G-Sync readiness offers — the low layer
 
 **Layering.** This file holds the *bare* sync-readiness relations `SendOffer`
 and `RecvOffer` together with their view-preservation lemmas (`view_eq`) and

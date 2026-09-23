@@ -5,7 +5,7 @@ import Mathlib.Logic.Relation
 /-!
 # §6 Well-Formedness (Wf1–Wf3) + Platform Structure
 
-Reconstructed for the new local layer, revised per manuscripts issue #23
+Reconstructed for the new local layer, revised per the open-system decision
 (deadlock-freedom hole). The paper's `def:well-formed` is **three checked
 conditions plus platform-structure/by-construction guarantees**:
 
@@ -99,7 +99,7 @@ def bodyOf (prog : Program) (p : PDId) : Proc :=
   (prog.pdDecl.lookup p).map (·.notifiedBody) |>.getD .skip
 
 /-- Environment-sourced (interrupt) channel: its declared sender is not a PD.
-    The paper's open-system assumption made explicit (issue #23): `irq?n`
+    The paper's open-system assumption made explicit: `irq?n`
     events arrive on channels whose sender is the environment (hardware),
     which is not modelled and may fire at any time. -/
 def Program.envChan (prog : Program) (c : ChanId) : Prop :=
@@ -205,7 +205,7 @@ mutual
     exhaustive over its ⊤-convention branches; a default choice need only be
     disjoint (ρ_d covers the gap). Branches themselves must be *event-headed*
     (`branchWf`): Wf3's "branches offering the same event" is only well-defined
-    when each branch's first event is syntax (issues #23 / determinism audit
+    when each branch's first event is syntax (determinism audit
     finding — a bare-`rvar` branch is genuinely nondeterministic after
     μ-unfolding). -/
 def choicesWf : Proc → Prop
@@ -256,7 +256,7 @@ def Wf3 (prog : Program) : Prop :=
     is fine), plain external choices anywhere, and sync events in sequences,
     under guards, in loop bodies, and in the default escape `ρ_d` itself.
 
-    **Rationale** (decided Yan, issue #18 follow-up): Ext-Default's negative
+    **Rationale** (design decision, G-Sync follow-up): Ext-Default's negative
     premises `¬ canStep` are sound only over *locally decidable* enabledness,
     and sync readiness — the rendezvous partner's offer — is the one
     enabledness fact the local semantics cannot see: a sync-headed branch
@@ -300,7 +300,7 @@ def DefaultsSyncFree (prog : Program) : Prop :=
   ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
     defaultSyncFree (fun c => c ∈ prog.syncChans) pd.notifiedBody
 
--- ── Platform structure: receive-headed entry points (issue #23) ──────
+-- ── Platform structure: receive-headed entry points ──────
 
 /-- **Platform structure (MicroKit), not a Wf condition**: the notified body
     is *receive-headed* — its top level is an external choice of unguarded
@@ -391,7 +391,7 @@ structure WellFormed (prog : Program) : Prop where
   wf3 : Wf3 prog
   -- ── Platform structure (§4 Entry Points — MicroKit) ──
   /-- Every notified body is receive-headed: the `notified(channel)` dispatch
-      shape, enforced by the entry-point grammar (issue #23). -/
+      shape, enforced by the entry-point grammar. -/
   recvHeadedBodies : RecvHeadedBodies prog
   /-- Receives occur only in `notified`, never in `init` (a receive needs a
       delivered notification, impossible during the boot-time constructor). -/
