@@ -11,6 +11,7 @@ import CoreFi.Preservation
 import CoreFi.Determinism
 import CoreFi.DeterminismGlobal
 import CoreFi.DeterminismWf
+import CoreFi.SyncDeterminismWf
 import CoreFi.SubjectReduction
 import CoreFi.DeadlockFree
 import CoreFi.Sync
