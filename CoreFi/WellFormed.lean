@@ -3,10 +3,10 @@ import Mathlib.Data.Finset.Basic
 import Mathlib.Logic.Relation
 
 /-!
-# §6 Well-Typedness (Wf1–Wf3) + Platform Structure
+# §6 Well-Formedness (Wf1–Wf3) + Platform Structure
 
 Reconstructed for the new local layer, revised per the paper's tracker
-(deadlock-freedom hole). The paper's `def:well-typed` is **three checked
+(deadlock-freedom hole). The paper's `def:well-formed` is **three checked
 conditions plus platform-structure/by-construction guarantees**:
 
 * **Unique endpoints** — by construction (Chan-Async requires p₁ ≠ p₂;
@@ -276,7 +276,7 @@ def Wf3 (prog : Program) : Prop :=
 
     **Consumers**: Ext-Default soundness and the determinism development —
     this clause is what discharges `Sync.lean`'s `SyncBranchDisjoint` clauses
-    3–4 (branch-vs-default offer clashes) at well-typed programs. The
+    3–4 (branch-vs-default offer clashes) at well-formed programs. The
     deadlock-freedom proof itself does not consume it; it is kept as adopted
     design, and the paper's Wf3 gains the clause. -/
 def defaultSyncFree (isSync : ChanId → Prop) : Proc → Prop
@@ -371,20 +371,20 @@ def recvFree : Proc → Prop
     This is the always-true part of the old Wf4 observation (the receive-choice
     *shape* of the body is **not** enforced — it would contradict the drain
     idiom). Sends in `init` are allowed: they populate the initial buffer state
-    Γ₀, which the global model supports. Stated as well-typedness rather than
+    Γ₀, which the global model supports. Stated as well-formedness rather than
     grammar because forbidding only receives (not sends) in `init` would need a
     separate restricted process type. -/
 def InitRecvFree (prog : Program) : Prop :=
   ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
     recvFree pd.init
 
--- ── WellTyped ────────────────────────────────────────────────────────
+-- ── WellFormed ────────────────────────────────────────────────────────
 
-/-- A well-typed CoreFi system: the paper's Wf1–Wf3 (developer-facing checked
+/-- A well-formed CoreFi system: the paper's Wf1–Wf3 (developer-facing checked
     conditions) plus the platform-structure and by-construction facts —
     grammar/declaration-enforced paper-side, carried as fields here.
     Capacities come from the channel declarations (`prog.capacity`). -/
-structure WellTyped (prog : Program) : Prop where
+structure WellFormed (prog : Program) : Prop where
   wf1 : Wf1 prog
   wf2 : Wf2 prog
   wf3 : Wf3 prog

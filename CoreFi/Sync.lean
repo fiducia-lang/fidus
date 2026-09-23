@@ -1,5 +1,6 @@
 import CoreFi.Determinism
 import CoreFi.DeadlockFree
+import CoreFi.DeterminismGlobal
 
 /-!
 # G-Sync, local half: synchronous readiness offers (issue #18)
@@ -31,10 +32,10 @@ default choice one of whose branches is *offering* a sync event.
 
 **Resolution (decided Yan, 2026-07)**: the Wf restriction is adopted — no
 sync events under default-choice branches (`defaultSyncFree` /
-`DefaultsSyncFree`, a `WellTyped` field; see its docstring in
-`WellTyped.lean` for the scope analysis — notified heads are *plain* choices
+`DefaultsSyncFree`, a `WellFormed` field; see its docstring in
+`WellFormed.lean` for the scope analysis — notified heads are *plain* choices
 and unaffected — and for the considered-and-rejected MicroKit reading,
-default = "nothing **locally** enabled"). At well-typed programs the clause
+default = "nothing **locally** enabled"). At well-formed programs the clause
 is what discharges `SyncBranchDisjoint`'s clauses 3–4 below. The
 mechanised consequence stands regardless: an offer does **not** imply
 `canStep`, so `Determinism.lean`'s trick of killing branch-vs-default
@@ -715,21 +716,12 @@ theorem recvOffer_det {s : LocalState} {c : ChanId} {v : Val}
 -- §5  Global sync determinism
 -- ───────────────────────────────────────────────────────────────────
 
-/-- `glabel` never produces a sync label: rendezvous labels come only from
-    `G-Sync` itself. -/
-theorem glabel_ne_sync (lab : AltsLabel) (c : ChanId) (v : Val) :
-    glabel lab ≠ .sync c v := by
-  rcases lab with _ | b | ℓ | ⟨b, ℓ⟩
-  · simp [glabel]
-  · simp [glabel]
-  · rcases ℓ with a | ⟨c', v'⟩ | ⟨c', v'⟩ <;> simp [glabel]
-  · rcases ℓ with a | ⟨c', v'⟩ | ⟨c', v'⟩ <;> simp [glabel]
-
 /-- Inversion of a sync-labelled global transition: it is a `G-Sync`
-    rendezvous on the labelled channel. -/
+    rendezvous on the labelled channel (`Ileave` never emits a rendezvous
+    label, `liftLabel_ne_sync`). -/
 theorem globalTr_sync_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} {c : ChanId} {v : Val}
-    (h : AltsGlobalTr prog env gs α gs') (hα : α = .sync c v) :
+    (h : GlobalTr prog env gs α gs') (hα : α = .sync c v) :
     ∃ (ch : Chan) (ss' sr' : LocalState),
       prog.chanDecl.lookup c = some ch ∧ ch.kind = .sync ∧
       gs.chan.lookup c = none ∧ ch.sender ≠ ch.receiver ∧
@@ -737,26 +729,24 @@ theorem globalTr_sync_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
       RecvOffer env prog.capacity (gs.localStateOf ch.receiver) c v sr' ∧
       gs' = (gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr' := by
   cases h with
-  | gTau _ _ => simp at hα
-  | @gIleave p lab sp' gs hchan halts => exact absurd hα (glabel_ne_sync lab c v)
+  | @ileave p l _ _ _ => exact absurd hα (liftLabel_ne_sync p l c v)
   | @gSync c' ch v' ss' sr' gs hch hkind hΓ hne hs hr =>
       obtain ⟨rfl, rfl⟩ : c' = c ∧ v' = v := by
         constructor <;> [exact (GlobalLabel.sync.injEq .. ▸ hα).1;
                          exact (GlobalLabel.sync.injEq .. ▸ hα).2]
       exact ⟨ch, ss', sr', hch, hkind, hΓ, hne, hs, hr, rfl⟩
 
-/-- **Global per-label determinism, sync labels**: two rendezvous on the same
-    channel with the same value from one configuration coincide, given the
-    sync branch discipline at both endpoints. (Discharging the discipline
-    from `WellTyped` at reachable states is the follow-up tracked in issue
-    #21's road map, mirroring the async treatment.) -/
+/-- **Per-label determinism, sync labels** (`thm:determinism`, case `c.v`):
+    two rendezvous on the same channel with the same value from one
+    configuration coincide, given the sync branch discipline at both
+    endpoints. -/
 theorem global_det_sync {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {c : ChanId} {v : Val}
     (hdet : ∀ p : PDId,
       SyncBranchDisjoint env prog.capacity (gs.proc p) ∧
       (gs.proc p).recGuarded ∧ SyncBranchHeaded (gs.proc p))
-    (h₁ : AltsGlobalTr prog env gs (.sync c v) gs₁)
-    (h₂ : AltsGlobalTr prog env gs (.sync c v) gs₂) : gs₁ = gs₂ := by
+    (h₁ : GlobalTr prog env gs (.sync c v) gs₁)
+    (h₂ : GlobalTr prog env gs (.sync c v) gs₂) : gs₁ = gs₂ := by
   obtain ⟨ch₁, ss₁, sr₁, hch₁, _, _, _, hs₁, hr₁, rfl⟩ := globalTr_sync_inv h₁ rfl
   obtain ⟨ch₂, ss₂, sr₂, hch₂, _, _, _, hs₂, hr₂, rfl⟩ := globalTr_sync_inv h₂ rfl
   obtain rfl : ch₁ = ch₂ := by
@@ -768,5 +758,27 @@ theorem global_det_sync {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
   obtain rfl := recvOffer_det hdr hgr hhr hr₁ hr₂
   rfl
 
+/-- **thm:determinism.** For every label `α ∈ Σ_g`, a configuration has at
+    most one `α`-successor: the label routes to a unique stepping PD or
+    endpoint pair, and the local discipline makes that PD's step unique.
+    The hypotheses are the runtime invariants (`DFInv`, `UndeclaredSkip`) and
+    the per-PD determinism bundles of the async (`hdet`) and sync (`hsync`)
+    disciplines at `gs`. -/
+theorem global_det {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
+    {α : GlobalLabel}
+    (hwf : WellFormed prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
+    (hdet : ∀ p ∈ prog.pds,
+      BranchDisjointObs (env := env) (N := prog.capacity) (gs.proc p) ∧
+      LocalWf (gs.proc p) ∧ BranchHeaded (gs.proc p))
+    (hsync : ∀ p : PDId,
+      SyncBranchDisjoint env prog.capacity (gs.proc p) ∧
+      (gs.proc p).recGuarded ∧ SyncBranchHeaded (gs.proc p))
+    (h₁ : GlobalTr prog env gs α gs₁) (h₂ : GlobalTr prog env gs α gs₂) :
+    gs₁ = gs₂ := by
+  cases α with
+  | comp q a => exact global_det_comp hus hdet h₁ h₂
+  | send c v => exact global_det_send hwf hdf hus hdet h₁ h₂
+  | recv c v => exact global_det_recv hwf hdf hus hdet h₁ h₂
+  | sync c v => exact global_det_sync hsync h₁ h₂
 
 end CoreFi
