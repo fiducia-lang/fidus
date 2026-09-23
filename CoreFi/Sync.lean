@@ -729,7 +729,7 @@ theorem glabel_ne_sync (lab : AltsLabel) (c : ChanId) (v : Val) :
     rendezvous on the labelled channel. -/
 theorem globalTr_sync_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} {c : ChanId} {v : Val}
-    (h : GlobalTr prog env gs α gs') (hα : α = .sync c v) :
+    (h : AltsGlobalTr prog env gs α gs') (hα : α = .sync c v) :
     ∃ (ch : Chan) (ss' sr' : LocalState),
       prog.chanDecl.lookup c = some ch ∧ ch.kind = .sync ∧
       gs.chan.lookup c = none ∧ ch.sender ≠ ch.receiver ∧
@@ -755,8 +755,8 @@ theorem global_det_sync {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
     (hdet : ∀ p : PDId,
       SyncBranchDisjoint env prog.capacity (gs.proc p) ∧
       (gs.proc p).recGuarded ∧ SyncBranchHeaded (gs.proc p))
-    (h₁ : GlobalTr prog env gs (.sync c v) gs₁)
-    (h₂ : GlobalTr prog env gs (.sync c v) gs₂) : gs₁ = gs₂ := by
+    (h₁ : AltsGlobalTr prog env gs (.sync c v) gs₁)
+    (h₂ : AltsGlobalTr prog env gs (.sync c v) gs₂) : gs₁ = gs₂ := by
   obtain ⟨ch₁, ss₁, sr₁, hch₁, _, _, _, hs₁, hr₁, rfl⟩ := globalTr_sync_inv h₁ rfl
   obtain ⟨ch₂, ss₂, sr₂, hch₂, _, _, _, hs₂, hr₂, rfl⟩ := globalTr_sync_inv h₂ rfl
   obtain rfl : ch₁ = ch₂ := by
