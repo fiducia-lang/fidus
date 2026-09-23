@@ -16,7 +16,7 @@ where `evt ::= α | c?x | c!e` (unified event: computation event or channel even
 
 * **Expressions are deep-embedded** (`Expr`, `BExpr` inductives) so that guard
   formulas can appear on transition labels (`[b]ℓ`, paper Λ^p) and syntactic
-  well-typedness (Wf3) can inspect them. Evaluation is over `(σ, γ)` — the paper's
+  well-formedness (Wf3) can inspect them. Evaluation is over `(σ, γ)` — the paper's
   `⟦e⟧_{σ,γ}` (§5.3 ¶Notation): an expression may read a value held in a channel
   buffer in place, but never the communication state of a channel.
 * **No ✓ label, no `Stop` term** (decided Yan, 2026-06-12): termination is a
@@ -238,7 +238,7 @@ structure PDDecl where
   /-- Body of the `notified` entry point — what the developer writes.
       The event-loop handler is derived by the grammar-enforced wrapper
       `PDDecl.handler = μX. (notifiedBody; X)`: the top-level loop is part of
-      the syntax, not a well-typedness condition (decided Yan, 2026-06-12).
+      the syntax, not a well-formedness condition (decided Yan, 2026-06-12).
       A PD therefore never retires; `default Skip` in the body ends the
       *invocation* (Seq-Term passes to the next iteration), mirroring
       MicroKit's `notified()` returning to the kernel. -/

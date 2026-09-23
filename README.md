@@ -14,9 +14,9 @@ The mechanisation covers:
 - Global LTS (glts): the llts composed directly over the shared channel
   store — `Ileave` lifts any local step (computation events are labels of
   Σ_g, qualified by their PD; no τ) and `G-Sync` fires a rendezvous
-- Well-typedness conditions (Wf1–Wf3) plus platform-structure facts
+- Well-formedness conditions (Wf1–Wf3) plus platform-structure facts
 - Theorems over the glts: Preservation, Deadlock Freedom (every reachable
-  configuration of a well-typed system has an enabled transition or awaits
+  configuration of a well-formed system has an enabled transition or awaits
   the environment), per-label Determinism (computation, send, recv and sync
   labels), and Subject Reduction at the local level
 - The abstracted local LTS (alts: Hide/Collapse/Seq big-steps), the

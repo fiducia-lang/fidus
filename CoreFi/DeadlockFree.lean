@@ -1,5 +1,5 @@
 import CoreFi.AltsGlts
-import CoreFi.WellTyped
+import CoreFi.WellFormed
 import CoreFi.Invariants
 import CoreFi.Preservation
 import CoreFi.SubjectReduction
@@ -10,7 +10,7 @@ import Mathlib.Data.Fintype.Pigeonhole
 
 Rebuilt on the reconstructed local layer, per the issue #23 decision
 (Yan, 2026-07-07): the platform's receive-headed dispatch (`recvHeaded`,
-carried by `WellTyped`) closes the quiescent-PD hole, and the open-system
+carried by `WellFormed`) closes the quiescent-PD hole, and the open-system
 interrupt assumption is made explicit **in the statement** — the conclusion is
 
 > every reachable configuration has an enabled global transition, **or**
@@ -42,7 +42,7 @@ distinguished from deadlock in the conclusion instead.
    mention only channels their declared body mentions — waits certify
    declaredness via `ChanUsageWf`, and the channel's *kind* is then read off
    the invariant: buffered ⇒ async, entry-less ⇒ sync (ΓBufWf's domain
-   clause). No well-typedness field scopes bodies to async channels any
+   clause). No well-formedness field scopes bodies to async channels any
    more (`chanUsageAsync` removed) — G-Sync is live.
 4. **Main theorem**: if no global transition is enabled, every declared PD
    waits — receive-side with no message available, or sync-send-side with no
@@ -477,12 +477,12 @@ theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView
 -- The handler wrapper: shape, non-termination, steps, offers
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The body's `LocalWf` bundle, from the `WellTyped` by-construction facts. -/
-theorem WellTyped.bodyWf {prog : Program} (hwt : WellTyped prog) {p : PDId}
+/-- The body's `LocalWf` bundle, from the `WellFormed` by-construction facts. -/
+theorem WellFormed.bodyWf {prog : Program} (hwf : WellFormed prog) {p : PDId}
     {pd : PDDecl} (hpd : prog.pdDecl.lookup p = some pd) :
     LocalWf pd.notifiedBody :=
-  ⟨hwt.notifiedClosed p pd hpd, hwt.notifiedGuarded p pd hpd,
-   hwt.notifiedMusClosed p pd hpd, hwt.wf3 p pd hpd⟩
+  ⟨hwf.notifiedClosed p pd hpd, hwf.notifiedGuarded p pd hpd,
+   hwf.notifiedMusClosed p pd hpd, hwf.wf3 p pd hpd⟩
 
 /-- Unfolding the handler wrapper substitutes the loop back for its variable;
     the (closed) body is untouched. -/
@@ -568,14 +568,14 @@ theorem HandlerShaped.not_terminated {prog : Program} {p : PDId} {ρ : Proc}
 /-- Handler shape is preserved by every local step. -/
 theorem handlerShaped_step {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
     {p : PDId} {s s' : LocalState} {l : LocalLabel}
-    (hwt : WellTyped prog)
+    (hwf : WellFormed prog)
     (h : LocalTr env N s l s')
     (hs : HandlerShaped prog p s.proc) :
     HandlerShaped prog p s'.proc := by
   obtain ⟨ρ, σ, γ⟩ := s
   obtain ⟨pd, hpd, hshape⟩ := hs
-  have hbwf := hwt.bodyWf hpd
-  have hrh := hwt.recvHeadedBodies p pd hpd
+  have hbwf := hwf.bodyWf hpd
+  have hrh := hwf.recvHeadedBodies p pd hpd
   rcases hshape with heq | ⟨k, heq, hk⟩ <;> subst heq
   · obtain ⟨k', hk', hwk'⟩ := handler_step hbwf hrh h
     exact ⟨pd, hpd, Or.inr ⟨k', hk', hwk'⟩⟩
@@ -591,11 +591,11 @@ theorem handlerShaped_step {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
     bundle the shape carries); the loop-head's from unfolding into the body. -/
 theorem shaped_localTr_of_canStep {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
     {p : PDId} {ρ : Proc} {σ : LocalStore} {γ : ChanView}
-    (hwt : WellTyped prog) (hs : HandlerShaped prog p ρ)
+    (hwf : WellFormed prog) (hs : HandlerShaped prog p ρ)
     (hc : canStep N σ γ ρ) :
     ∃ l s', LocalTr env N ⟨ρ, σ, γ⟩ l s' := by
   obtain ⟨pd, hpd, hshape⟩ := hs
-  have hbwf := hwt.bodyWf hpd
+  have hbwf := hwf.bodyWf hpd
   rcases hshape with rfl | ⟨k, rfl, hk⟩
   · exact handler_localTr_of_canStep hbwf (canStep_handler.mp hc)
   · rw [canStep] at hc
@@ -613,14 +613,14 @@ theorem shaped_localTr_of_canStep {prog : Program} {env : FnEnv} {N : ChanId →
     receive-headed. -/
 theorem shaped_waits {prog : Program} {N : ChanId → ℕ}
     {p : PDId} {ρ : Proc} {σ : LocalStore} {γ : ChanView}
-    (hwt : WellTyped prog) (hs : HandlerShaped prog p ρ)
+    (hwf : WellFormed prog) (hs : HandlerShaped prog p ρ)
     (hnc : ¬ canStep N σ γ ρ)
     (hsb : ∀ c, mentionsSend c ρ →
       (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none) :
     (∃ c, waitsOn N σ γ ρ c) ∨
       (∃ c, waitsOnSend N σ γ ρ c ∧ γ.lookup c = none) := by
   obtain ⟨pd, hpd, hshape⟩ := hs
-  have hrh := hwt.recvHeadedBodies p pd hpd
+  have hrh := hwf.recvHeadedBodies p pd hpd
   rcases hshape with rfl | ⟨k, rfl, hk⟩
   · obtain ⟨c, hw⟩ := recvHeaded_waits (N := N) (σ := σ) (γ := γ) _ hrh
     exact Or.inl ⟨c, waitsOn_handler hw⟩
@@ -745,14 +745,14 @@ theorem mentions_handler {P : Evt → Prop} {pd : PDDecl} :
 /-- Shape and mentions carried along an llts run. -/
 theorem shape_mentions_mtr {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
     {p : PDId} {s s' : LocalState} {μs : List LocalLabel}
-    (hwt : WellTyped prog)
+    (hwf : WellFormed prog)
     (h : (localLTS env N).MTr s μs s')
     (hs : HandlerShaped prog p s.proc) (hmb : MentionsBounded prog p s.proc) :
     HandlerShaped prog p s'.proc ∧ MentionsBounded prog p s'.proc := by
   induction h with
   | refl => exact ⟨hs, hmb⟩
   | @stepL s₁ l s₂ μs' s₃ hstep _ ih =>
-      exact ih (handlerShaped_step hwt hstep hs)
+      exact ih (handlerShaped_step hwf hstep hs)
         ⟨fun c hc => hmb.1 c (localTr_mentions_back hstep hc),
          fun c hc => hmb.2 c (localTr_mentions_back hstep hc)⟩
 
@@ -860,13 +860,13 @@ theorem localWf_recvOffer {env : FnEnv} {N : ChanId → ℕ}
 /-- Bundle form, for chaining. -/
 theorem localWf_sendOffer' {env : FnEnv} {N : ChanId → ℕ}
     {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (h : SendOffer env N s c v s') (hwf : LocalWf s.proc) : LocalWf s'.proc :=
-  localWf_sendOffer h hwf.1 hwf.2.1 hwf.2.2.1 (Or.inl hwf.2.2.2)
+    (h : SendOffer env N s c v s') (hΓwf : LocalWf s.proc) : LocalWf s'.proc :=
+  localWf_sendOffer h hΓwf.1 hΓwf.2.1 hΓwf.2.2.1 (Or.inl hΓwf.2.2.2)
 
 theorem localWf_recvOffer' {env : FnEnv} {N : ChanId → ℕ}
     {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (h : RecvOffer env N s c v s') (hwf : LocalWf s.proc) : LocalWf s'.proc :=
-  localWf_recvOffer h hwf.1 hwf.2.1 hwf.2.2.1 (Or.inl hwf.2.2.2)
+    (h : RecvOffer env N s c v s') (hΓwf : LocalWf s.proc) : LocalWf s'.proc :=
+  localWf_recvOffer h hΓwf.1 hΓwf.2.1 hΓwf.2.2.1 (Or.inl hΓwf.2.2.2)
 
 /-- Firing an offer only shrinks mentions (offer analogue of
     `localTr_mentions_back`). -/
@@ -949,14 +949,14 @@ theorem handler_recvOffer {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore}
 /-- Handler shape is preserved by firing a send offer. -/
 theorem handlerShaped_sendOffer {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
     {p : PDId} {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (hwt : WellTyped prog)
+    (hwf : WellFormed prog)
     (h : SendOffer env N s c v s')
     (hs : HandlerShaped prog p s.proc) :
     HandlerShaped prog p s'.proc := by
   obtain ⟨ρ, σ, γ⟩ := s
   obtain ⟨pd, hpd, hshape⟩ := hs
-  have hbwf := hwt.bodyWf hpd
-  have hrh := hwt.recvHeadedBodies p pd hpd
+  have hbwf := hwf.bodyWf hpd
+  have hrh := hwf.recvHeadedBodies p pd hpd
   rcases hshape with heq | ⟨k, heq, hk⟩ <;> subst heq
   · obtain ⟨k', hk', hwk'⟩ := handler_sendOffer hbwf hrh h
     exact ⟨pd, hpd, Or.inr ⟨k', hk', hwk'⟩⟩
@@ -969,14 +969,14 @@ theorem handlerShaped_sendOffer {prog : Program} {env : FnEnv} {N : ChanId → �
 
 theorem handlerShaped_recvOffer {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
     {p : PDId} {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (hwt : WellTyped prog)
+    (hwf : WellFormed prog)
     (h : RecvOffer env N s c v s')
     (hs : HandlerShaped prog p s.proc) :
     HandlerShaped prog p s'.proc := by
   obtain ⟨ρ, σ, γ⟩ := s
   obtain ⟨pd, hpd, hshape⟩ := hs
-  have hbwf := hwt.bodyWf hpd
-  have hrh := hwt.recvHeadedBodies p pd hpd
+  have hbwf := hwf.bodyWf hpd
+  have hrh := hwf.recvHeadedBodies p pd hpd
   rcases hshape with heq | ⟨k, heq, hk⟩ <;> subst heq
   · obtain ⟨k', hk', hwk'⟩ := handler_recvOffer hbwf hrh h
     exact ⟨pd, hpd, Or.inr ⟨k', hk', hwk'⟩⟩
@@ -991,7 +991,7 @@ theorem handlerShaped_recvOffer {prog : Program} {env : FnEnv} {N : ChanId → �
     big-step unfolds to an llts run (`altsTr_to_localMTr`), along which shape
     and mentions are carried; other PDs are untouched. -/
 theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
-    {α : GlobalLabel} (hwt : WellTyped prog)
+    {α : GlobalLabel} (hwf : WellFormed prog)
     (h : GlobalTr prog env gs α gs') (hdf : DFInv prog gs) : DFInv prog gs' := by
   cases h with
   | @ileave p₀ l sp' gs hloc =>
@@ -1001,7 +1001,7 @@ theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
       · subst hqp
         obtain ⟨hshape, hmb⟩ := hdf q hq
         rw [GlobalState.setLocalFrom_proc_self]
-        exact ⟨handlerShaped_step hwt hloc hshape,
+        exact ⟨handlerShaped_step hwf hloc hshape,
           fun c hc => hmb.1 c (localTr_mentions_back hloc hc),
           fun c hc => hmb.2 c (localTr_mentions_back hloc hc)⟩
       · rw [gs.setLocalFrom_proc_ne sp' hqp]
@@ -1013,7 +1013,7 @@ theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
       · subst hqr
         rw [GlobalState.setLocalFrom_proc_self]
         obtain ⟨hshape, hmb⟩ := hdf _ hq
-        exact ⟨handlerShaped_recvOffer hwt hr hshape,
+        exact ⟨handlerShaped_recvOffer hwf hr hshape,
           fun c' hc' => hmb.1 c' (recvOffer_mentions_back hr hc'),
           fun c' hc' => hmb.2 c' (recvOffer_mentions_back hr hc')⟩
       · rw [(gs.setLocalFrom ch.sender ss').setLocalFrom_proc_ne sr' hqr]
@@ -1021,7 +1021,7 @@ theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
         · subst hqs
           rw [GlobalState.setLocalFrom_proc_self]
           obtain ⟨hshape, hmb⟩ := hdf _ hq
-          exact ⟨handlerShaped_sendOffer hwt hs hshape,
+          exact ⟨handlerShaped_sendOffer hwf hs hshape,
             fun c' hc' => hmb.1 c' (sendOffer_mentions_back hs hc'),
             fun c' hc' => hmb.2 c' (sendOffer_mentions_back hs hc')⟩
         · rw [gs.setLocalFrom_proc_ne ss' hqs]
@@ -1029,7 +1029,7 @@ theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
 
 /-- `DFInv` is preserved by every alts-composed global transition. -/
 theorem alts_dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
-    {α : GlobalLabel} (hwt : WellTyped prog)
+    {α : GlobalLabel} (hwf : WellFormed prog)
     (h : AltsGlobalTr prog env gs α gs') (hdf : DFInv prog gs) : DFInv prog gs' := by
   have key : ∀ (p₀ : PDId) (lab : AltsLabel) (sp' : LocalState),
       AltsTr env prog.capacity (gs.localStateOf p₀) lab sp' →
@@ -1039,7 +1039,7 @@ theorem alts_dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     by_cases hqp : q = p₀
     · subst hqp
       obtain ⟨hshape, hmb⟩ := hdf q hq
-      have := shape_mentions_mtr hwt hmtr hshape hmb
+      have := shape_mentions_mtr hwf hmtr hshape hmb
       rw [GlobalState.setLocalFrom_proc_self]
       exact this
     · rw [gs.setLocalFrom_proc_ne sp' hqp]
@@ -1054,7 +1054,7 @@ theorem alts_dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
       · subst hqr
         rw [GlobalState.setLocalFrom_proc_self]
         obtain ⟨hshape, hmb⟩ := hdf _ hq
-        exact ⟨handlerShaped_recvOffer hwt hr hshape,
+        exact ⟨handlerShaped_recvOffer hwf hr hshape,
           fun c' hc' => hmb.1 c' (recvOffer_mentions_back hr hc'),
           fun c' hc' => hmb.2 c' (recvOffer_mentions_back hr hc')⟩
       · rw [(gs.setLocalFrom ch.sender ss').setLocalFrom_proc_ne sr' hqr]
@@ -1062,7 +1062,7 @@ theorem alts_dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
         · subst hqs
           rw [GlobalState.setLocalFrom_proc_self]
           obtain ⟨hshape, hmb⟩ := hdf _ hq
-          exact ⟨handlerShaped_sendOffer hwt hs hshape,
+          exact ⟨handlerShaped_sendOffer hwf hs hshape,
             fun c' hc' => hmb.1 c' (sendOffer_mentions_back hs hc'),
             fun c' hc' => hmb.2 c' (sendOffer_mentions_back hs hc')⟩
         · rw [gs.setLocalFrom_proc_ne ss' hqs]
@@ -1087,23 +1087,23 @@ theorem dfInv_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState
 
 /-- `DFInv` holds at every reachable configuration. -/
 theorem dfInv_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
-    (hwt : WellTyped prog) (hdf₀ : DFInv prog gs₀)
+    (hwf : WellFormed prog) (hdf₀ : DFInv prog gs₀)
     (hreach : Reachable prog env gs₀ gs) : DFInv prog gs := by
   obtain ⟨μs, hsteps⟩ := hreach
   revert hdf₀
   induction hsteps with
   | refl => exact id
-  | stepL hstep _ ih => exact fun h => ih (dfInv_step hwt hstep h)
+  | stepL hstep _ ih => exact fun h => ih (dfInv_step hwf hstep h)
 
 /-- `DFInv` holds at every `AltsReachable` configuration. -/
 theorem alts_dfInv_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
-    (hwt : WellTyped prog) (hdf₀ : DFInv prog gs₀)
+    (hwf : WellFormed prog) (hdf₀ : DFInv prog gs₀)
     (hreach : AltsReachable prog env gs₀ gs) : DFInv prog gs := by
   obtain ⟨μs, hsteps⟩ := hreach
   revert hdf₀
   induction hsteps with
   | refl => exact id
-  | stepL hstep _ ih => exact fun h => ih (alts_dfInv_step hwt hstep h)
+  | stepL hstep _ ih => exact fun h => ih (alts_dfInv_step hwf hstep h)
 
 -- ───────────────────────────────────────────────────────────────────
 -- Lifting a local step to a global transition
@@ -1178,7 +1178,7 @@ def WaitsOnEnv (prog : Program) (gs : GlobalState) (p : PDId) (c : ChanId) : Pro
     Both compositions of the llts (`GlobalTr`, `AltsGlobalTr`) discharge the
     quietness hypothesis the same way: a local step lifts to a global step. -/
 theorem waitsEnv_of_quiet {prog : Program} {gs : GlobalState}
-    (hwt : WellTyped prog) (hne : prog.pds.Nonempty)
+    (hwf : WellFormed prog) (hne : prog.pds.Nonempty)
     (hinv : Invariants prog prog.capacity gs) (hdf : DFInv prog gs)
     (hquiet : ∀ p ∈ prog.pds,
       ¬ canStep prog.capacity (gs.store p) gs.chan (gs.proc p)) :
@@ -1188,7 +1188,7 @@ theorem waitsEnv_of_quiet {prog : Program} {gs : GlobalState}
   -- (mention invariant → `ChanUsageWf`); by kind it is either buffered
   -- within capacity (async, ΓBufWf) or entry-less (sync, ΓBufWf's domain
   -- clause). The kind is derived from the INVARIANT plus the declaration,
-  -- not from any async-scoping well-typedness field (`chanUsageAsync` is
+  -- not from any async-scoping well-formedness field (`chanUsageAsync` is
   -- gone — bodies may use declared channels of either kind).
   have hsb : ∀ p ∈ prog.pds, ∀ c, mentionsSend c (gs.proc p) →
       (∃ q, gs.chan.lookup c = some q ∧ q.length ≤ prog.capacity c) ∨
@@ -1198,7 +1198,7 @@ theorem waitsEnv_of_quiet {prog : Program} {gs : GlobalState}
     have hcbody : mentionsSend c pd.notifiedBody := by
       have := hmb.1 c hc
       rwa [bodyOf_eq hpd] at this
-    obtain ⟨ch, hch, -⟩ := (hwt.chanUsage p pd hpd).1 c hcbody
+    obtain ⟨ch, hch, -⟩ := (hwf.chanUsage p pd hpd).1 c hcbody
     cases hkind : ch.kind with
     | async =>
         left
@@ -1221,7 +1221,7 @@ theorem waitsEnv_of_quiet {prog : Program} {gs : GlobalState}
         gs.chan.lookup c = none) := by
     intro p hp
     obtain ⟨hshape, _⟩ := hdf p hp
-    rcases shaped_waits hwt hshape (hquiet p hp) (hsb p hp)
+    rcases shaped_waits hwf hshape (hquiet p hp) (hsb p hp)
         with ⟨c, hw⟩ | ⟨c, hw, hn⟩
     · refine Or.inl ⟨c, hw, fun v q' hlk => hquiet p hp ?_⟩
       exact canStep_of_waitsOn _ c hw ⟨v, q', hlk⟩
@@ -1250,7 +1250,7 @@ theorem waitsEnv_of_quiet {prog : Program} {gs : GlobalState}
         have hcbody : mentionsRecv c pd.notifiedBody := by
           have := hmb.2 c (waitsOn_mentionsRecv _ c hw)
           rwa [bodyOf_eq hpd] at this
-        obtain ⟨ch, hch, hrecv⟩ := (hwt.chanUsage p pd hpd).2 c hcbody
+        obtain ⟨ch, hch, hrecv⟩ := (hwf.chanUsage p pd hpd).2 c hcbody
         have hsender : ch.sender ∈ prog.pds := by
           by_contra hout
           exact henv p hp c hw ⟨ch, hch, hout⟩
@@ -1266,101 +1266,101 @@ theorem waitsEnv_of_quiet {prog : Program} {gs : GlobalState}
         have hcbody : mentionsSend c pd.notifiedBody := by
           have := hmb.1 c (waitsOnSend_mentionsSend _ c hw)
           rwa [bodyOf_eq hpd] at this
-        obtain ⟨ch, hch, hsend⟩ := (hwt.chanUsage p pd hpd).1 c hcbody
+        obtain ⟨ch, hch, hsend⟩ := (hwf.chanUsage p pd hpd).1 c hcbody
         have hkind : ch.kind = .sync := hinv.gamWf.sync_of_lookup_none hch hnone
-        have hrecvr : ch.receiver ∈ prog.pds := hwt.chanEp c ch hch
+        have hrecvr : ch.receiver ∈ prog.pds := hwf.chanEp c ch hch
         refine ⟨ch.receiver, hrecvr, c, ?_, ?_⟩
         · simp only [Program.chans]
           exact Finmap.mem_keys.mpr (Finmap.mem_iff.mpr ⟨_, hch⟩)
         · simp only [hch]
           exact Or.inr ⟨hkind, hsend.symm, trivial⟩
-    obtain ⟨pstar, hpstar, hsink⟩ := dag_has_sink prog.pds hne hwt.wf2
+    obtain ⟨pstar, hpstar, hsink⟩ := dag_has_sink prog.pds hne hwf.wf2
     obtain ⟨q, hq, hdep⟩ := hedge pstar hpstar
     exact hsink q hq hdep
 
-/-- **thm:deadlock-freedom.** In a well-typed system, every reachable
+/-- **thm:deadlock-freedom.** In a well-formed system, every reachable
     configuration has an enabled global transition, or some PD is parked on an
     environment channel (the open-system idle — awaiting an interrupt). -/
 theorem deadlock_freedom {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
-    (hwt : WellTyped prog) (hne : prog.pds.Nonempty)
+    (hwf : WellFormed prog) (hne : prog.pds.Nonempty)
     (hinv₀ : Invariants prog prog.capacity gs₀) (hdf₀ : DFInv prog gs₀)
     (hreach : Reachable prog env gs₀ gs) :
     (∃ α gs', GlobalTr prog env gs α gs') ∨
     (∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog gs p c) := by
   have hinv := invariants_reachable hinv₀ hreach
-  have hdf := dfInv_reachable hwt hdf₀ hreach
+  have hdf := dfInv_reachable hwf hdf₀ hreach
   by_cases hstep : ∃ α gs', GlobalTr prog env gs α gs'
   · exact Or.inl hstep
   · -- No global step: every declared PD is quiet — a `canStep` would lift
     -- to an `Ileave` step.
-    refine Or.inr (waitsEnv_of_quiet hwt hne hinv hdf ?_)
+    refine Or.inr (waitsEnv_of_quiet hwf hne hinv hdf ?_)
     intro p hp hc
     obtain ⟨hshape, _⟩ := hdf p hp
     obtain ⟨l, sp', hstep'⟩ :=
-      shaped_localTr_of_canStep (env := env) hwt hshape hc
+      shaped_localTr_of_canStep (env := env) hwf hshape hc
     exact hstep ⟨_, _, GlobalTr.ileave (p := p) hstep'⟩
 
 /-- Deadlock freedom anchored at the initial configuration. -/
 theorem deadlock_freedom_init {prog : Program} {env : FnEnv}
     {initStore : InitStoreFn} {Γ₀ : ChanState} {gs : GlobalState}
-    (hwt : WellTyped prog) (hne : prog.pds.Nonempty)
+    (hwf : WellFormed prog) (hne : prog.pds.Nonempty)
     (hΓ₀ : GammaBufWf prog prog.capacity Γ₀)
     (hreach : Reachable prog env (initGlobalState prog initStore Γ₀) gs) :
     (∃ α gs', GlobalTr prog env gs α gs') ∨
     (∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog gs p c) :=
-  deadlock_freedom hwt hne ⟨hΓ₀⟩ (dfInv_init prog initStore Γ₀) hreach
+  deadlock_freedom hwf hne ⟨hΓ₀⟩ (dfInv_init prog initStore Γ₀) hreach
 
 /-- **Progress** for closed systems: with no environment channels (every
     declared channel has a declared sender), every reachable configuration has
     an enabled global transition. -/
 theorem progress {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
-    (hwt : WellTyped prog) (hne : prog.pds.Nonempty)
+    (hwf : WellFormed prog) (hne : prog.pds.Nonempty)
     (hinv₀ : Invariants prog prog.capacity gs₀) (hdf₀ : DFInv prog gs₀)
     (hreach : Reachable prog env gs₀ gs)
     (hclosed : ∀ c, ¬ prog.envChan c) :
     ∃ α gs', GlobalTr prog env gs α gs' :=
-  (deadlock_freedom hwt hne hinv₀ hdf₀ hreach).resolve_right
+  (deadlock_freedom hwf hne hinv₀ hdf₀ hreach).resolve_right
     (fun ⟨_, _, c, _, hec, _⟩ => hclosed c hec)
 
 -- ── The same results over the alts-composed glts ─────────────────────
 
 /-- `thm:deadlock-freedom` over the alts-composed glts (`AltsGlobalTr`). -/
 theorem alts_deadlock_freedom {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
-    (hwt : WellTyped prog) (hne : prog.pds.Nonempty)
+    (hwf : WellFormed prog) (hne : prog.pds.Nonempty)
     (hinv₀ : Invariants prog prog.capacity gs₀) (hdf₀ : DFInv prog gs₀)
     (hreach : AltsReachable prog env gs₀ gs) :
     (∃ α gs', AltsGlobalTr prog env gs α gs') ∨
     (∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog gs p c) := by
   have hinv := alts_invariants_reachable hinv₀ hreach
-  have hdf := alts_dfInv_reachable hwt hdf₀ hreach
+  have hdf := alts_dfInv_reachable hwf hdf₀ hreach
   by_cases hstep : ∃ α gs', AltsGlobalTr prog env gs α gs'
   · exact Or.inl hstep
   · -- No global step: every declared PD is quiet — a `canStep` would lift.
-    refine Or.inr (waitsEnv_of_quiet hwt hne hinv hdf ?_)
+    refine Or.inr (waitsEnv_of_quiet hwf hne hinv hdf ?_)
     intro p hp hc
     obtain ⟨hshape, _⟩ := hdf p hp
     obtain ⟨l, sp', hstep'⟩ :=
-      shaped_localTr_of_canStep (env := env) hwt hshape hc
+      shaped_localTr_of_canStep (env := env) hwf hshape hc
     exact hstep (altsGlobalTr_of_localTr (p := p) hstep')
 
 /-- Alts-composed deadlock freedom anchored at the initial configuration. -/
 theorem alts_deadlock_freedom_init {prog : Program} {env : FnEnv}
     {initStore : InitStoreFn} {Γ₀ : ChanState} {gs : GlobalState}
-    (hwt : WellTyped prog) (hne : prog.pds.Nonempty)
+    (hwf : WellFormed prog) (hne : prog.pds.Nonempty)
     (hΓ₀ : GammaBufWf prog prog.capacity Γ₀)
     (hreach : AltsReachable prog env (initGlobalState prog initStore Γ₀) gs) :
     (∃ α gs', AltsGlobalTr prog env gs α gs') ∨
     (∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog gs p c) :=
-  alts_deadlock_freedom hwt hne ⟨hΓ₀⟩ (dfInv_init prog initStore Γ₀) hreach
+  alts_deadlock_freedom hwf hne ⟨hΓ₀⟩ (dfInv_init prog initStore Γ₀) hreach
 
 /-- Progress for closed systems over the alts-composed glts. -/
 theorem alts_progress {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
-    (hwt : WellTyped prog) (hne : prog.pds.Nonempty)
+    (hwf : WellFormed prog) (hne : prog.pds.Nonempty)
     (hinv₀ : Invariants prog prog.capacity gs₀) (hdf₀ : DFInv prog gs₀)
     (hreach : AltsReachable prog env gs₀ gs)
     (hclosed : ∀ c, ¬ prog.envChan c) :
     ∃ α gs', AltsGlobalTr prog env gs α gs' :=
-  (alts_deadlock_freedom hwt hne hinv₀ hdf₀ hreach).resolve_right
+  (alts_deadlock_freedom hwf hne hinv₀ hdf₀ hreach).resolve_right
     (fun ⟨_, _, c, _, hec, _⟩ => hclosed c hec)
 
 end CoreFi
