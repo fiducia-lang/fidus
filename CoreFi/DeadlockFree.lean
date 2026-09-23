@@ -1128,7 +1128,7 @@ theorem deadlock_freedom {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
     (∃ α gs', AltsGlobalTr prog env gs α gs') ∨
     (∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog gs p c) := by
   classical
-  have hinv := invariants_reachable hinv₀ hreach
+  have hinv := alts_invariants_reachable hinv₀ hreach
   have hdf := dfInv_reachable hwt hdf₀ hreach
   by_cases hstep : ∃ α gs', AltsGlobalTr prog env gs α gs'
   · exact Or.inl hstep

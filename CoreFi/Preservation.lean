@@ -3,16 +3,20 @@ import CoreFi.Invariants
 import CoreFi.Refinement
 
 /-!
-# §6 Preservation (thm:preservation)
+# Preservation (thm:preservation)
 
 Every global transition preserves the channel-buffer invariant `GammaBufWf`.
 
-The proof rests on **view-change inversion**: characterising how a local/alts
-step transforms the channel-buffer view. A computation (silent) step leaves the
-view unchanged; a channel step is a send (`insert (q ++ [v])` with room), a loss
-(unchanged), or a recv (`insert q'`). These compose through the alts big-step
-rules (the surrounding τ-chains preserve the view), and the global rules update
-`Γ` to the resulting view — so the `Invariants` buffer lemmas apply directly.
+The proof rests on **view-change inversion** (`localTr_view_cases`):
+characterising how a local step transforms the channel-buffer view. A
+computation step leaves the view unchanged; a channel step is a send
+(`insert (q ++ [v])` with room), a loss (unchanged), or a recv (`insert q'`).
+`Ileave` writes the resulting view back as `Γ`, so the `Invariants` buffer
+lemmas apply directly; `G-Sync` is bufferless and leaves `Γ` untouched.
+
+The same theorem over the alts-composed glts (`AltsGlobalTr`) is kept as
+`alts_preservation`: the alts big-step rules compose the local view changes
+through τ-chains that preserve the view.
 -/
 
 namespace CoreFi
@@ -132,11 +136,48 @@ theorem altsChan_view {s lab s'} (h : AltsTr env N s lab s') (hchan : lab.isChan
       have hc := localTr_view_cases hl
       rw [hpre] at hc; exact hc
 
--- ── Preservation ─────────────────────────────────────────────────────
+-- ── Preservation over the direct composition ─────────────────────────
 
-/-- **thm:preservation** over the alts-composed glts: `GammaBufWf` is preserved by
-    every `AltsGlobalTr` transition. -/
+/-- **thm:preservation**: `GammaBufWf` is preserved by every global transition.
+    `Ileave` writes back the stepping PD's result view, which differs from `Γ`
+    by at most one bounded send or one recv on a buffered channel; `G-Sync`
+    leaves `Γ` unchanged. -/
 theorem preservation {prog : Program} {env : FnEnv} {gs gs' : GlobalState} {α : GlobalLabel}
+    (hinv : Invariants prog prog.capacity gs)
+    (htr  : GlobalTr prog env gs α gs') :
+    Invariants prog prog.capacity gs' := by
+  cases htr with
+  | @ileave p l sp' gs h =>
+      refine ⟨?_⟩
+      show GammaBufWf prog prog.capacity (gs.setLocalFrom p sp').chan
+      rw [show (gs.setLocalFrom p sp').chan = sp'.view from rfl]
+      rcases localTr_view_cases h with heq | ⟨c, v, q, hlk, hroom, hins⟩ | ⟨c, v, q', hlk, hins⟩
+      · rw [heq]; exact hinv.gamWf
+      · rw [hins]; exact gammaBufWf_send hinv.gamWf hlk hroom
+      · rw [hins]; exact gammaBufWf_recv hinv.gamWf hlk
+  | @gSync c ch v ss' sr' gs hch hkind hΓ hne hs hr =>
+      refine ⟨?_⟩
+      show GammaBufWf prog prog.capacity
+        (((gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr').chan)
+      rw [show ((gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr').chan
+            = sr'.view from rfl, hr.view_eq]
+      exact hinv.gamWf
+
+/-- All reachable configurations satisfy the invariant. -/
+theorem invariants_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
+    (hinv₀  : Invariants prog prog.capacity gs₀)
+    (hreach : Reachable prog env gs₀ gs) :
+    Invariants prog prog.capacity gs := by
+  obtain ⟨μs, hsteps⟩ := hreach
+  revert hinv₀
+  induction hsteps with
+  | refl => exact id
+  | stepL hstep _ ih => exact fun h => ih (preservation h hstep)
+
+-- ── Preservation over the alts composition ───────────────────────────
+
+/-- `thm:preservation` over the alts-composed glts (`AltsGlobalTr`). -/
+theorem alts_preservation {prog : Program} {env : FnEnv} {gs gs' : GlobalState} {α : GlobalLabel}
     (hinv : Invariants prog prog.capacity gs)
     (htr  : AltsGlobalTr prog env gs α gs') :
     Invariants prog prog.capacity gs' := by
@@ -165,8 +206,8 @@ theorem preservation {prog : Program} {env : FnEnv} {gs gs' : GlobalState} {α :
             = sr'.view from rfl, hr.view_eq]
       exact hinv.gamWf
 
-/-- All reachable configurations satisfy the invariant. -/
-theorem invariants_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
+/-- All `AltsReachable` configurations satisfy the invariant. -/
+theorem alts_invariants_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
     (hinv₀  : Invariants prog prog.capacity gs₀)
     (hreach : AltsReachable prog env gs₀ gs) :
     Invariants prog prog.capacity gs := by
@@ -174,6 +215,6 @@ theorem invariants_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalSt
   revert hinv₀
   induction hsteps with
   | refl => exact id
-  | stepL hstep _ ih => exact fun h => ih (preservation h hstep)
+  | stepL hstep _ ih => exact fun h => ih (alts_preservation h hstep)
 
 end CoreFi
