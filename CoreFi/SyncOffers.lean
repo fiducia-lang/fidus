@@ -8,13 +8,12 @@ and `RecvOffer` together with their view-preservation lemmas (`view_eq`) and
 the trivial `Skip` inversions — nothing else. It imports only `CoreFi.Llts`
 so that `CoreFi/Glts.lean` (which sits *below* the metatheory modules in the
 import graph) can consume the offers in its `GlobalTr.gSync` rule. Everything
-that needs the metatheory — the mention lemmas, the sync branch discipline
-(`SyncBranchDisjoint`/`SyncBranchHeaded`), offer determinism, and the global
-sync determinism theorem — lives in `CoreFi/Sync.lean`, which sits *above*
-`DeadlockFree`/`Glts`. The design rationale for the offer relations (why they
-are separate structural relations, the Ext-Default/sync tension, the
-clause-by-clause discipline rationale) is documented in `CoreFi/Sync.lean`'s
-module header.
+that needs the metatheory — offer determinism from well-formedness and the
+global sync determinism theorem — lives in `CoreFi/SyncDeterminismWf.lean`
+and `CoreFi/DeterminismGlobal.lean`, which sit *above* `DeadlockFree`/`Glts`.
+The Ext-Default/sync tension (an offer does not witness `canStep`) and its
+resolution by Wf3's sync clause are documented in `WellFormed.lean`
+(`defaultSyncFree`) and `SyncDeterminismWf.lean`'s header.
 
 The paper's G-Sync rule fires a synchronous rendezvous `c.v` when the sender's
 term offers `c!e` at its enabled frontier and the receiver's offers `c?x`.
@@ -38,7 +37,7 @@ variable {env : FnEnv} {N : ChanId → ℕ}
     yields the continuation. `v = ⟦e⟧(σ,γ)`; the view is untouched (sync
     channels have no buffer). Constructors mirror `LocalTr`'s structural rules
     (Guard-T, Ext*, Ext-Default with the same stratified negative premises,
-    Seq, Seq-Term, Rec) minus the buffer premises — see `Sync.lean`'s header. -/
+    Seq, Seq-Term, Rec) minus the buffer premises. -/
 inductive SendOffer (env : FnEnv) (N : ChanId → ℕ) :
     LocalState → ChanId → Val → LocalState → Prop where
   /-- The frontier itself: `c!e → k` offers `⟦e⟧(σ,γ)` on `c`; firing enters
@@ -68,8 +67,9 @@ inductive SendOffer (env : FnEnv) (N : ChanId → ℕ) :
       SendOffer env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ c v s'
   /-- Ext-Default: with both branches stuck (same stratified negative premises
       as `LocalTr.extDefault`), the default's offer is exposed. NB an offer
-      does *not* witness `canStep` (`Sync.lean` header, note (a)): a stuck
-      branch may itself be offering — hence `SyncBranchDisjoint`'s clauses 3–4. -/
+      does *not* witness `canStep`: a stuck branch may itself be offering —
+      which is why Wf3's sync clause (`defaultSyncFree`) forbids sync events
+      heading the branches of a default choice. -/
   | extDefault {ρ₁ ρ₂ ρ_d : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
       (h₁ : ¬ canStep N σ γ ρ₁) (h₂ : ¬ canStep N σ γ ρ₂)
       (hd : SendOffer env N ⟨ρ_d, σ, γ⟩ c v s') :
