@@ -1,4 +1,4 @@
-import CoreFi.Glts
+import CoreFi.AltsGlts
 import CoreFi.Invariants
 import CoreFi.Refinement
 
@@ -20,10 +20,6 @@ namespace CoreFi
 open Cslib
 
 -- ── Label algebra ────────────────────────────────────────────────────
-
-@[simp] theorem gmerge_base (b : BExpr) (l : LocalLabel) :
-    (gmerge b l).base = l.base := by
-  cases l <;> rfl
 
 theorem not_silent_chan {lab : AltsLabel} (hsil : lab.silent) (hchan : lab.isChan) :
     False := by
@@ -138,10 +134,11 @@ theorem altsChan_view {s lab s'} (h : AltsTr env N s lab s') (hchan : lab.isChan
 
 -- ── Preservation ─────────────────────────────────────────────────────
 
-/-- **thm:preservation**: `GammaBufWf` is preserved by every global transition. -/
+/-- **thm:preservation** over the alts-composed glts: `GammaBufWf` is preserved by
+    every `AltsGlobalTr` transition. -/
 theorem preservation {prog : Program} {env : FnEnv} {gs gs' : GlobalState} {α : GlobalLabel}
     (hinv : Invariants prog prog.capacity gs)
-    (htr  : GlobalTr prog env gs α gs') :
+    (htr  : AltsGlobalTr prog env gs α gs') :
     Invariants prog prog.capacity gs' := by
   cases htr with
   | @gTau p lab sp' gs hsil h =>
@@ -171,7 +168,7 @@ theorem preservation {prog : Program} {env : FnEnv} {gs gs' : GlobalState} {α :
 /-- All reachable configurations satisfy the invariant. -/
 theorem invariants_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
     (hinv₀  : Invariants prog prog.capacity gs₀)
-    (hreach : Reachable prog env gs₀ gs) :
+    (hreach : AltsReachable prog env gs₀ gs) :
     Invariants prog prog.capacity gs := by
   obtain ⟨μs, hsteps⟩ := hreach
   revert hinv₀
