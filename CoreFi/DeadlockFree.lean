@@ -1,4 +1,4 @@
-import CoreFi.Glts
+import CoreFi.AltsGlts
 import CoreFi.WellTyped
 import CoreFi.Invariants
 import CoreFi.Preservation
@@ -992,7 +992,7 @@ theorem handlerShaped_recvOffer {prog : Program} {env : FnEnv} {N : ChanId → �
     and mentions are carried; other PDs are untouched. -/
 theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} (hwt : WellTyped prog)
-    (h : GlobalTr prog env gs α gs') (hdf : DFInv prog gs) : DFInv prog gs' := by
+    (h : AltsGlobalTr prog env gs α gs') (hdf : DFInv prog gs) : DFInv prog gs' := by
   have key : ∀ (p₀ : PDId) (lab : AltsLabel) (sp' : LocalState),
       AltsTr env prog.capacity (gs.localStateOf p₀) lab sp' →
       DFInv prog (gs.setLocalFrom p₀ sp') := by
@@ -1050,7 +1050,7 @@ theorem dfInv_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState
 /-- `DFInv` holds at every reachable configuration. -/
 theorem dfInv_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
     (hwt : WellTyped prog) (hdf₀ : DFInv prog gs₀)
-    (hreach : Reachable prog env gs₀ gs) : DFInv prog gs := by
+    (hreach : AltsReachable prog env gs₀ gs) : DFInv prog gs := by
   obtain ⟨μs, hsteps⟩ := hreach
   revert hdf₀
   induction hsteps with
@@ -1061,12 +1061,12 @@ theorem dfInv_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
 -- Lifting a local step to a global transition
 -- ───────────────────────────────────────────────────────────────────
 
-/-- A local step of any PD lifts to a global transition (G-Tau if silent,
-    G-Ileave if a channel event). -/
-theorem globalTr_of_localTr {prog : Program} {env : FnEnv} {gs : GlobalState}
+/-- A local step of any PD lifts to an alts-composed global transition (G-Tau
+    if silent, G-Ileave if a channel event). -/
+theorem altsGlobalTr_of_localTr {prog : Program} {env : FnEnv} {gs : GlobalState}
     {p : PDId} {l : LocalLabel} {sp' : LocalState}
     (h : LocalTr env prog.capacity (gs.localStateOf p) l sp') :
-    ∃ α gs', GlobalTr prog env gs α gs' := by
+    ∃ α gs', AltsGlobalTr prog env gs α gs' := by
   rcases hideLabel_silent_or_chan l with hsil | hchan
   · exact ⟨_, _, .gTau hsil (altsTr_of_localTr h)⟩
   · exact ⟨_, _, .gIleave hchan (altsTr_of_localTr h)⟩
@@ -1124,13 +1124,13 @@ def WaitsOnEnv (prog : Program) (gs : GlobalState) (p : PDId) (c : ChanId) : Pro
 theorem deadlock_freedom {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
     (hwt : WellTyped prog) (hne : prog.pds.Nonempty)
     (hinv₀ : Invariants prog prog.capacity gs₀) (hdf₀ : DFInv prog gs₀)
-    (hreach : Reachable prog env gs₀ gs) :
-    (∃ α gs', GlobalTr prog env gs α gs') ∨
+    (hreach : AltsReachable prog env gs₀ gs) :
+    (∃ α gs', AltsGlobalTr prog env gs α gs') ∨
     (∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog gs p c) := by
   classical
   have hinv := invariants_reachable hinv₀ hreach
   have hdf := dfInv_reachable hwt hdf₀ hreach
-  by_cases hstep : ∃ α gs', GlobalTr prog env gs α gs'
+  by_cases hstep : ∃ α gs', AltsGlobalTr prog env gs α gs'
   · exact Or.inl hstep
   · -- No global step: every declared PD is quiet and therefore waiting.
     right
@@ -1167,7 +1167,7 @@ theorem deadlock_freedom {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
       obtain ⟨hshape, _⟩ := hdf p hp
       obtain ⟨l, sp', hstep'⟩ :=
         shaped_localTr_of_canStep (env := env) hwt hshape hc
-      exact hstep (globalTr_of_localTr (p := p) hstep')
+      exact hstep (altsGlobalTr_of_localTr (p := p) hstep')
     -- Every declared PD waits: on a receive with no message available (for a
     -- sync receive the buffer is *absent*, which the `≠ some (v :: q')`
     -- phrasing covers), or on a sync send with no buffer entry — a blocked
@@ -1241,8 +1241,8 @@ theorem deadlock_freedom_init {prog : Program} {env : FnEnv}
     {initStore : InitStoreFn} {Γ₀ : ChanState} {gs : GlobalState}
     (hwt : WellTyped prog) (hne : prog.pds.Nonempty)
     (hΓ₀ : GammaBufWf prog prog.capacity Γ₀)
-    (hreach : Reachable prog env (initGlobalState prog initStore Γ₀) gs) :
-    (∃ α gs', GlobalTr prog env gs α gs') ∨
+    (hreach : AltsReachable prog env (initGlobalState prog initStore Γ₀) gs) :
+    (∃ α gs', AltsGlobalTr prog env gs α gs') ∨
     (∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog gs p c) :=
   deadlock_freedom hwt hne ⟨hΓ₀⟩ (dfInv_init prog initStore Γ₀) hreach
 
@@ -1252,9 +1252,9 @@ theorem deadlock_freedom_init {prog : Program} {env : FnEnv}
 theorem progress {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
     (hwt : WellTyped prog) (hne : prog.pds.Nonempty)
     (hinv₀ : Invariants prog prog.capacity gs₀) (hdf₀ : DFInv prog gs₀)
-    (hreach : Reachable prog env gs₀ gs)
+    (hreach : AltsReachable prog env gs₀ gs)
     (hclosed : ∀ c, ¬ prog.envChan c) :
-    ∃ α gs', GlobalTr prog env gs α gs' :=
+    ∃ α gs', AltsGlobalTr prog env gs α gs' :=
   (deadlock_freedom hwt hne hinv₀ hdf₀ hreach).resolve_right
     (fun ⟨_, _, c, _, hec, _⟩ => hclosed c hec)
 
