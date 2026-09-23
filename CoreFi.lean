@@ -3,12 +3,8 @@ import CoreFi.Syntax
 import CoreFi.Declaration
 import CoreFi.Context
 import CoreFi.Llts
-import CoreFi.Alts
 import CoreFi.SyncOffers
-import CoreFi.Refinement
-import CoreFi.CompositionRefinement
 import CoreFi.Glts
-import CoreFi.AltsGlts
 import CoreFi.WellFormed
 import CoreFi.Invariants
 import CoreFi.Preservation
@@ -41,9 +37,8 @@ The re-alignment is **complete**: every module of the mechanisation builds on
 the reconstructed local layer, with no sorries. The glts composes the llts
 directly (paper §Global Composition: `Ileave` + `G-Sync`, computation events
 as labels of Σ_g), and Preservation, Deadlock Freedom and per-label
-Determinism are stated over it. The earlier alts-composed glts is kept as an
-archived line (`AltsGlts`, `alts_*` theorems, trace equality in
-`CompositionRefinement`; branch `alts-glts`). The remaining roadmap is the
+Determinism are stated over it. The earlier alts-composed glts lives only on
+branch `alts-glts` (tag `alts-glts-2026-09-23`). The remaining roadmap is the
 XTA track (issues #2–#4).
 
 ## Simplified memory model
@@ -63,23 +58,18 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Syntax` | §4            | Deep Expr/BExpr, Evt, Proc, Chan (capacity), Program; guardedness |
 | `CoreFi/Llts`   | §5.3          | Local state ⟨ρ, σ, γ⟩; Λ^p with guarded labels; Table 1 effect; Table 2 rules |
 | `CoreFi/Glts`   | §Global Composition | The glts ζ = \|\|\|ₚ llts_p: ⟨(ρ_p,σ_p)_p, Γ⟩ (Γ-as-view, G-Coh by construction); `GlobalLabel` with `comp p a`; `Ileave` (`liftLabel`) + `G-Sync` |
-| `CoreFi/Alts`   | archived      | AltsLabel {τ, [b]τ, ℓ, [b]ℓ}; Hide as label translation; big-step AltsTr (Collapse/Seq family); Σ_c projection |
-| `CoreFi/AltsGlts` | archived    | The alts-composed glts `AltsGlobalTr` (G-Tau + G-Ileave + G-Sync), `AltsReachable` |
-| `CoreFi/Refinement` | archived  | Σ_c-trace sets of llts and alts coincide (`refinement_trace_eq`) |
-| `CoreFi/CompositionRefinement` | archived | The two compositions have the same observable-trace set (`composition_traces_eq`) |
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
 | `CoreFi/WellFormed` | §6 def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)); structural by-construction facts. Wf4 dropped (incompatible with the drain idiom; not in paper) |
 | `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
-| `CoreFi/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every `GlobalTr` rule (`preservation`, `invariants_reachable`); `alts_*` variants |
+| `CoreFi/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every `GlobalTr` rule (`preservation`, `invariants_reachable`) |
 | `CoreFi/Determinism` | thm:determinism (local) | `local_det`: observable-label determinism from Wf3 branch disjointness |
-| `CoreFi/DeterminismGlobal` | thm:determinism | `local_det_obs`; over `GlobalTr`: `global_det_comp`, `global_det_send`, `global_det_recv`, `UndeclaredSkip`; `alts_*` variants |
+| `CoreFi/DeterminismGlobal` | thm:determinism | `local_det_obs`; over `GlobalTr`: `global_det_comp`, `global_det_send`, `global_det_recv`, `UndeclaredSkip` |
 | `CoreFi/Sync` | thm:determinism (sync) | offer determinism; `global_det_sync`; the combined `global_det` over every label of Σ_g |
 | `CoreFi/SubjectReduction` | — | `LocalWf` bundle (closed ∧ allMuGuarded ∧ musClosed ∧ choicesWf) preserved by every local step |
-| `CoreFi/DeadlockFree` | thm:deadlock-freedom | blocked trichotomy (canStep ∨ terminated ∨ waitsOn ∨ waitsOnSend); handler-shape + mention invariants (`DFInv`); `waitsEnv_of_quiet` core; `deadlock_freedom`/`progress` over `GlobalTr`; `alts_*` variants |
+| `CoreFi/DeadlockFree` | thm:deadlock-freedom | blocked trichotomy (canStep ∨ terminated ∨ waitsOn ∨ waitsOnSend); handler-shape + mention invariants (`DFInv`); `waitsEnv_of_quiet` core; `deadlock_freedom`/`progress` over `GlobalTr` |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
-- **CSLib**: LTS (the llts carries no τ and no `HasTau`; weak machinery enters
-  at the alts level)
+- **CSLib**: LTS (no τ anywhere: neither the llts nor the glts has a silent label)
 -/
