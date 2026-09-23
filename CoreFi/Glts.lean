@@ -30,9 +30,7 @@ new `Γ` (`setLocalFrom`). (G-Coh) therefore holds by construction.
   `Γ` unchanged.
 
 Computation events are labels of the glts, not hidden behind `τ`: the paper's
-Σ_g has no silent event, and neither has `GlobalLabel`. The earlier line that
-hid computation events and composed the abstracted local LTSs is archived on
-branch `alts-glts` (tag `alts-glts-2026-09-23`).
+Σ_g has no silent event, and neither has `GlobalLabel`.
 -/
 
 namespace CoreFi

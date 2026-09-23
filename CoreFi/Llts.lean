@@ -2,86 +2,59 @@ import CoreFi.Syntax
 import Cslib.Foundations.Semantics.LTS.Basic
 
 /-!
-# §5.3 Local Labelled Transition System (llts)
+# Local labelled transition system (llts)
 
-Paper-faithful local LTS for a single protection domain (def:local-automaton,
-def:local-store, Tables 1–2), reconstructed per the re-alignment and
-the ✓-removal decision (2026-06-12; see below).
+The local LTS of one protection domain (paper def:local-automaton,
+def:local-store, Tables 1–2).
 
-## Local state (def:local-store)
+## Local state
 
-`s_p = ⟨ρ, σ, γ⟩` — process term, local store, and channel-buffer view γ.
-γ is *part of the local state*: Send/Loss/Recv are **local** rules over γ
-(lifted to the global level by Ileave-L/R; G-Coh keeps γ_p = Γ|_{C_p}).
+`s_p = ⟨ρ, σ, γ⟩`: process term, local store, channel-buffer view. γ is part
+of the local state: Send/Loss/Recv are local rules over γ, lifted to the
+global level by Ileave (G-Coh keeps γ_p = Γ|_{C_p}).
 
-## Labels (Λ^p = Σ^p ∪ { [b]ℓ }) — no unobservable events at all
+## Labels Λ^p = Σ^p ∪ { [b]ℓ }
 
 ```
 ℓ  ::= α | c!v | c?v             (PrimEvent, the paper's Σ^p)
 λ  ::= ℓ | [b]ℓ                  (LocalLabel, the paper's Λ^p)
 ```
 
-Neither τ **nor ✓** exists in the label set (✓-removal decided 2026-06-12, superseding audit items B2/C6/D1 and questions Q1/Q2):
+There is no τ and no ✓. Every structural reduction (Seq-Term, Rec, Guard-T,
+Ext-Default) folds into the first event of its continuation, and termination
+is the predicate `terminated`, not an event: `Skip` is a terminal term, Seq
+needs no side-condition, and there is no `Stop`. Guard-T produces the guarded
+label `[b]·ℓ`; nested guards flatten by conjunction (`gmerge`).
 
-* τ ∉ Λ^p — every structural reduction (Seq-Term, Rec, Guard-T, Ext-Default)
-  folds into the first event of its continuation; no τ exists at any level.
-* ✓ ∉ Λ^p — **termination is a predicate, not an event** (`terminated`).
-  `Skip` is simply a terminal term with no transitions. Sequential composition
-  detects left-termination by the predicate (Seq-Term), so Seq needs no
-  `ℓ ≠ ✓` side-condition, and no `Stop` term exists.
+## Quiet states
 
-Guard-T produces the *guarded label* `[b]·ℓ`; nested guards flatten by
-conjunction via the guard merge (`gmerge`): `[b]·([b']ℓ) = [b∧b']ℓ`.
+A local state is exactly one of: it *can step* (`canStep`); it is
+*terminated* (`terminated`, successful completion; `terminated → ¬canStep`);
+or it is *blocked* (a receive on an empty buffer, a send on a sync channel
+awaiting its partner), which the global level resolves or, for well-formed
+programs, rules out (thm:deadlock-freedom).
 
-## Terminated vs stuck
+## Rules (paper Table 2)
 
-Three disjoint classes of quiet-ness for a local state ⟨ρ, σ, γ⟩:
-
-1. **can step** — `canStep` holds: some rule fires.
-2. **terminated** — `terminated` holds: the process has *successfully
-   finished*; no transition is expected. `terminated → ¬canStep`
-   (`terminated_not_canStep`). A top-level `(ρ₁ □ ρ₂) default Skip` whose
-   branches are stuck is *terminated*, not deadlocked — Deadlock Freedom
-   quantifies over non-terminated configurations only.
-3. **blocked** — neither: e.g. a recv on an empty buffer, or a send on a sync
-   channel awaiting rendezvous. Locally quiet, resolved (or indicted) at the
-   global level: a blocked recv is re-enabled when a sender fills the buffer;
-   a configuration of non-terminated, permanently blocked PDs is exactly what
-   thm:deadlock-freedom rules out for well-formed programs.
-
-## Rules (paper Table 2, post ✓-removal)
-
-Div, Evt, Send, Loss, Recv, Guard-T,
-ExtL, ExtR, ExtDefault-L, ExtDefault-R, Ext-Default,
-Seq, Seq-Term, Rec.   (No Skip rule — `Skip` is terminal.)
-
-Sync channels have **no local rule** (paper: deferred to G-Sync, which matches
-both endpoints' terms at the rendezvous). The local Send/Loss/Recv rules require
-`c ∈ dom(γ)`, and γ ranges over async channels only, so sync events are locally
-blocked by construction.
+Div, Evt, Send, Loss, Recv, Guard-T, ExtL, ExtR, ExtDefault-L, ExtDefault-R,
+Ext-Default, Seq, Seq-Term, Rec. Sync channels have no local rule: the local
+Send/Loss/Recv rules require `c ∈ dom(γ)` and γ ranges over async channels
+only, so rendezvous is left to G-Sync.
 
 ## Parameters
 
-The transition relation is parameterised by:
-* `env : FnEnv` — meaning of external functions (`⟦g⟧` in Evt-Call, opaque);
-* `N : ChanId → ℕ` — buffer bounds N_c (single source of truth:
-  `Program.capacity`).
+`env : FnEnv` gives meaning to external functions (Evt-Call); `N : ChanId → ℕ`
+is the buffer bound (`Program.capacity`).
 
-## Stratified predicates (Ext-Default, Seq-Term)
+## Stratified predicates
 
-`Ext-Default` requires both branches stuck (`⟨ρᵢ⟩ -̸→`); a direct negative
-occurrence of `LocalTr` in its own constructor is not a valid inductive, so —
-exactly as the paper argues via Bol–Groote stratification — enabledness
-(`canStep`) and termination (`terminated`) are computed by mutual structural
-descent on the term (guardedness of recursion makes the `mu` cases sound).
-Per the design decision, termination *propagates through a default choice*:
-`(ρ₁ □ ρ₂) default ρ_d` is terminated iff both branches are stuck and ρ_d is
-terminated — the "nothing enabled → done" exit idiom. Plain `□` never
-terminates: termination through a choice goes only via the default escape.
-
-The agreement lemma `canStep ↔ ∃ λ s', LocalTr …` (under `recGuarded`) is a
-proof obligation for the metatheory PR; `terminated_not_canStep` is proved
-here.
+Ext-Default's negative premises (`⟨ρᵢ⟩ -̸→`) cannot occur in the inductive
+directly; as in the paper (Bol–Groote), enabledness (`canStep`) and
+termination (`terminated`) are computed by mutual structural descent on the
+term, sound under guarded recursion. Termination propagates through a
+default choice — `(ρ₁ □ ρ₂) default ρ_d` is terminated iff both branches are
+stuck and ρ_d is terminated — and never through a plain choice.
+`canStep_of_localTr` and `localTr_of_canStep` relate `canStep` to `LocalTr`.
 -/
 
 namespace CoreFi
@@ -235,8 +208,8 @@ mutual
 /-- `canStep N σ γ ρ`: ρ has an enabled transition in `(σ, γ)`.
     Structural-descent rendering of the paper's `⟨ρ, σ, γ⟩ -̸→` negation
     (Bol–Groote stratification); the `mu` case descends into the body without
-    unfolding, sound for guarded recursion (`recGuarded`). Agreement with
-    `LocalTr` is a stated obligation for the metatheory PR. -/
+    unfolding, sound for guarded recursion (`recGuarded`); see
+    `canStep_of_localTr` and `localTr_of_canStep`. -/
 def canStep (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Prop
   | .skip     => False
   | .div      => True
@@ -252,10 +225,10 @@ def canStep (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Pr
   | .mu _ ρ => canStep N σ γ ρ
 
 /-- `terminated N σ γ ρ`: ρ has *successfully finished* in `(σ, γ)` — the
-    ✓-replacement (termination is a predicate, not an event). State-dependent:
+    State-dependent:
     `[b] Skip` is terminated when b holds; `(ρ₁ □ ρ₂) default Skip` is
     terminated when both branches are stuck (stratified default — the
-    "nothing enabled → done" exit idiom; decided 2026-06-12). Plain
+    "nothing enabled → done" exit idiom). Plain
     external choice never terminates: termination through a choice goes only
     via the default escape. -/
 def terminated (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Prop

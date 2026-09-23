@@ -6,52 +6,42 @@ import CoreFi.SubjectReduction
 import Mathlib.Data.Fintype.Pigeonhole
 
 /-!
-# §6 Deadlock Freedom (thm:deadlock-freedom)
+# Deadlock freedom (thm:deadlock-freedom)
 
-Rebuilt on the reconstructed local layer, per the open-system decision
-(2026-07-07): the platform's receive-headed dispatch (`recvHeaded`,
-carried by `WellFormed`) closes the quiescent-PD hole, and the open-system
-interrupt assumption is made explicit **in the statement** — the conclusion is
+> Every reachable configuration of a well-formed system has an enabled global
+> transition, **or** some PD waits on an environment channel (parked awaiting
+> an interrupt).
 
-> every reachable configuration has an enabled global transition, **or**
-> some PD waits on an environment channel (parked awaiting an interrupt).
+The open-system assumption is made explicit in the conclusion rather than as
+an environment transition rule, which would make the theorem trivially true
+whenever an interrupt channel exists. The platform's receive-headed dispatch
+(`recvHeaded`, carried by `WellFormed`) is what excludes silently quiescent
+PDs.
 
-No environment transition rule is added (it would make the theorem trivially
-true whenever an irq channel exists); "idle awaiting the environment" is
-distinguished from deadlock in the conclusion instead.
+## Proof structure
 
-## Proof structure (sync channels first-class — the full glts rule set)
-
-1. **Blocked trichotomy** (`blocked_trichotomy`) — now *four* dispositions: a
-   shallowly-guarded process with Wf3-disciplined choices, each of whose
-   mentioned send channels is either buffered within capacity (async) or
-   entry-less (sync), either `canStep`s, is `terminated`, *waits on* a
-   receive (`waitsOn` — a ready receive-offer at its enabled frontier), or
-   holds a ready send-offer on an entry-less channel (`waitsOnSend` — a
-   blocked sync rendezvous sender). Wf3 exhaustiveness handles plain
-   choices; the default escape recurses into `ρ_d`; buffered sends never
-   block (Send/Loss); the blocking primitives are an empty-buffer receive
-   and a bufferless (sync) send.
+1. **Blocked trichotomy** (`blocked_trichotomy`): a shallowly-guarded process
+   with Wf3-disciplined choices, each of whose mentioned send channels is
+   buffered within capacity (async) or entry-less (sync), either `canStep`s,
+   is `terminated`, waits on a receive (`waitsOn`) or holds a ready send-offer
+   on an entry-less channel (`waitsOnSend`, a blocked rendezvous sender).
+   Buffered sends never block; the blocking primitives are an empty-buffer
+   receive and a bufferless send.
 2. **Handler shape** (`HandlerShaped`): at every reachable state a declared
-   PD's process is `handler` or `k ; handler` with `LocalWf k` — the wrapper
-   `μX.(body; X)` is exempt from `recGuarded`, so the metatheory tracks its
-   shape explicitly (and gets "a handler PD is never `terminated`" for free:
-   the `rvar` tail never terminates). At the loop head the fresh body is
-   receive-headed, so a quiet PD always has a ready receive-offer.
+   PD's process is `handler` or `k ; handler` with `LocalWf k`. The wrapper
+   `μX.(body; X)` is exempt from `recGuarded`, so its shape is tracked
+   explicitly; a handler PD is never `terminated`, and at the loop head the
+   fresh body is receive-headed.
 3. **Channel-mention invariant** (`MentionsBounded`): runtime processes
-   mention only channels their declared body mentions — waits certify
-   declaredness via `ChanUsageWf`, and the channel's *kind* is then read off
-   the invariant: buffered ⇒ async, entry-less ⇒ sync (ΓBufWf's domain
-   clause). No well-formedness field scopes bodies to async channels any
-   more (`chanUsageAsync` removed) — G-Sync is live.
-4. **Main theorem**: if no global transition is enabled, every declared PD
-   waits — receive-side with no message available, or sync-send-side with no
-   buffer entry. If none receive-waits on an environment channel, every wait
-   yields a `dependsOn` edge inside `pds`: receive-waits point at the
-   declared sender, sync send-waits at the declared receiver (the NEW
-   sender→receiver edge of the strengthened Wf2; receivers are always
-   declared, `ChanEndpointsWf`, so sends have no environment case) — a cycle
-   in a finite set, contradicting Wf2.
+   mention only channels their declared body mentions, so a wait certifies
+   declaredness (`ChanUsageWf`) and the channel's kind is read off the buffer
+   invariant (buffered ⇒ async, entry-less ⇒ sync).
+4. **Core** (`waitsEnv_of_quiet`): if every declared PD is quiet, each waits —
+   receive-side with no message, or sync-send-side with no buffer entry. If no
+   receive-wait faces the environment, every wait yields a `dependsOn` edge
+   inside `pds`, and a finite edge-total set has a cycle, against Wf2.
+   `deadlock_freedom` discharges quietness by lifting a local step to an
+   `Ileave` step.
 -/
 
 namespace CoreFi
@@ -491,9 +481,8 @@ theorem wrapper_unfold {B : Proc} (hc : B.closed) (x : Var) :
       = .seq B (.mu x (.seq B (.rvar x))) := by
   simp [substProc, substProc_closed_id hc]
 
-/-- A handler is never `terminated`: its `rvar` tail never terminates. This is
-    what replaces the old `fullyTerminated`/G-Restart case — a declared PD
-    never retires, it loops. -/
+/-- A handler is never `terminated`: its `rvar` tail never terminates — a
+    declared PD never retires, it loops. -/
 theorem handler_not_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
     {pd : PDDecl} : ¬ terminated N σ γ pd.handler := by
   simp [PDDecl.handler, terminated]
@@ -1122,9 +1111,7 @@ theorem waitsEnv_of_quiet {prog : Program} {gs : GlobalState}
   -- Kind-split send bound: every mentioned send channel is declared
   -- (mention invariant → `ChanUsageWf`); by kind it is either buffered
   -- within capacity (async, ΓBufWf) or entry-less (sync, ΓBufWf's domain
-  -- clause). The kind is derived from the INVARIANT plus the declaration,
-  -- not from any async-scoping well-formedness field (`chanUsageAsync` is
-  -- gone — bodies may use declared channels of either kind).
+  -- clause).
   have hsb : ∀ p ∈ prog.pds, ∀ c, mentionsSend c (gs.proc p) →
       (∃ q, gs.chan.lookup c = some q ∧ q.length ≤ prog.capacity c) ∨
       gs.chan.lookup c = none := by
