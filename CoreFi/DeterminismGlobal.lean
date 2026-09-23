@@ -4,13 +4,27 @@ import CoreFi.Determinism
 import CoreFi.DeadlockFree
 
 /-!
-# thm:determinism's global lift: per-observed-label determinism
+# thm:determinism's global lift: per-label determinism
 
 The paper states (thm:determinism): for every reachable global configuration
-and observable label `ℓ ∈ Σ_g`, at most one `ℓ`-successor. Its proof has two
-ingredients: *endpoint routing* (the label's channel identifies the unique
-stepping PD) and *(Wf3) branch disjointness* (at most one branch of that PD
-fires). This file mechanises both against the glts (async fragment):
+and label `ℓ ∈ Σ_g`, at most one `ℓ`-successor. Its proof has two
+ingredients: *routing* (a computation-event label names its PD; a channel
+label's channel identifies the unique stepping PD) and *(Wf3) branch
+disjointness* (at most one branch of that PD fires).
+
+## Over the paper's glts (`GlobalTr`, direct composition of the llts)
+
+`global_det_comp`, `global_det_send`, `global_det_recv` (this file, section
+`GlobalDet`, after the alts material) and `global_det_sync` / the combined
+`global_det` (`Sync.lean`): each `Ileave` step is a single local step, so
+routing plus `local_det_obs` closes every case directly — no big-step
+decomposition is needed. `UndeclaredSkip` is carried along `GlobalTr` runs
+(`undeclaredSkip_step`, `undeclaredSkip_reachable`).
+
+## Over the archived alts composition (`AltsGlobalTr`)
+
+The remainder of this header describes the alts-level development, kept as
+the `alts_*` theorems:
 
 * **`BranchDisjointObs`** + **`local_det_obs`** — `local_det` modulo guard
   erasure: branch disjointness per *base* event gives one successor per
@@ -959,8 +973,9 @@ end GlobalDet
    lemmas, `DFInv`/`ChanUsageWf`, and `UndeclaredSkip` to pin the stepping
    PD, then closes with `altsTr_det_obs`.
 
-**Remaining**: instantiating `global_det_send`'s `hdet` bundle at reachable
-configurations. Reachable runtime terms are handler-shaped (`handler` or
+**Remaining**: instantiating the `hdet` bundle of `alts_global_det_send` (and of
+the direct-glts theorems `global_det_comp`/`global_det_send`/`global_det_recv`)
+at reachable configurations. Reachable runtime terms are handler-shaped (`handler` or
 `k ; handler`), and the wrapper's bare-`rvar` tail falsifies
 `recGuarded`/`LocalWf` of the whole term, so the bundle must be threaded
 through `HandlerShaped` (as `shaped_localTr_of_canStep` does for `canStep`)
