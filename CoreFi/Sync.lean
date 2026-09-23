@@ -1,5 +1,6 @@
 import CoreFi.Determinism
 import CoreFi.DeadlockFree
+import CoreFi.DeterminismGlobal
 
 /-!
 # G-Sync, local half: synchronous readiness offers (issue #18)
@@ -726,8 +727,75 @@ theorem glabel_ne_sync (lab : AltsLabel) (c : ChanId) (v : Val) :
   · rcases ℓ with a | ⟨c', v'⟩ | ⟨c', v'⟩ <;> simp [glabel]
 
 /-- Inversion of a sync-labelled global transition: it is a `G-Sync`
-    rendezvous on the labelled channel. -/
+    rendezvous on the labelled channel (`Ileave` never emits a rendezvous
+    label, `liftLabel_ne_sync`). -/
 theorem globalTr_sync_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
+    {α : GlobalLabel} {c : ChanId} {v : Val}
+    (h : GlobalTr prog env gs α gs') (hα : α = .sync c v) :
+    ∃ (ch : Chan) (ss' sr' : LocalState),
+      prog.chanDecl.lookup c = some ch ∧ ch.kind = .sync ∧
+      gs.chan.lookup c = none ∧ ch.sender ≠ ch.receiver ∧
+      SendOffer env prog.capacity (gs.localStateOf ch.sender) c v ss' ∧
+      RecvOffer env prog.capacity (gs.localStateOf ch.receiver) c v sr' ∧
+      gs' = (gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr' := by
+  cases h with
+  | @ileave p l _ _ _ => exact absurd hα (liftLabel_ne_sync p l c v)
+  | @gSync c' ch v' ss' sr' gs hch hkind hΓ hne hs hr =>
+      obtain ⟨rfl, rfl⟩ : c' = c ∧ v' = v := by
+        constructor <;> [exact (GlobalLabel.sync.injEq .. ▸ hα).1;
+                         exact (GlobalLabel.sync.injEq .. ▸ hα).2]
+      exact ⟨ch, ss', sr', hch, hkind, hΓ, hne, hs, hr, rfl⟩
+
+/-- **Per-label determinism, sync labels** (`thm:determinism`, case `c.v`):
+    two rendezvous on the same channel with the same value from one
+    configuration coincide, given the sync branch discipline at both
+    endpoints. -/
+theorem global_det_sync {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
+    {c : ChanId} {v : Val}
+    (hdet : ∀ p : PDId,
+      SyncBranchDisjoint env prog.capacity (gs.proc p) ∧
+      (gs.proc p).recGuarded ∧ SyncBranchHeaded (gs.proc p))
+    (h₁ : GlobalTr prog env gs (.sync c v) gs₁)
+    (h₂ : GlobalTr prog env gs (.sync c v) gs₂) : gs₁ = gs₂ := by
+  obtain ⟨ch₁, ss₁, sr₁, hch₁, _, _, _, hs₁, hr₁, rfl⟩ := globalTr_sync_inv h₁ rfl
+  obtain ⟨ch₂, ss₂, sr₂, hch₂, _, _, _, hs₂, hr₂, rfl⟩ := globalTr_sync_inv h₂ rfl
+  obtain rfl : ch₁ = ch₂ := by
+    have := hch₁.symm.trans hch₂
+    exact Option.some.inj this
+  obtain ⟨hds, hgs, hhs⟩ := hdet ch₁.sender
+  obtain ⟨hdr, hgr, hhr⟩ := hdet ch₁.receiver
+  obtain ⟨-, rfl⟩ := sendOffer_det hds hgs hhs hs₁ hs₂
+  obtain rfl := recvOffer_det hdr hgr hhr hr₁ hr₂
+  rfl
+
+/-- **thm:determinism.** For every label `α ∈ Σ_g`, a configuration has at
+    most one `α`-successor: the label routes to a unique stepping PD or
+    endpoint pair, and the local discipline makes that PD's step unique.
+    The hypotheses are the runtime invariants (`DFInv`, `UndeclaredSkip`) and
+    the per-PD determinism bundles of the async (`hdet`) and sync (`hsync`)
+    disciplines at `gs`. -/
+theorem global_det {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
+    {α : GlobalLabel}
+    (hwt : WellTyped prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
+    (hdet : ∀ p ∈ prog.pds,
+      BranchDisjointObs (env := env) (N := prog.capacity) (gs.proc p) ∧
+      LocalWf (gs.proc p) ∧ BranchHeaded (gs.proc p))
+    (hsync : ∀ p : PDId,
+      SyncBranchDisjoint env prog.capacity (gs.proc p) ∧
+      (gs.proc p).recGuarded ∧ SyncBranchHeaded (gs.proc p))
+    (h₁ : GlobalTr prog env gs α gs₁) (h₂ : GlobalTr prog env gs α gs₂) :
+    gs₁ = gs₂ := by
+  cases α with
+  | tau => exact (globalTr_tau_inv h₁ rfl).elim
+  | comp q a => exact global_det_comp hus hdet h₁ h₂
+  | send c v => exact global_det_send hwt hdf hus hdet h₁ h₂
+  | recv c v => exact global_det_recv hwt hdf hus hdet h₁ h₂
+  | sync c v => exact global_det_sync hsync h₁ h₂
+
+-- ── The same results over the alts-composed glts ─────────────────────
+
+/-- Inversion of a sync-labelled alts-composed transition. -/
+theorem alts_globalTr_sync_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} {c : ChanId} {v : Val}
     (h : AltsGlobalTr prog env gs α gs') (hα : α = .sync c v) :
     ∃ (ch : Chan) (ss' sr' : LocalState),
@@ -750,15 +818,15 @@ theorem globalTr_sync_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     sync branch discipline at both endpoints. (Discharging the discipline
     from `WellTyped` at reachable states is the follow-up tracked in issue
     #21's road map, mirroring the async treatment.) -/
-theorem global_det_sync {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
+theorem alts_global_det_sync {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {c : ChanId} {v : Val}
     (hdet : ∀ p : PDId,
       SyncBranchDisjoint env prog.capacity (gs.proc p) ∧
       (gs.proc p).recGuarded ∧ SyncBranchHeaded (gs.proc p))
     (h₁ : AltsGlobalTr prog env gs (.sync c v) gs₁)
     (h₂ : AltsGlobalTr prog env gs (.sync c v) gs₂) : gs₁ = gs₂ := by
-  obtain ⟨ch₁, ss₁, sr₁, hch₁, _, _, _, hs₁, hr₁, rfl⟩ := globalTr_sync_inv h₁ rfl
-  obtain ⟨ch₂, ss₂, sr₂, hch₂, _, _, _, hs₂, hr₂, rfl⟩ := globalTr_sync_inv h₂ rfl
+  obtain ⟨ch₁, ss₁, sr₁, hch₁, _, _, _, hs₁, hr₁, rfl⟩ := alts_globalTr_sync_inv h₁ rfl
+  obtain ⟨ch₂, ss₂, sr₂, hch₂, _, _, _, hs₂, hr₂, rfl⟩ := alts_globalTr_sync_inv h₂ rfl
   obtain rfl : ch₁ = ch₂ := by
     have := hch₁.symm.trans hch₂
     exact Option.some.inj this

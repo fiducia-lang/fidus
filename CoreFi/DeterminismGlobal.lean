@@ -594,9 +594,61 @@ theorem undeclaredSkip_init (prog : Program) (initStore : InitStoreFn)
 
 /-- `UndeclaredSkip` is preserved by every global transition: a step of PD
     `p₀` either leaves an undeclared PD's process untouched, or — if `p₀`
-    itself were undeclared — would be an alts step from `Skip`, which is
-    impossible (`skip_no_altsTr`). -/
+    itself were undeclared — would be a local step from `Skip`, which is
+    impossible (`skip_no_localTr`). -/
 theorem undeclaredSkip_step {prog : Program} {env : FnEnv}
+    {gs gs' : GlobalState} {α : GlobalLabel}
+    (h : GlobalTr prog env gs α gs') (hus : UndeclaredSkip prog gs) :
+    UndeclaredSkip prog gs' := by
+  cases h with
+  | @ileave p₀ l sp' gs hloc =>
+      intro q hq
+      by_cases hqp : q = p₀
+      · subst hqp
+        exfalso
+        have hstate : gs.localStateOf q = ⟨.skip, gs.store q, gs.chan⟩ := by
+          rw [GlobalState.localStateOf, hus q hq]
+        rw [hstate] at hloc
+        exact skip_no_localTr hloc
+      · rw [gs.setLocalFrom_proc_ne sp' hqp]
+        exact hus q hq
+  | @gSync c ch v ss' sr' gs hch hkind hΓ hne hs hr =>
+      -- An undeclared endpoint would have to offer from `Skip` — impossible.
+      intro q hq
+      by_cases hqr : q = ch.receiver
+      · subst hqr
+        exfalso
+        have hstate : gs.localStateOf ch.receiver
+            = ⟨.skip, gs.store ch.receiver, gs.chan⟩ := by
+          rw [GlobalState.localStateOf, hus _ hq]
+        rw [hstate] at hr
+        exact skip_no_recvOffer hr
+      · rw [(gs.setLocalFrom ch.sender ss').setLocalFrom_proc_ne sr' hqr]
+        by_cases hqs : q = ch.sender
+        · subst hqs
+          exfalso
+          have hstate : gs.localStateOf ch.sender
+              = ⟨.skip, gs.store ch.sender, gs.chan⟩ := by
+            rw [GlobalState.localStateOf, hus _ hq]
+          rw [hstate] at hs
+          exact skip_no_sendOffer hs
+        · rw [gs.setLocalFrom_proc_ne ss' hqs]
+          exact hus q hq
+
+/-- `UndeclaredSkip` holds at every reachable configuration. -/
+theorem undeclaredSkip_reachable {prog : Program} {env : FnEnv}
+    {gs₀ gs : GlobalState}
+    (hus₀ : UndeclaredSkip prog gs₀) (hreach : Reachable prog env gs₀ gs) :
+    UndeclaredSkip prog gs := by
+  obtain ⟨μs, hsteps⟩ := hreach
+  revert hus₀
+  induction hsteps with
+  | refl => exact id
+  | stepL hstep _ ih => exact fun h => ih (undeclaredSkip_step hstep h)
+
+/-- `UndeclaredSkip` is preserved by every alts-composed global transition
+    (`skip_no_altsTr`). -/
+theorem alts_undeclaredSkip_step {prog : Program} {env : FnEnv}
     {gs gs' : GlobalState} {α : GlobalLabel}
     (h : AltsGlobalTr prog env gs α gs') (hus : UndeclaredSkip prog gs) :
     UndeclaredSkip prog gs' := by
@@ -654,9 +706,9 @@ theorem glabel_send_shape {lab : AltsLabel} {c : ChanId} {v : Val}
   · rcases ℓ with a | ⟨c', v'⟩ | ⟨c', v'⟩ <;> simp_all [glabel]
   · rcases ℓ with a | ⟨c', v'⟩ | ⟨c', v'⟩ <;> simp_all [glabel]
 
-/-- Inversion of a send-labelled global transition: it is a `G-Ileave` of an
-    alts big-step whose label is the (possibly guarded) send. -/
-theorem globalTr_send_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
+/-- Inversion of a send-labelled alts-composed transition: it is a `G-Ileave`
+    of an alts big-step whose label is the (possibly guarded) send. -/
+theorem alts_globalTr_send_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} {c : ChanId} {v : Val}
     (h : AltsGlobalTr prog env gs α gs') (hα : α = .send c v) :
     ∃ (p : PDId) (lab : AltsLabel) (sp' : LocalState),
@@ -688,7 +740,7 @@ theorem globalTr_send_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     `local_det_obs`/`altsTr_det_obs` that threads `HandlerShaped` the way
     `shaped_localTr_of_canStep` does. That instantiation is follow-up work;
     the theorem as stated isolates the routing + per-label argument. -/
-theorem global_det_send {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
+theorem alts_global_det_send {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {c : ChanId} {v : Val}
     (hwt : WellTyped prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
     (hdet : ∀ p ∈ prog.pds,
@@ -696,8 +748,8 @@ theorem global_det_send {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
       LocalWf (gs.proc p) ∧ BranchHeaded (gs.proc p))
     (h₁ : AltsGlobalTr prog env gs (.send c v) gs₁)
     (h₂ : AltsGlobalTr prog env gs (.send c v) gs₂) : gs₁ = gs₂ := by
-  obtain ⟨p₁, lab₁, sp₁, hsh₁, halts₁, rfl⟩ := globalTr_send_inv h₁ rfl
-  obtain ⟨p₂, lab₂, sp₂, hsh₂, halts₂, rfl⟩ := globalTr_send_inv h₂ rfl
+  obtain ⟨p₁, lab₁, sp₁, hsh₁, halts₁, rfl⟩ := alts_globalTr_send_inv h₁ rfl
+  obtain ⟨p₂, lab₂, sp₂, hsh₂, halts₂, rfl⟩ := alts_globalTr_send_inv h₂ rfl
   -- Routing: each stepping PD is declared (else its process is Skip, which
   -- cannot step) and is the channel's unique declared sender.
   have hsender : ∀ (p : PDId) (lab : AltsLabel) (sp : LocalState),
@@ -730,6 +782,164 @@ theorem global_det_send {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
     rcases hsh₂ with rfl | ⟨b, rfl⟩ <;> rfl
   have hsp : sp₁ = sp₂ := altsTr_det_obs hbdp hlwf hbh hobs₁ hobs₂ halts₁ halts₂
   rw [hsp]
+
+-- ───────────────────────────────────────────────────────────────────
+-- thm:determinism over the direct glts: per-label successor uniqueness
+-- for computation-event, send and recv labels (sync labels: `Sync.lean`)
+-- ───────────────────────────────────────────────────────────────────
+
+/-- The direct glts has no silent step: no `GlobalTr` carries the label `τ`. -/
+theorem globalTr_tau_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
+    {α : GlobalLabel} (h : GlobalTr prog env gs α gs') (hα : α = .tau) : False := by
+  cases h with
+  | @ileave p l _ _ _ => exact liftLabel_ne_tau p l hα
+  | gSync _ _ _ _ _ _ => simp at hα
+
+/-- Inversion of a computation-event-labelled transition: it is an `Ileave`
+    step of the PD named in the label, whose local label has base `α`. -/
+theorem globalTr_comp_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
+    {α : GlobalLabel} {q : PDId} {a : Var}
+    (h : GlobalTr prog env gs α gs') (hα : α = .comp q a) :
+    ∃ (l : LocalLabel) (sp' : LocalState),
+      l.base = .comp a ∧
+      LocalTr env prog.capacity (gs.localStateOf q) l sp' ∧
+      gs' = gs.setLocalFrom q sp' := by
+  cases h with
+  | @ileave p l sp' gs hloc =>
+      obtain ⟨rfl, hb⟩ := liftLabel_eq_comp hα
+      exact ⟨l, sp', hb, hloc, rfl⟩
+  | gSync _ _ _ _ _ _ => simp at hα
+
+/-- Inversion of a send-labelled transition: an `Ileave` step of some PD
+    whose local label has base `c!v`. -/
+theorem globalTr_send_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
+    {α : GlobalLabel} {c : ChanId} {v : Val}
+    (h : GlobalTr prog env gs α gs') (hα : α = .send c v) :
+    ∃ (p : PDId) (l : LocalLabel) (sp' : LocalState),
+      l.base = .send c v ∧
+      LocalTr env prog.capacity (gs.localStateOf p) l sp' ∧
+      gs' = gs.setLocalFrom p sp' := by
+  cases h with
+  | @ileave p l sp' gs hloc => exact ⟨p, l, sp', liftLabel_eq_send hα, hloc, rfl⟩
+  | gSync _ _ _ _ _ _ => simp at hα
+
+/-- Inversion of a recv-labelled transition: an `Ileave` step of some PD
+    whose local label has base `c?v`. -/
+theorem globalTr_recv_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
+    {α : GlobalLabel} {c : ChanId} {v : Val}
+    (h : GlobalTr prog env gs α gs') (hα : α = .recv c v) :
+    ∃ (p : PDId) (l : LocalLabel) (sp' : LocalState),
+      l.base = .recv c v ∧
+      LocalTr env prog.capacity (gs.localStateOf p) l sp' ∧
+      gs' = gs.setLocalFrom p sp' := by
+  cases h with
+  | @ileave p l sp' gs hloc => exact ⟨p, l, sp', liftLabel_eq_recv hα, hloc, rfl⟩
+  | gSync _ _ _ _ _ _ => simp at hα
+
+/-- A PD that takes a local step is declared (an undeclared PD sits at `Skip`,
+    which has no step). -/
+theorem mem_pds_of_localTr {prog : Program} {env : FnEnv} {gs : GlobalState}
+    {p : PDId} {l : LocalLabel} {sp' : LocalState}
+    (hus : UndeclaredSkip prog gs)
+    (hloc : LocalTr env prog.capacity (gs.localStateOf p) l sp') : p ∈ prog.pds := by
+  by_contra hp
+  have hstate : gs.localStateOf p = ⟨.skip, gs.store p, gs.chan⟩ := by
+    rw [GlobalState.localStateOf, hus p hp]
+  rw [hstate] at hloc
+  exact skip_no_localTr hloc
+
+/-- **Per-label determinism, computation events** (`thm:determinism`, case
+    `α`): the label names the stepping PD, so two `p.α`-transitions from one
+    configuration are two local steps of `p` with the same base label, and
+    `local_det_obs` makes their successors coincide. -/
+theorem global_det_comp {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
+    {q : PDId} {a : Var}
+    (hus : UndeclaredSkip prog gs)
+    (hdet : ∀ p ∈ prog.pds,
+      BranchDisjointObs (env := env) (N := prog.capacity) (gs.proc p) ∧
+      LocalWf (gs.proc p) ∧ BranchHeaded (gs.proc p))
+    (h₁ : GlobalTr prog env gs (.comp q a) gs₁)
+    (h₂ : GlobalTr prog env gs (.comp q a) gs₂) : gs₁ = gs₂ := by
+  obtain ⟨l₁, sp₁, hb₁, hloc₁, rfl⟩ := globalTr_comp_inv h₁ rfl
+  obtain ⟨l₂, sp₂, hb₂, hloc₂, rfl⟩ := globalTr_comp_inv h₂ rfl
+  obtain ⟨hbdp, hlwf, hbh⟩ := hdet q (mem_pds_of_localTr hus hloc₁)
+  have hg : (gs.proc q).recGuarded :=
+    recGuarded_of_closed_allMuGuarded _ hlwf.1 hlwf.2.1
+  rw [local_det_obs hbdp hg hbh (hb₁.trans hb₂.symm) hloc₁ hloc₂]
+
+/-- **Per-label determinism, send labels** (`thm:determinism`, case `c!v`):
+    endpoint routing — the mention lemma plus `DFInv`'s `MentionsBounded` and
+    `ChanUsageWf` — pins both stepping PDs to `c`'s unique declared sender;
+    `local_det_obs` then forces the same successor. -/
+theorem global_det_send {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
+    {c : ChanId} {v : Val}
+    (hwt : WellTyped prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
+    (hdet : ∀ p ∈ prog.pds,
+      BranchDisjointObs (env := env) (N := prog.capacity) (gs.proc p) ∧
+      LocalWf (gs.proc p) ∧ BranchHeaded (gs.proc p))
+    (h₁ : GlobalTr prog env gs (.send c v) gs₁)
+    (h₂ : GlobalTr prog env gs (.send c v) gs₂) : gs₁ = gs₂ := by
+  obtain ⟨p₁, l₁, sp₁, hb₁, hloc₁, rfl⟩ := globalTr_send_inv h₁ rfl
+  obtain ⟨p₂, l₂, sp₂, hb₂, hloc₂, rfl⟩ := globalTr_send_inv h₂ rfl
+  have hsender : ∀ (p : PDId) (l : LocalLabel) (sp : LocalState),
+      l.base = .send c v →
+      LocalTr env prog.capacity (gs.localStateOf p) l sp →
+      p ∈ prog.pds ∧ ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.sender = p := by
+    intro p l sp hb hloc
+    have hp : p ∈ prog.pds := mem_pds_of_localTr hus hloc
+    have hm : mentionsSend c (gs.proc p) := localTr_send_mentions hloc hb
+    obtain ⟨⟨pd, hpd, _⟩, hmb⟩ := hdf p hp
+    have hbody : mentionsSend c pd.notifiedBody := by
+      have := hmb.1 c hm
+      rwa [bodyOf_eq hpd] at this
+    exact ⟨hp, (hwt.chanUsage p pd hpd).1 c hbody⟩
+  obtain ⟨hp₁, ch₁, hch₁, hs₁⟩ := hsender p₁ l₁ sp₁ hb₁ hloc₁
+  obtain ⟨hp₂, ch₂, hch₂, hs₂⟩ := hsender p₂ l₂ sp₂ hb₂ hloc₂
+  have hch : ch₁ = ch₂ := by
+    have := hch₁.symm.trans hch₂
+    injection this
+  have hpp : p₁ = p₂ := by rw [← hs₁, ← hs₂, hch]
+  subst hpp
+  obtain ⟨hbdp, hlwf, hbh⟩ := hdet p₁ hp₁
+  have hg : (gs.proc p₁).recGuarded :=
+    recGuarded_of_closed_allMuGuarded _ hlwf.1 hlwf.2.1
+  rw [local_det_obs hbdp hg hbh (hb₁.trans hb₂.symm) hloc₁ hloc₂]
+
+/-- **Per-label determinism, recv labels** (`thm:determinism`, case `c?v`):
+    as for sends, with routing to `c`'s unique declared receiver. -/
+theorem global_det_recv {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
+    {c : ChanId} {v : Val}
+    (hwt : WellTyped prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
+    (hdet : ∀ p ∈ prog.pds,
+      BranchDisjointObs (env := env) (N := prog.capacity) (gs.proc p) ∧
+      LocalWf (gs.proc p) ∧ BranchHeaded (gs.proc p))
+    (h₁ : GlobalTr prog env gs (.recv c v) gs₁)
+    (h₂ : GlobalTr prog env gs (.recv c v) gs₂) : gs₁ = gs₂ := by
+  obtain ⟨p₁, l₁, sp₁, hb₁, hloc₁, rfl⟩ := globalTr_recv_inv h₁ rfl
+  obtain ⟨p₂, l₂, sp₂, hb₂, hloc₂, rfl⟩ := globalTr_recv_inv h₂ rfl
+  have hreceiver : ∀ (p : PDId) (l : LocalLabel) (sp : LocalState),
+      l.base = .recv c v →
+      LocalTr env prog.capacity (gs.localStateOf p) l sp →
+      p ∈ prog.pds ∧ ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.receiver = p := by
+    intro p l sp hb hloc
+    have hp : p ∈ prog.pds := mem_pds_of_localTr hus hloc
+    have hm : mentionsRecv c (gs.proc p) := localTr_recv_mentions hloc hb
+    obtain ⟨⟨pd, hpd, _⟩, hmb⟩ := hdf p hp
+    have hbody : mentionsRecv c pd.notifiedBody := by
+      have := hmb.2 c hm
+      rwa [bodyOf_eq hpd] at this
+    exact ⟨hp, (hwt.chanUsage p pd hpd).2 c hbody⟩
+  obtain ⟨hp₁, ch₁, hch₁, hr₁⟩ := hreceiver p₁ l₁ sp₁ hb₁ hloc₁
+  obtain ⟨hp₂, ch₂, hch₂, hr₂⟩ := hreceiver p₂ l₂ sp₂ hb₂ hloc₂
+  have hch : ch₁ = ch₂ := by
+    have := hch₁.symm.trans hch₂
+    injection this
+  have hpp : p₁ = p₂ := by rw [← hr₁, ← hr₂, hch]
+  subst hpp
+  obtain ⟨hbdp, hlwf, hbh⟩ := hdet p₁ hp₁
+  have hg : (gs.proc p₁).recGuarded :=
+    recGuarded_of_closed_allMuGuarded _ hlwf.1 hlwf.2.1
+  rw [local_det_obs hbdp hg hbh (hb₁.trans hb₂.symm) hloc₁ hloc₂]
 
 end GlobalDet
 
