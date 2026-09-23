@@ -11,13 +11,17 @@ The mechanisation covers:
 - Memory model and declaration rules
 - Local labelled transition system (llts) — paper-faithful: no unobservable
   events, guarded labels, local Send/Loss/Recv over the buffer view
-- Abstracted local LTS (alts: Hide/Collapse/Seq big-steps) and the global LTS
-  (glts, asynchronous fragment; G-Sync pending)
-- Well-typedness conditions (Wf1–Wf3) plus platform-structure facts
-- Theorems: Preservation, Determinism, Subject Reduction, Refinement
-  (llts ≡ alts on observable traces), and Deadlock Freedom (every reachable
-  configuration of a well-typed system has an enabled transition or awaits
-  the environment)
+- Global LTS (glts): the llts composed directly over the shared channel
+  store — `Ileave` lifts any local step (computation events are labels of
+  Σ_g, qualified by their PD; no τ) and `G-Sync` fires a rendezvous
+- Well-formedness conditions (Wf1–Wf3) plus platform-structure facts
+- Theorems over the glts: Preservation, Deadlock Freedom (every reachable
+  configuration of a well-formed system has an enabled transition or awaits
+  the environment), per-label Determinism (computation, send, recv and sync
+  labels), and Subject Reduction at the local level
+- An earlier line with an abstracted local LTS (alts) and a glts composed
+  from it is archived on branch `alts-glts` (tag `alts-glts-2026-09-23`) and
+  is not part of `main`
 
 The development has no `sorry`s; the theorems depend only on Lean's three
 standard axioms.

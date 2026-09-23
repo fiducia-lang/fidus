@@ -25,8 +25,7 @@ Neither τ **nor ✓** exists in the label set (✓-removal decided Yan,
 2026-06-12, superseding audit items B2/C6/D1 and questions Q1/Q2):
 
 * τ ∉ Λ^p — every structural reduction (Seq-Term, Rec, Guard-T, Ext-Default)
-  folds into the first event of its continuation; τ first appears at the alts
-  level (Hide rule, own label type).
+  folds into the first event of its continuation; no τ exists at any level.
 * ✓ ∉ Λ^p — **termination is a predicate, not an event** (`terminated`).
   `Skip` is simply a terminal term with no transitions. Sequential composition
   detects left-termination by the predicate (Seq-Term), so Seq needs no
@@ -49,7 +48,7 @@ Three disjoint classes of quiet-ness for a local state ⟨ρ, σ, γ⟩:
    channel awaiting rendezvous. Locally quiet, resolved (or indicted) at the
    global level: a blocked recv is re-enabled when a sender fills the buffer;
    a configuration of non-terminated, permanently blocked PDs is exactly what
-   thm:deadlock-freedom rules out for well-typed programs.
+   thm:deadlock-freedom rules out for well-formed programs.
 
 ## Rules (paper Table 2, post ✓-removal)
 
@@ -113,7 +112,7 @@ inductive PrimEvent : Type where
 
 /-- The paper's label set Λ^p = Σ^p ∪ { [b]ℓ }: plain or guard-annotated events.
     The guard is an execution-time constraint, not a distinct observable
-    (§5.3.2): `[b]ℓ` and `ℓ` are trace-indistinguishable at the alts level. -/
+    the global composition lifts `[b]ℓ` as `ℓ` (`liftLabel`, `Glts.lean`). -/
 inductive LocalLabel : Type where
   | ev  (ℓ : PrimEvent)             : LocalLabel
   | gev (b : BExpr) (ℓ : PrimEvent) : LocalLabel
@@ -678,8 +677,7 @@ theorem localTr_of_canStep {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore} 
 
 open Cslib in
 /-- The llts as a CSLib `LTS`. No `HasTau` instance: the llts has no
-    unobservable events at all; τ (and weak transitions) enter only at the
-    alts level with its own label type. -/
+    unobservable events at all. -/
 def localLTS (env : FnEnv) (N : ChanId → ℕ) : LTS LocalState LocalLabel :=
   ⟨LocalTr env N⟩
 
