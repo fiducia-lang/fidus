@@ -2,6 +2,7 @@ import CoreFi.Glts
 import CoreFi.WellFormed
 import CoreFi.SubjectReduction
 import CoreFi.Determinism
+import CoreFi.DeadlockFree
 
 /-!
 # Local determinism from well-formedness (the Wf3 bridge)
@@ -28,6 +29,14 @@ the semantic `BranchDisjointObs`, which demands disjointness at every nested
 node in every state, does **not** follow from Wf3 (a nested node may be
 non-disjoint in states its enclosing guard excludes), and why determinism is
 re-derived here directly rather than by bridging the two predicates.
+
+The second half lifts this to the terms a reachable configuration actually
+holds. A declared PD's runtime term is *handler-shaped* (`HandlerShaped`,
+`DeadlockFree.lean`): the handler `μX.(B; X)` itself, or a body remnant
+`k ; handler` with `LocalWf k`. The wrapper's `rvar` tail falsifies `LocalWf`
+of the whole term, so `local_det_wf` does not apply to it directly; instead a
+step from the handler is inverted to a step of the body (`handler_step_inv`),
+and `shaped_det` closes both shapes.
 -/
 
 namespace CoreFi
@@ -286,5 +295,70 @@ theorem local_det_wf {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
   | @muUnfold x ρ ρ' σ σ' γ γ' l hstep ih =>
       cases h₂ with
       | muUnfold hstep₂ => exact ih (LocalWf.unfold hwf) hbase hstep₂
+
+-- ───────────────────────────────────────────────────────────────────
+-- Handler-shaped terms
+-- ───────────────────────────────────────────────────────────────────
+
+/-- A step from the handler is a step of the body, re-wrapped: `μX.(B; X)`
+    unfolds to `B ; handler`, and the fresh body is receive-headed, hence not
+    terminated, so the step is a `Seq` step of `B`. -/
+theorem handler_step_inv {σ : LocalStore} {γ : ChanView} {l : LocalLabel}
+    {s' : LocalState} {pd : PDDecl}
+    (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
+    (h : LocalTr env N ⟨pd.handler, σ, γ⟩ l s') :
+    ∃ k' σ' γ', s' = ⟨.seq k' pd.handler, σ', γ'⟩ ∧
+      LocalTr env N ⟨pd.notifiedBody, σ, γ⟩ l ⟨k', σ', γ'⟩ := by
+  rw [PDDecl.handler] at h
+  cases h with
+  | muUnfold hst =>
+      rw [wrapper_unfold hbwf.1] at hst
+      cases hst with
+      | seqStep hb => exact ⟨_, _, _, rfl, hb⟩
+      | seqTerm ht _ => exact absurd ht (recvHeaded_not_terminated _ hrh)
+
+/-- Two same-base steps from the handler coincide (`local_det_wf` on the body). -/
+theorem handler_det {σ : LocalStore} {γ : ChanView} {l₁ l₂ : LocalLabel}
+    {s₁ s₂ : LocalState} {pd : PDDecl}
+    (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
+    (hbase : l₁.base = l₂.base)
+    (h₁ : LocalTr env N ⟨pd.handler, σ, γ⟩ l₁ s₁)
+    (h₂ : LocalTr env N ⟨pd.handler, σ, γ⟩ l₂ s₂) : s₁ = s₂ := by
+  obtain ⟨k₁, σ₁, γ₁, rfl, hb₁⟩ := handler_step_inv hbwf hrh h₁
+  obtain ⟨k₂, σ₂, γ₂, rfl, hb₂⟩ := handler_step_inv hbwf hrh h₂
+  have hs := local_det_wf hbwf hbase hb₁ hb₂
+  injection hs with e₁ e₂ e₃
+  subst e₁; subst e₂; subst e₃
+  rfl
+
+/-- **Determinism of handler-shaped terms.** In a well-formed system, two
+    same-base steps from a declared PD's runtime term coincide: from the
+    handler by `handler_det`; from a remnant `k ; handler` either both step
+    `k` (`local_det_wf`), or both finish `k` and step the handler, and the two
+    never mix (`terminated_no_localTr`). -/
+theorem shaped_det {prog : Program} {p : PDId} {ρ : Proc}
+    {σ : LocalStore} {γ : ChanView} {l₁ l₂ : LocalLabel} {s₁ s₂ : LocalState}
+    (hwf : WellFormed prog) (hs : HandlerShaped prog p ρ)
+    (hbase : l₁.base = l₂.base)
+    (h₁ : LocalTr env N ⟨ρ, σ, γ⟩ l₁ s₁) (h₂ : LocalTr env N ⟨ρ, σ, γ⟩ l₂ s₂) :
+    s₁ = s₂ := by
+  obtain ⟨pd, hpd, hshape⟩ := hs
+  have hbwf := hwf.bodyWf hpd
+  have hrh := hwf.recvHeadedBodies p pd hpd
+  rcases hshape with rfl | ⟨k, rfl, hk⟩
+  · exact handler_det hbwf hrh hbase h₁ h₂
+  · cases h₁ with
+    | seqStep hst₁ =>
+        cases h₂ with
+        | seqStep hst₂ =>
+            have hs := local_det_wf hk hbase hst₁ hst₂
+            injection hs with e₁ e₂ e₃
+            subst e₁; subst e₂; subst e₃
+            rfl
+        | seqTerm ht₂ _ => exact (terminated_no_localTr ht₂ hk.recGuarded hst₁).elim
+    | seqTerm ht₁ hst₁ =>
+        cases h₂ with
+        | seqStep hst₂ => exact (terminated_no_localTr ht₁ hk.recGuarded hst₂).elim
+        | seqTerm _ hst₂ => exact handler_det hbwf hrh hbase hst₁ hst₂
 
 end CoreFi
