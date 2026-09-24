@@ -40,7 +40,7 @@ transitions and the new counter.
 | `μX. P` | `P` with `X ↦ ℓᵢ`; under a pending guard, `(g, ⊥, ℓ_h)` first and `X ↦ ℓ_h`, so the guard is checked once |
 | `X` | `(g, ⊥, head of X)` |
 | `Skip` | `(g, ⊥, ℓₒ)` |
-| `Ω` | a `hang` self-loop |
+| `Ω` | `(g, hang, ℓ_h)` to a fresh `ℓ_h` with a `hang` self-loop: Ω after its first event is Ω alone, not the choice it was offered in |
 
 A pending guard is the pending guard of the *enclosing* term, conjoined
 outermost-first as `gmerge` does. An event-less edge consumes it; the llts
@@ -119,10 +119,7 @@ def LoopEnv.bind (env : LoopEnv) (x : Var) (ℓ : ℕ) : LoopEnv :=
     the next fresh location. Returns the transitions and the new counter. -/
 def Proc.lower (env : LoopEnv) : Proc → ℕ → ℕ → Option BExpr → ℕ → List Edge × ℕ
   | .skip, ℓᵢ, ℓₒ, g, n => ([⟨ℓᵢ, g, none, ℓₒ⟩], n)
-  | .div, ℓᵢ, _, g, n =>
-      match g with
-      | none   => ([⟨ℓᵢ, none, some hangEvt, ℓᵢ⟩], n)
-      | some _ => ([⟨ℓᵢ, g, some hangEvt, n⟩, ⟨n, none, some hangEvt, n⟩], n + 1)
+  | .div, ℓᵢ, _, g, n => ([⟨ℓᵢ, g, some hangEvt, n⟩, ⟨n, none, some hangEvt, n⟩], n + 1)
   | .rvar y, ℓᵢ, _, g, n =>
       match env y with
       | some ℓ_h => ([⟨ℓᵢ, g, none, ℓ_h⟩], n)
