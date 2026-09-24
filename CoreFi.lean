@@ -6,6 +6,7 @@ import CoreFi.Llts
 import CoreFi.SyncOffers
 import CoreFi.Glts
 import CoreFi.Ccfg
+import CoreFi.Lowering
 import CoreFi.WellFormed
 import CoreFi.Invariants
 import CoreFi.Preservation
@@ -45,6 +46,7 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Llts`   | §5.3          | Local state ⟨ρ, σ, γ⟩; Λ^p with guarded labels; Table 1 effect; Table 2 rules |
 | `CoreFi/Glts`   | §Global Composition | The glts ζ = \|\|\|ₚ llts_p: ⟨(ρ_p,σ_p)_p, Γ⟩ (Γ-as-view, G-Coh by construction); `GlobalLabel` with `comp p a`; `Ileave` (`liftLabel`) + `G-Sync` |
 | `CoreFi/Ccfg`   | §Unification (Ccfg table) | Ccfg `(ℓ₀, X, E)`: head, exits, edges `(ℓ, g, e, ℓ')`; interpretation `Ccfg.Step` over ⟨ℓ, σ, γ⟩ (run-once / handler re-entry), `AtExit`, `step_loop_iff` |
+| `CoreFi/Lowering` | §Unification (Ccfg table) | `Proc.tailRec`/`defaultRecvFree` fragment; `Proc.lower` per the table (guards pend onto the next edge, default as an event-less edge, tail `X` as a back-edge); `PDDecl.notifiedCcfg`/`initCcfg` |
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
 | `CoreFi/WellFormed` | def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)); platform-structure and by-construction facts |
