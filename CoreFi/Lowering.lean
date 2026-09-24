@@ -133,34 +133,34 @@ def Proc.lower (env : LoopEnv) : Proc → Loc → Loc → Option BExpr → ℕ �
       | some ℓ_h => ([⟨ℓᵢ, g, some e, ℓ_h⟩], n)
       | none     => ([⟨ℓᵢ, g, some e, n⟩], n + 1)
   | .evtPfx e k, ℓᵢ, ℓₒ, g, n =>
-      let (es, n') := k.lower env n ℓₒ none (n + 1)
-      (⟨ℓᵢ, g, some e, n⟩ :: es, n')
+      let r := k.lower env n ℓₒ none (n + 1)
+      (⟨ℓᵢ, g, some e, n⟩ :: r.1, r.2)
   | .guard b ρ, ℓᵢ, ℓₒ, g, n => ρ.lower env ℓᵢ ℓₒ (pendGuard g b) n
   | .extChoice ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n =>
-      let (es₁, n₁) := ρ₁.lower env ℓᵢ ℓₒ g n
-      let (es₂, n₂) := ρ₂.lower env ℓᵢ ℓₒ g n₁
-      (es₁ ++ es₂, n₂)
+      let r₁ := ρ₁.lower env ℓᵢ ℓₒ g n
+      let r₂ := ρ₂.lower env ℓᵢ ℓₒ g r₁.2
+      (r₁.1 ++ r₂.1, r₂.2)
   | .extChoiceDefault ρ₁ ρ₂ .skip, ℓᵢ, ℓₒ, g, n =>
-      let (es₁, n₁) := ρ₁.lower env ℓᵢ ℓₒ g n
-      let (es₂, n₂) := ρ₂.lower env ℓᵢ ℓₒ g n₁
+      let r₁ := ρ₁.lower env ℓᵢ ℓₒ g n
+      let r₂ := ρ₂.lower env ℓᵢ ℓₒ g r₁.2
       let d := defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)
-      (es₁ ++ es₂ ++ [⟨ℓᵢ, pendGuard g d, none, ℓₒ⟩], n₂)
+      (r₁.1 ++ r₂.1 ++ [⟨ℓᵢ, pendGuard g d, none, ℓₒ⟩], r₂.2)
   | .extChoiceDefault ρ₁ ρ₂ ρ_d, ℓᵢ, ℓₒ, g, n =>
-      let (es₁, n₁) := ρ₁.lower env ℓᵢ ℓₒ g n
-      let (es₂, n₂) := ρ₂.lower env ℓᵢ ℓₒ g n₁
+      let r₁ := ρ₁.lower env ℓᵢ ℓₒ g n
+      let r₂ := ρ₂.lower env ℓᵢ ℓₒ g r₁.2
       let d := defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)
-      let (es_d, n₃) := ρ_d.lower env n₂ ℓₒ g (n₂ + 1)
-      (es₁ ++ es₂ ++ ⟨ℓᵢ, some d, none, n₂⟩ :: es_d, n₃)
+      let r_d := ρ_d.lower env r₂.2 ℓₒ g (r₂.2 + 1)
+      (r₁.1 ++ r₂.1 ++ ⟨ℓᵢ, some d, none, r₂.2⟩ :: r_d.1, r_d.2)
   | .seq ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n =>
-      let (es₁, n₁) := ρ₁.lower env ℓᵢ n g (n + 1)
-      let (es₂, n₂) := ρ₂.lower env n ℓₒ none n₁
-      (es₁ ++ es₂, n₂)
+      let r₁ := ρ₁.lower env ℓᵢ n g (n + 1)
+      let r₂ := ρ₂.lower env n ℓₒ none r₁.2
+      (r₁.1 ++ r₂.1, r₂.2)
   | .mu y ρ, ℓᵢ, ℓₒ, g, n =>
       match g with
       | none   => ρ.lower (env.bind y ℓᵢ) ℓᵢ ℓₒ none n
       | some _ =>
-          let (es, n') := ρ.lower (env.bind y n) n ℓₒ none (n + 1)
-          (⟨ℓᵢ, g, none, n⟩ :: es, n')
+          let r := ρ.lower (env.bind y n) n ℓₒ none (n + 1)
+          (⟨ℓᵢ, g, none, n⟩ :: r.1, r.2)
 
 -- ───────────────────────────────────────────────────────────────────
 -- Entry points
@@ -168,8 +168,8 @@ def Proc.lower (env : LoopEnv) : Proc → Loc → Loc → Option BExpr → ℕ �
 
 /-- The graph of one entry point: head `0`, exit `1`, fresh from `2`. -/
 def Proc.toCcfg (ρ : Proc) : Ccfg :=
-  let (es, n) := ρ.lower (fun _ => none) 0 1 none 2
-  { locs := Finset.range n, init := 0, exits := {1}, edges := es }
+  let r := ρ.lower (fun _ => none) 0 1 none 2
+  { locs := Finset.range r.2, init := 0, exits := {1}, edges := r.1 }
 
 /-- The `notified` graph of a PD; the handler loop is the interpretation's
     re-entry (`Ccfg.Step` with `loop = true`), not an edge. -/
