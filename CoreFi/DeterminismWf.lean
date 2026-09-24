@@ -1,15 +1,13 @@
 import CoreFi.Glts
 import CoreFi.WellFormed
 import CoreFi.SubjectReduction
-import CoreFi.Determinism
 import CoreFi.DeadlockFree
 
 /-!
 # Local determinism from well-formedness (the Wf3 bridge)
 
-`local_det_obs` (`DeterminismGlobal.lean`) proves per-base-label determinism
-of local steps from the *semantic* discipline `BranchDisjointObs`. This file
-proves it from the *syntactic* well-formedness bundle `LocalWf` — closed,
+Per-base-label determinism of local steps, proved from the *syntactic*
+well-formedness bundle `LocalWf` — closed,
 μ-guarded, μ-closed, `choicesWf` (Wf3) — which is what `WellFormed` gives of
 every notified body and what subject reduction (`localWf_step`) carries along
 every run.
@@ -24,11 +22,12 @@ or two distinct collected branches with the same head and both guards true,
 which Wf3's `branchesDisjoint` forbids (`branchTree_det`).
 
 Nested choices under guards are handled at the *top* of the tree, where
-`branchesDisjoint` is stated over the flattened branches: this is exactly why
-the semantic `BranchDisjointObs`, which demands disjointness at every nested
-node in every state, does **not** follow from Wf3 (a nested node may be
-non-disjoint in states its enclosing guard excludes), and why determinism is
-re-derived here directly rather than by bridging the two predicates.
+`branchesDisjoint` is stated over the flattened branches. A *semantic*
+disjointness predicate demanding disjointness at every nested node in every
+state (the earlier `BranchDisjointObs`, archived on branch `alts-glts`) does
+**not** follow from Wf3 — a nested node may be non-disjoint in states its
+enclosing guard excludes — which is why determinism is derived here from the
+syntax directly.
 
 The second half lifts this to the terms a reachable configuration actually
 holds. A declared PD's runtime term is *handler-shaped* (`HandlerShaped`,
@@ -50,21 +49,18 @@ def PrimEvent.head : PrimEvent → EvtHead
   | .send c _ => .send c
   | .recv c _ => .recv c
 
-/-- An event-headed branch tree is `headed`. -/
-theorem branchWf_headed : ∀ ρ : Proc, branchWf ρ → headed ρ
+/-- An event-headed branch tree is `recGuarded`: both predicates stop at event
+    prefixes, and `branchWf` excludes the only failing case (`rvar`). -/
+theorem branchWf_recGuarded : ∀ (ρ : Proc), branchWf ρ → ρ.recGuarded
   | .evtPfx _ _, _ => trivial
   | .div, _ => trivial
-  | .guard _ ρ, h => branchWf_headed ρ h
-  | .extChoice ρ₁ ρ₂, h => ⟨branchWf_headed ρ₁ h.1, branchWf_headed ρ₂ h.2⟩
+  | .guard _ ρ, h => branchWf_recGuarded ρ h
+  | .extChoice ρ₁ ρ₂, h => ⟨branchWf_recGuarded ρ₁ h.1, branchWf_recGuarded ρ₂ h.2⟩
   | .skip, h => h.elim
   | .seq _ _, h => h.elim
   | .mu _ _, h => h.elim
   | .rvar _, h => h.elim
   | .extChoiceDefault _ _ _, h => h.elim
-
-/-- An event-headed branch tree is `recGuarded`. -/
-theorem branchWf_recGuarded {ρ : Proc} (h : branchWf ρ) : ρ.recGuarded :=
-  headed_recGuarded ρ (branchWf_headed ρ h)
 
 -- ───────────────────────────────────────────────────────────────────
 -- The branch-tree lemma
@@ -258,7 +254,7 @@ theorem local_det_wf {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
           exact branchTree_det (ρ := .extChoice ρ₁ ρ₂) ⟨hb₁, hb₂⟩ hd hbase
             (.extL hstep) (.extR hstep₂)
       | extDefault hn₁ _ _ =>
-          exact (hn₁ (canStep_of_localTr hstep (branchWf_recGuarded hb₁))).elim
+          exact (hn₁ (canStep_of_localTr hstep (branchWf_recGuarded _ hb₁))).elim
   | @extDefaultR ρ₁ ρ₂ ρ₂' ρ_d σ σ' γ γ' l hstep _ =>
       obtain ⟨hb₁, hb₂, hd, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.2.2.2
       cases h₂ with
@@ -269,14 +265,14 @@ theorem local_det_wf {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
           exact branchTree_det (ρ := .extChoice ρ₁ ρ₂) ⟨hb₁, hb₂⟩ hd hbase
             (.extR hstep) (.extR hstep₂)
       | extDefault _ hn₂ _ =>
-          exact (hn₂ (canStep_of_localTr hstep (branchWf_recGuarded hb₂))).elim
+          exact (hn₂ (canStep_of_localTr hstep (branchWf_recGuarded _ hb₂))).elim
   | @extDefault ρ₁ ρ₂ ρ_d ρ_d' σ σ' γ γ' l hn₁ hn₂ hd ih =>
       obtain ⟨hb₁, hb₂, -, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.2.2.2
       cases h₂ with
       | extDefaultL hstep₂ =>
-          exact (hn₁ (canStep_of_localTr hstep₂ (branchWf_recGuarded hb₁))).elim
+          exact (hn₁ (canStep_of_localTr hstep₂ (branchWf_recGuarded _ hb₁))).elim
       | extDefaultR hstep₂ =>
-          exact (hn₂ (canStep_of_localTr hstep₂ (branchWf_recGuarded hb₂))).elim
+          exact (hn₂ (canStep_of_localTr hstep₂ (branchWf_recGuarded _ hb₂))).elim
       | extDefault _ _ hd₂ => exact ih (LocalWf.default_arm hwf) hbase hd₂
   | @seqStep ρ₁ ρ₁' ρ₂ σ σ' γ γ' l hstep ih =>
       cases h₂ with

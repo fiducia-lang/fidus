@@ -1,44 +1,31 @@
-import CoreFi.Glts
-import CoreFi.WellFormed
-import CoreFi.Determinism
-import CoreFi.DeadlockFree
+import CoreFi.SyncDeterminismWf
 
 /-!
-# thm:determinism's global lift: per-label determinism
+# thm:determinism: per-label determinism of the glts
 
-The paper states (thm:determinism): for every reachable global configuration
-and label `ℓ ∈ Σ_g`, at most one `ℓ`-successor. Its proof has two
-ingredients: *routing* (a computation-event label names its PD; a channel
-label's channel identifies the unique stepping PD) and *(Wf3) branch
-disjointness* (at most one branch of that PD fires). This file mechanises
-both over the glts (`GlobalTr`, `Glts.lean`):
+The paper states (thm:determinism): in a well-formed system, for every
+reachable global configuration and every label `ℓ ∈ Σ_g`, at most one
+`ℓ`-successor. Its proof has two ingredients: *routing* (a computation-event
+label names its PD; a channel label's channel identifies the unique stepping
+PD or endpoint pair) and *(Wf3) branch disjointness* (at most one branch of
+that PD fires).
 
 * **Routing** — `localTr_send_mentions` / `localTr_recv_mentions`: a
   channel-labelled local step starts from a term mentioning that channel;
   with `DFInv`'s `MentionsBounded` and `ChanUsageWf` this pins the stepping
   PD to the channel's declared endpoint. `UndeclaredSkip` dismisses steps
-  attributed to PDs outside `prog.pds` (they sit at `Skip`, which has no
-  step), and is carried along `GlobalTr` runs.
-* **`BranchDisjointObs`** + **`local_det_obs`** — `local_det` modulo guard
-  erasure: branch disjointness per *base* event gives one successor per
-  observed local label; substitution-stable via `bdp_obs_subst`.
-* **`DetWf`** (`LocalWf ∧ BranchHeaded ∧ BranchDisjointObs`) — the
-  determinism bundle, preserved by every local step (`detWf_localTr`).
-* **`global_det_comp` / `global_det_send` / `global_det_recv`** — the per-label
-  statements for computation-event, send and recv labels; each `Ileave` step
-  is a single local step, so routing plus `local_det_obs` closes every case.
-  Sync labels and the combined `global_det` are in `Sync.lean`.
-
-**Hypothesis strength.** The per-PD bundle `hdet` is assumed at the
-configuration; deriving it from `WellFormed` at reachable states (threading
-`HandlerShaped`, since the handler wrapper's `rvar` tail falsifies
-`recGuarded` of the whole term) is the open item — see the status note at
-the end of the file.
-
-An earlier line composed abstracted local LTSs (computation events hidden
-to τ and collapsed); its determinism development, including the
-counterexamples that shaped the absorption rules, is archived on branch
-`alts-glts` (tag `alts-glts-2026-09-23`).
+  attributed to PDs outside `prog.pds` (they sit at `Skip`, which has no step
+  and no offer), and is carried along `GlobalTr` runs.
+* **Local determinism from well-formedness** — `shaped_det`
+  (`DeterminismWf.lean`) for steps and `shaped_sendOffer_det` /
+  `shaped_recvOffer_det` (`SyncDeterminismWf.lean`) for rendezvous offers,
+  both stated on the handler-shaped runtime terms that `DFInv` and `DetInv`
+  provide at every reachable configuration.
+* **`global_det_comp` / `global_det_send` / `global_det_recv` /
+  `global_det_sync`** — the per-label statements, and **`global_det`** for
+  every label. **`determinism`** discharges the runtime invariants from the
+  initial configuration: the theorem's only hypotheses are `WellFormed` and
+  reachability.
 -/
 
 namespace CoreFi
@@ -109,245 +96,14 @@ theorem localTr_recv_mentions {s s' : LocalState} {l : LocalLabel} {c : ChanId}
 end Routing
 
 -- ───────────────────────────────────────────────────────────────────
--- §6 per-observed-label determinism, step 1:
--- observed-label branch disjointness + local determinism
+-- Skip processes never step
 -- ───────────────────────────────────────────────────────────────────
 
-section ObsDet
-
-variable {env : FnEnv} {N : ChanId → ℕ}
-
-/-- `BranchDisjointObs ρ`: exactly `BranchDisjointProc` with the choice-node
-    condition strengthened from "same label" to "same *base* event": no two
-    steps of the two branches from the same `(σ, γ)` may have labels with the
-    same `LocalLabel.base` (guards erased). This is the disjointness the
-    observed-label determinism (`local_det_obs`) needs — at the glts level the
-    label is the guard-erased channel event, so two branches offering the same
-    base event with different guards would still be a per-label clash. -/
-def BranchDisjointObs : Proc → Prop
-  | .skip | .div | .rvar _ => True
-  | .seq ρ₁ ρ₂ => BranchDisjointObs ρ₁ ∧ BranchDisjointObs ρ₂
-  | .evtPfx _ k => BranchDisjointObs k
-  | .guard _ ρ => BranchDisjointObs ρ
-  | .mu _ ρ => BranchDisjointObs ρ
-  | .extChoice ρ₁ ρ₂ =>
-      BranchDisjointObs ρ₁ ∧ BranchDisjointObs ρ₂ ∧
-      (∀ (σ : LocalStore) (γ : ChanView) (l₁ l₂ : LocalLabel) (s₁ s₂ : LocalState),
-        LocalTr env N ⟨ρ₁, σ, γ⟩ l₁ s₁ → LocalTr env N ⟨ρ₂, σ, γ⟩ l₂ s₂ →
-        l₁.base = l₂.base → False)
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d =>
-      -- As in `BranchDisjointProc`, no branch-vs-default clause is needed:
-      -- Ext-Default's negative premises exclude a branch firing alongside the
-      -- default, via `canStep_of_localTr`.
-      BranchDisjointObs ρ₁ ∧ BranchDisjointObs ρ₂ ∧ BranchDisjointObs ρ_d ∧
-      (∀ (σ : LocalStore) (γ : ChanView) (l₁ l₂ : LocalLabel) (s₁ s₂ : LocalState),
-        LocalTr env N ⟨ρ₁, σ, γ⟩ l₁ s₁ → LocalTr env N ⟨ρ₂, σ, γ⟩ l₂ s₂ →
-        l₁.base = l₂.base → False)
-
-/-- `BranchDisjointObs` is stable under substitution of a branch-headed,
-    observed-disjoint term — exactly parallel to `bdp_subst`. Substituted
-    choice branches offer the *same labels* as the originals
-    (`headed_localTr_subst`), hence the same bases, so the original
-    disjointness applies. -/
-theorem bdp_obs_subst {x : Var} {A : Proc}
-    (hAd : BranchDisjointObs (env := env) (N := N) A) :
-    ∀ (ρ : Proc), BranchHeaded ρ → BranchDisjointObs (env := env) (N := N) ρ →
-      BranchDisjointObs (env := env) (N := N) (substProc x A ρ)
-  | .skip, _, _ | .div, _, _ => trivial
-  | .rvar y, _, _ => by
-      by_cases hxy : x == y
-      · simp only [substProc, if_pos hxy]; exact hAd
-      · simp only [substProc, if_neg hxy]; trivial
-  | .seq ρ₁ ρ₂, hh, hd => ⟨bdp_obs_subst hAd ρ₁ hh.1 hd.1, bdp_obs_subst hAd ρ₂ hh.2 hd.2⟩
-  | .evtPfx _ k, hh, hd => bdp_obs_subst hAd k hh hd
-  | .guard _ ρ, hh, hd => bdp_obs_subst hAd ρ hh hd
-  | .mu y ρ', hh, hd => by
-      by_cases hxy : x == y
-      · simpa only [substProc, if_pos hxy] using hd
-      · show BranchDisjointObs (substProc x A (.mu y ρ'))
-        rw [substProc, if_neg hxy]
-        exact bdp_obs_subst hAd ρ' hh hd
-  | .extChoice ρ₁ ρ₂, hh, hd => by
-      refine ⟨bdp_obs_subst hAd ρ₁ hh.2.2.1 hd.1, bdp_obs_subst hAd ρ₂ hh.2.2.2 hd.2.1, ?_⟩
-      intro σ γ l₁ l₂ s₁ s₂ h₁ h₂ hbase
-      obtain ⟨s₁', h₁'⟩ := headed_localTr_subst ρ₁ hh.1 h₁
-      obtain ⟨s₂', h₂'⟩ := headed_localTr_subst ρ₂ hh.2.1 h₂
-      exact hd.2.2 σ γ l₁ l₂ s₁' s₂' h₁' h₂' hbase
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, hh, hd => by
-      refine ⟨bdp_obs_subst hAd ρ₁ hh.2.2.1 hd.1, bdp_obs_subst hAd ρ₂ hh.2.2.2.1 hd.2.1,
-        bdp_obs_subst hAd ρ_d hh.2.2.2.2 hd.2.2.1, ?_⟩
-      intro σ γ l₁ l₂ s₁ s₂ h₁ h₂ hbase
-      obtain ⟨s₁', h₁'⟩ := headed_localTr_subst ρ₁ hh.1 h₁
-      obtain ⟨s₂', h₂'⟩ := headed_localTr_subst ρ₂ hh.2.1 h₂
-      exact hd.2.2.2 σ γ l₁ l₂ s₁' s₂' h₁' h₂' hbase
-
-/-- **Local determinism per observed label** (`local_det` modulo guard
-    erasure): two steps from one state whose labels share the same *base*
-    event reach the same successor. The adaptation of `local_det`:
-
-    * `Guard-T`/`Guard-T`: both derivations from the same `[b]ρ` node carry
-      the same guard `b`; `gmerge_base` strips it from the base equation, so
-      the IH applies to the inner steps (no `gmerge` injectivity needed).
-    * `Send` vs `Loss`: the buffer conditions `|q| < N c` vs `|q| = N c` on
-      the *same* queue are contradictory (as in `local_det`; the sent values
-      agree automatically — both are `⟦e⟧(σ,γ)`).
-    * `Recv`/`Recv`: `γ.lookup c` is a function, so the dequeued head and
-      tail agree.
-    * Cross-branch clashes are killed by `BranchDisjointObs` (which takes the
-      base equation directly); everything else is label-independent and
-      identical to `local_det`. -/
-theorem local_det_obs {s s₁ s₂ l₁ l₂}
-    (hbdp : BranchDisjointObs (env := env) (N := N) s.proc) (hg : s.proc.recGuarded)
-    (hbh : BranchHeaded s.proc)
-    (hbase : l₁.base = l₂.base)
-    (h₁ : LocalTr env N s l₁ s₁) (h₂ : LocalTr env N s l₂ s₂) :
-    s₁ = s₂ := by
-  induction h₁ generalizing l₂ s₂ with
-  | divStep => cases h₂ with | divStep => rfl
-  | evtComp => cases h₂ with | evtComp => rfl
-  | @evtSend c e k σ γ q hq hlt =>
-      cases h₂ with
-      | evtSend hq' _ => rw [hq] at hq'; injection hq' with hq'; rw [hq']
-      | evtLoss hq' hfull => rw [hq] at hq'; injection hq' with hq'; subst hq'; omega
-  | @evtLoss c e k σ γ q hq hfull =>
-      cases h₂ with
-      | evtSend hq' hlt' => rw [hq] at hq'; injection hq' with hq'; subst hq'; omega
-      | evtLoss _ _ => rfl
-  | @evtRecv c x k σ γ v q' hq =>
-      cases h₂ with
-      | evtRecv hq₂ =>
-          rw [hq] at hq₂
-          injection hq₂ with hq₂
-          injection hq₂ with hv hq₂
-          rw [hv, hq₂]
-  | @guardT b ρ' ρ₁' σ σ₁' γ γ₁' l₁' hb hstep ih =>
-      cases h₂ with
-      | guardT hb₂ hstep₂ =>
-          simp only [gmerge_base] at hbase
-          exact ih hbdp hg hbh hbase hstep₂
-  | @extL ρ₁ ρ₁' ρ₂ σ σ' γ γ' l₁' hstep ih =>
-      cases h₂ with
-      | extL hstep₂ => exact ih hbdp.1 hg.1 hbh.2.2.1 hbase hstep₂
-      | extR hstep₂ => exact (hbdp.2.2 _ _ _ _ _ _ hstep hstep₂ hbase).elim
-  | @extR ρ₁ ρ₂ ρ₂' σ σ' γ γ' l₁' hstep ih =>
-      cases h₂ with
-      | extL hstep₂ => exact (hbdp.2.2 _ _ _ _ _ _ hstep₂ hstep hbase.symm).elim
-      | extR hstep₂ => exact ih hbdp.2.1 hg.2 hbh.2.2.2 hbase hstep₂
-  | @extDefaultL ρ₁ ρ₁' ρ₂ ρ_d σ σ' γ γ' l₁' hstep ih =>
-      cases h₂ with
-      | extDefaultL hstep₂ => exact ih hbdp.1 hg.1 hbh.2.2.1 hbase hstep₂
-      | extDefaultR hstep₂ => exact (hbdp.2.2.2 _ _ _ _ _ _ hstep hstep₂ hbase).elim
-      | extDefault h₂1 _ _ => exact (h₂1 (canStep_of_localTr hstep hg.1)).elim
-  | @extDefaultR ρ₁ ρ₂ ρ₂' ρ_d σ σ' γ γ' l₁' hstep ih =>
-      cases h₂ with
-      | extDefaultL hstep₂ => exact (hbdp.2.2.2 _ _ _ _ _ _ hstep₂ hstep hbase.symm).elim
-      | extDefaultR hstep₂ => exact ih hbdp.2.1 hg.2.1 hbh.2.2.2.1 hbase hstep₂
-      | extDefault _ h₂2 _ => exact (h₂2 (canStep_of_localTr hstep hg.2.1)).elim
-  | @extDefault ρ₁ ρ₂ ρ_d ρ_d' σ σ' γ γ' l₁' h₁1 h₁2 hstep ih =>
-      cases h₂ with
-      | extDefaultL hstep₂ => exact (h₁1 (canStep_of_localTr hstep₂ hg.1)).elim
-      | extDefaultR hstep₂ => exact (h₁2 (canStep_of_localTr hstep₂ hg.2.1)).elim
-      | extDefault _ _ hstep₂ => exact ih hbdp.2.2.1 hg.2.2 hbh.2.2.2.2 hbase hstep₂
-  | @seqStep ρ₁ ρ₁' ρ₂ σ σ' γ γ' l₁' hstep ih =>
-      cases h₂ with
-      | seqStep hstep₂ =>
-          injection ih hbdp.1 hg.1 hbh.1 hbase hstep₂ with h1 h2 h3
-          subst h1; subst h2; subst h3; rfl
-      | seqTerm hterm₂ _ => exact absurd hstep (fun h => terminated_no_localTr hterm₂ hg.1 h)
-  | @seqTerm ρ₁ ρ₂ ρ₂' σ σ' γ γ' l₁' hterm hstep ih =>
-      cases h₂ with
-      | seqStep hstep₂ => exact absurd hstep₂ (fun h => terminated_no_localTr hterm hg.1 h)
-      | seqTerm _ hstep₂ => exact ih hbdp.2 hg.2 hbh.2 hbase hstep₂
-  | @muUnfold x ρ' ρ'' σ σ' γ γ' l₁' hstep ih =>
-      cases h₂ with
-      | muUnfold hstep₂ =>
-          exact ih (bdp_obs_subst hbdp ρ' hbh hbdp) (recGuarded_subst ρ' hg)
-            (branchHeaded_subst hbh ρ' hbh) hbase hstep₂
-
--- ───────────────────────────────────────────────────────────────────
--- §6 per-observed-label determinism, step 2:
--- the determinism bundle is preserved by local steps
--- ───────────────────────────────────────────────────────────────────
-
-/-- `BranchHeaded` is preserved by every local step: each rule's target is a
-    continuation (a subterm), a `seq` of a stepped left component, or the
-    μ-unfolding — all shapes `branchHeaded_subst` and the structural
-    conjunctions cover. -/
-theorem branchHeaded_localTr {s l s'} (h : LocalTr env N s l s')
-    (hbh : BranchHeaded s.proc) : BranchHeaded s'.proc := by
-  induction h with
-  | divStep => trivial
-  | evtComp => exact hbh
-  | evtSend _ _ => exact hbh
-  | evtLoss _ _ => exact hbh
-  | evtRecv _ => exact hbh
-  | guardT _ _ ih => exact ih hbh
-  | extL _ ih => exact ih hbh.2.2.1
-  | extR _ ih => exact ih hbh.2.2.2
-  | extDefaultL _ ih => exact ih hbh.2.2.1
-  | extDefaultR _ ih => exact ih hbh.2.2.2.1
-  | extDefault _ _ _ ih => exact ih hbh.2.2.2.2
-  | seqStep _ ih => exact ⟨ih hbh.1, hbh.2⟩
-  | seqTerm _ _ ih => exact ih hbh.2
-  | @muUnfold x ρ _ _ _ _ _ _ _ ih => exact ih (branchHeaded_subst hbh ρ hbh)
-
-/-- `BranchDisjointObs` is preserved by every local step (given
-    `BranchHeaded`, needed for the μ-unfold case via `bdp_obs_subst`). -/
-theorem bdo_localTr {s l s'} (h : LocalTr env N s l s')
-    (hbh : BranchHeaded s.proc)
-    (hbdp : BranchDisjointObs (env := env) (N := N) s.proc) :
-    BranchDisjointObs (env := env) (N := N) s'.proc := by
-  induction h with
-  | divStep => trivial
-  | evtComp => exact hbdp
-  | evtSend _ _ => exact hbdp
-  | evtLoss _ _ => exact hbdp
-  | evtRecv _ => exact hbdp
-  | guardT _ _ ih => exact ih hbh hbdp
-  | extL _ ih => exact ih hbh.2.2.1 hbdp.1
-  | extR _ ih => exact ih hbh.2.2.2 hbdp.2.1
-  | extDefaultL _ ih => exact ih hbh.2.2.1 hbdp.1
-  | extDefaultR _ ih => exact ih hbh.2.2.2.1 hbdp.2.1
-  | extDefault _ _ _ ih => exact ih hbh.2.2.2.2 hbdp.2.2.1
-  | seqStep _ ih => exact ⟨ih hbh.1 hbdp.1, hbdp.2⟩
-  | seqTerm _ _ ih => exact ih hbh.2 hbdp.2
-  | @muUnfold x ρ _ _ _ _ _ _ _ ih =>
-      exact ih (branchHeaded_subst hbh ρ hbh) (bdp_obs_subst hbdp ρ hbh hbdp)
-
-/-- The determinism well-formedness bundle at a local state: the `LocalWf`
-    subject-reduction bundle plus headed, observed-disjoint choices.
-
-    `recGuarded` — what `local_det_obs` consumes — is **not** on its own
-    preserved by steps (`recGuarded (evt → k) = ⊤` says nothing about `k`),
-    so the bundle carries `LocalWf` instead, which *is* preserved
-    (`localWf_step`) and implies `recGuarded` at every state
-    (`recGuarded_of_closed_allMuGuarded`). -/
-def DetWf (ρ : Proc) : Prop :=
-  LocalWf ρ ∧ BranchHeaded ρ ∧ BranchDisjointObs (env := env) (N := N) ρ
-
-theorem DetWf.recGuarded {ρ : Proc} (h : DetWf (env := env) (N := N) ρ) :
-    ρ.recGuarded :=
-  recGuarded_of_closed_allMuGuarded ρ h.1.1 h.1.2.1
-
-/-- The determinism bundle is preserved by every local step — the
-    `localWf_preserved`-style preservation for the determinism bundle. -/
-theorem detWf_localTr {s l s'} (h : LocalTr env N s l s')
-    (hdet : DetWf (env := env) (N := N) s.proc) :
-    DetWf (env := env) (N := N) s'.proc :=
-  ⟨localWf_step h hdet.1, branchHeaded_localTr h hdet.2.1,
-   bdo_localTr h hdet.2.1 hdet.2.2⟩
-
--- ───────────────────────────────────────────────────────────────────
--- §6 per-observed-label determinism, step 4:
--- the undeclared-PD invariant (skip processes never step)
--- ───────────────────────────────────────────────────────────────────
-
+variable {env : FnEnv} {N : ChanId → ℕ} in
 /-- `Skip` has no local transition (it is terminal — no rule matches it). -/
 theorem skip_no_localTr {σ : LocalStore} {γ : ChanView} {l : LocalLabel}
     {s' : LocalState} (h : LocalTr env N ⟨.skip, σ, γ⟩ l s') : False := by
   cases h
-
-end ObsDet
 
 section GlobalDet
 
@@ -422,7 +178,7 @@ theorem undeclaredSkip_reachable {prog : Program} {env : FnEnv}
 
 -- ───────────────────────────────────────────────────────────────────
 -- thm:determinism over the direct glts: per-label successor uniqueness
--- for computation-event, send and recv labels (sync labels: `Sync.lean`)
+-- for computation-event, send and recv labels
 -- ───────────────────────────────────────────────────────────────────
 
 /-- Inversion of a computation-event-labelled transition: it is an `Ileave`
@@ -478,35 +234,73 @@ theorem mem_pds_of_localTr {prog : Program} {env : FnEnv} {gs : GlobalState}
   rw [hstate] at hloc
   exact skip_no_localTr hloc
 
+/-- A PD that makes a send offer is declared (`Skip` offers nothing). -/
+theorem mem_pds_of_sendOffer {prog : Program} {env : FnEnv} {gs : GlobalState}
+    {p : PDId} {c : ChanId} {v : Val} {sp' : LocalState}
+    (hus : UndeclaredSkip prog gs)
+    (h : SendOffer env prog.capacity (gs.localStateOf p) c v sp') : p ∈ prog.pds := by
+  by_contra hp
+  have hstate : gs.localStateOf p = ⟨.skip, gs.store p, gs.chan⟩ := by
+    rw [GlobalState.localStateOf, hus p hp]
+  rw [hstate] at h
+  exact skip_no_sendOffer h
+
+/-- A PD that makes a receive offer is declared. -/
+theorem mem_pds_of_recvOffer {prog : Program} {env : FnEnv} {gs : GlobalState}
+    {p : PDId} {c : ChanId} {v : Val} {sp' : LocalState}
+    (hus : UndeclaredSkip prog gs)
+    (h : RecvOffer env prog.capacity (gs.localStateOf p) c v sp') : p ∈ prog.pds := by
+  by_contra hp
+  have hstate : gs.localStateOf p = ⟨.skip, gs.store p, gs.chan⟩ := by
+    rw [GlobalState.localStateOf, hus p hp]
+  rw [hstate] at h
+  exact skip_no_recvOffer h
+
+/-- Inversion of a sync-labelled global transition: it is a `G-Sync`
+    rendezvous on the labelled channel (`Ileave` never emits a rendezvous
+    label, `liftLabel_ne_sync`). -/
+theorem globalTr_sync_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
+    {α : GlobalLabel} {c : ChanId} {v : Val}
+    (h : GlobalTr prog env gs α gs') (hα : α = .sync c v) :
+    ∃ (ch : Chan) (ss' sr' : LocalState),
+      prog.chanDecl.lookup c = some ch ∧ ch.kind = .sync ∧
+      gs.chan.lookup c = none ∧ ch.sender ≠ ch.receiver ∧
+      SendOffer env prog.capacity (gs.localStateOf ch.sender) c v ss' ∧
+      RecvOffer env prog.capacity (gs.localStateOf ch.receiver) c v sr' ∧
+      gs' = (gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr' := by
+  cases h with
+  | @ileave p l _ _ _ => exact absurd hα (liftLabel_ne_sync p l c v)
+  | @gSync c' ch v' ss' sr' gs hch hkind hΓ hne hs hr =>
+      obtain ⟨rfl, rfl⟩ : c' = c ∧ v' = v := by
+        constructor <;> [exact (GlobalLabel.sync.injEq .. ▸ hα).1;
+                         exact (GlobalLabel.sync.injEq .. ▸ hα).2]
+      exact ⟨ch, ss', sr', hch, hkind, hΓ, hne, hs, hr, rfl⟩
+
+-- ───────────────────────────────────────────────────────────────────
+-- thm:determinism, per label
+-- ───────────────────────────────────────────────────────────────────
+
 /-- **Per-label determinism, computation events** (`thm:determinism`, case
     `α`): the label names the stepping PD, so two `p.α`-transitions from one
     configuration are two local steps of `p` with the same base label, and
-    `local_det_obs` makes their successors coincide. -/
+    `shaped_det` makes their successors coincide. -/
 theorem global_det_comp {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {q : PDId} {a : Var}
-    (hus : UndeclaredSkip prog gs)
-    (hdet : ∀ p ∈ prog.pds,
-      BranchDisjointObs (env := env) (N := prog.capacity) (gs.proc p) ∧
-      LocalWf (gs.proc p) ∧ BranchHeaded (gs.proc p))
+    (hwf : WellFormed prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
     (h₁ : GlobalTr prog env gs (.comp q a) gs₁)
     (h₂ : GlobalTr prog env gs (.comp q a) gs₂) : gs₁ = gs₂ := by
   obtain ⟨l₁, sp₁, hb₁, hloc₁, rfl⟩ := globalTr_comp_inv h₁ rfl
   obtain ⟨l₂, sp₂, hb₂, hloc₂, rfl⟩ := globalTr_comp_inv h₂ rfl
-  obtain ⟨hbdp, hlwf, hbh⟩ := hdet q (mem_pds_of_localTr hus hloc₁)
-  have hg : (gs.proc q).recGuarded :=
-    recGuarded_of_closed_allMuGuarded _ hlwf.1 hlwf.2.1
-  rw [local_det_obs hbdp hg hbh (hb₁.trans hb₂.symm) hloc₁ hloc₂]
+  have hq := mem_pds_of_localTr hus hloc₁
+  rw [shaped_det hwf (hdf q hq).1 (hb₁.trans hb₂.symm) hloc₁ hloc₂]
 
 /-- **Per-label determinism, send labels** (`thm:determinism`, case `c!v`):
     endpoint routing — the mention lemma plus `DFInv`'s `MentionsBounded` and
     `ChanUsageWf` — pins both stepping PDs to `c`'s unique declared sender;
-    `local_det_obs` then forces the same successor. -/
+    `shaped_det` then forces the same successor. -/
 theorem global_det_send {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {c : ChanId} {v : Val}
     (hwf : WellFormed prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
-    (hdet : ∀ p ∈ prog.pds,
-      BranchDisjointObs (env := env) (N := prog.capacity) (gs.proc p) ∧
-      LocalWf (gs.proc p) ∧ BranchHeaded (gs.proc p))
     (h₁ : GlobalTr prog env gs (.send c v) gs₁)
     (h₂ : GlobalTr prog env gs (.send c v) gs₂) : gs₁ = gs₂ := by
   obtain ⟨p₁, l₁, sp₁, hb₁, hloc₁, rfl⟩ := globalTr_send_inv h₁ rfl
@@ -530,19 +324,13 @@ theorem global_det_send {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
     injection this
   have hpp : p₁ = p₂ := by rw [← hs₁, ← hs₂, hch]
   subst hpp
-  obtain ⟨hbdp, hlwf, hbh⟩ := hdet p₁ hp₁
-  have hg : (gs.proc p₁).recGuarded :=
-    recGuarded_of_closed_allMuGuarded _ hlwf.1 hlwf.2.1
-  rw [local_det_obs hbdp hg hbh (hb₁.trans hb₂.symm) hloc₁ hloc₂]
+  rw [shaped_det hwf (hdf p₁ hp₁).1 (hb₁.trans hb₂.symm) hloc₁ hloc₂]
 
 /-- **Per-label determinism, recv labels** (`thm:determinism`, case `c?v`):
     as for sends, with routing to `c`'s unique declared receiver. -/
 theorem global_det_recv {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {c : ChanId} {v : Val}
     (hwf : WellFormed prog) (hdf : DFInv prog gs) (hus : UndeclaredSkip prog gs)
-    (hdet : ∀ p ∈ prog.pds,
-      BranchDisjointObs (env := env) (N := prog.capacity) (gs.proc p) ∧
-      LocalWf (gs.proc p) ∧ BranchHeaded (gs.proc p))
     (h₁ : GlobalTr prog env gs (.recv c v) gs₁)
     (h₂ : GlobalTr prog env gs (.recv c v) gs₂) : gs₁ = gs₂ := by
   obtain ⟨p₁, l₁, sp₁, hb₁, hloc₁, rfl⟩ := globalTr_recv_inv h₁ rfl
@@ -566,28 +354,73 @@ theorem global_det_recv {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
     injection this
   have hpp : p₁ = p₂ := by rw [← hr₁, ← hr₂, hch]
   subst hpp
-  obtain ⟨hbdp, hlwf, hbh⟩ := hdet p₁ hp₁
-  have hg : (gs.proc p₁).recGuarded :=
-    recGuarded_of_closed_allMuGuarded _ hlwf.1 hlwf.2.1
-  rw [local_det_obs hbdp hg hbh (hb₁.trans hb₂.symm) hloc₁ hloc₂]
+  rw [shaped_det hwf (hdf p₁ hp₁).1 (hb₁.trans hb₂.symm) hloc₁ hloc₂]
+
+/-- **Per-label determinism, sync labels** (`thm:determinism`, case `c.v`):
+    a rendezvous label names its channel, whose declared endpoints are the
+    two stepping PDs; both are declared (an undeclared PD offers nothing),
+    `SyncShaped` by `DetInv`, and their offers are unique on a sync channel
+    (`shaped_sendOffer_det`, `shaped_recvOffer_det`). -/
+theorem global_det_sync {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
+    {c : ChanId} {v : Val}
+    (hwf : WellFormed prog) (hdet : DetInv prog gs) (hus : UndeclaredSkip prog gs)
+    (h₁ : GlobalTr prog env gs (.sync c v) gs₁)
+    (h₂ : GlobalTr prog env gs (.sync c v) gs₂) : gs₁ = gs₂ := by
+  obtain ⟨ch₁, ss₁, sr₁, hch₁, hk₁, _, _, hs₁, hr₁, rfl⟩ := globalTr_sync_inv h₁ rfl
+  obtain ⟨ch₂, ss₂, sr₂, hch₂, _, _, _, hs₂, hr₂, rfl⟩ := globalTr_sync_inv h₂ rfl
+  obtain rfl : ch₁ = ch₂ := Option.some.inj (hch₁.symm.trans hch₂)
+  have hc : c ∈ prog.syncChans := Program.mem_syncChans_of_lookup hch₁ hk₁
+  have hps : ch₁.sender ∈ prog.pds := mem_pds_of_sendOffer hus hs₁
+  have hpr : ch₁.receiver ∈ prog.pds := mem_pds_of_recvOffer hus hr₁
+  obtain ⟨-, rfl⟩ := shaped_sendOffer_det hwf (hdet _ hps) hc hs₁ hs₂
+  obtain rfl := shaped_recvOffer_det hwf (hdet _ hpr) hc hr₁ hr₂
+  rfl
+
+-- ───────────────────────────────────────────────────────────────────
+-- thm:determinism
+-- ───────────────────────────────────────────────────────────────────
+
+/-- **Per-label determinism at a configuration.** For every label `α ∈ Σ_g`,
+    a configuration satisfying the runtime invariants has at most one
+    `α`-successor. -/
+theorem global_det {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
+    {α : GlobalLabel}
+    (hwf : WellFormed prog) (hdf : DFInv prog gs) (hdet : DetInv prog gs)
+    (hus : UndeclaredSkip prog gs)
+    (h₁ : GlobalTr prog env gs α gs₁) (h₂ : GlobalTr prog env gs α gs₂) :
+    gs₁ = gs₂ := by
+  cases α with
+  | comp q a => exact global_det_comp hwf hdf hus h₁ h₂
+  | send c v => exact global_det_send hwf hdf hus h₁ h₂
+  | recv c v => exact global_det_recv hwf hdf hus h₁ h₂
+  | sync c v => exact global_det_sync hwf hdet hus h₁ h₂
+
+/-- **thm:determinism.** In a well-formed system, every reachable configuration
+    has at most one `α`-successor for every label `α ∈ Σ_g`. The runtime
+    invariants (`DFInv`, `DetInv`, `UndeclaredSkip`) are carried from the start
+    configuration, where they are assumed. -/
+theorem determinism {prog : Program} {env : FnEnv} {gs₀ gs gs₁ gs₂ : GlobalState}
+    {α : GlobalLabel}
+    (hwf : WellFormed prog)
+    (hdf₀ : DFInv prog gs₀) (hdet₀ : DetInv prog gs₀) (hus₀ : UndeclaredSkip prog gs₀)
+    (hreach : Reachable prog env gs₀ gs)
+    (h₁ : GlobalTr prog env gs α gs₁) (h₂ : GlobalTr prog env gs α gs₂) :
+    gs₁ = gs₂ :=
+  global_det hwf (dfInv_reachable hwf hdf₀ hreach) (detInv_reachable hwf hdet₀ hreach)
+    (undeclaredSkip_reachable hus₀ hreach) h₁ h₂
+
+/-- `thm:determinism` anchored at the initial configuration, where all three
+    runtime invariants hold by construction: the only hypotheses are
+    well-formedness and reachability. -/
+theorem determinism_init {prog : Program} {env : FnEnv} {initStore : InitStoreFn}
+    {Γ₀ : ChanState} {gs gs₁ gs₂ : GlobalState} {α : GlobalLabel}
+    (hwf : WellFormed prog)
+    (hreach : Reachable prog env (initGlobalState prog initStore Γ₀) gs)
+    (h₁ : GlobalTr prog env gs α gs₁) (h₂ : GlobalTr prog env gs α gs₂) :
+    gs₁ = gs₂ :=
+  determinism hwf (dfInv_init prog initStore Γ₀) (detInv_init prog initStore Γ₀)
+    (undeclaredSkip_init prog initStore Γ₀) hreach h₁ h₂
 
 end GlobalDet
-
-/-!
-## Status
-
-Per-label determinism over the glts is proved for every label shape:
-`global_det_comp`, `global_det_send`, `global_det_recv` here, `global_det_sync`
-and the combined `global_det` in `Sync.lean`.
-
-**Remaining**: instantiating the `hdet` bundle (`BranchDisjointObs ∧ LocalWf ∧
-BranchHeaded` of each declared PD's runtime term) and the sync discipline at
-reachable configurations. Reachable runtime terms are handler-shaped
-(`handler` or `k ; handler`, `DeadlockFree.lean`), and the wrapper's bare
-`rvar` tail falsifies `recGuarded`/`LocalWf` of the whole term, so the bundle
-must be threaded through `HandlerShaped` (as `shaped_localTr_of_canStep` does
-for `canStep`), and the syntactic Wf3 (`choicesWf`) must be bridged to the
-semantic `BranchDisjointObs`.
--/
 
 end CoreFi

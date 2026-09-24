@@ -31,7 +31,7 @@ CoreFi's operational semantics, mirrored in code:
 - **`globalLTS`** (`CoreFi/Glts.lean`) — the paper's glts: the llts composed **directly** over the shared channel store `Γ` (paper §Global Composition). State = `GlobalState = (proc, store, Γ)`; a PD's view is `Γ` at step time (G-Coh by construction). Two rules: `ileave` lifts *any* local step — label `liftLabel p l`: guard erased, computation events qualified by their PD (`GlobalLabel.comp p a`), so **Σ_g has no τ** — and `gSync`. This is the **source LTS for translation validity** (#4) and the object of `preservation`, `deadlock_freedom`/`progress` and `global_det`; already a `Cslib.LTS` instance.
 - *Archived*: an earlier third layer hid computation events to τ and collapsed them (`altsLTS`), then composed those. It lives only on branch `alts-glts` (tag `alts-glts-2026-09-23`), with `alts_*` variants of the theorems and the trace equality between the two compositions. Do not revive it on `main` unprompted — the paper no longer presents it.
 
-✅ **Re-alignment complete (PRs #8–#11), G-Sync landed (#22–#23), direct composition primary (glts PRs 1–5, 2026-09):** every module builds on the reconstructed local layer with no sorries; Preservation, Deadlock Freedom and per-label Determinism are stated over `GlobalTr`. DeadlockFree follows the issue #23 decision: `recvHeaded` platform structure closes the quiescent-PD hole, and the conclusion is "enabled transition ∨ some PD waits on an environment channel" (no environment transition rule). Determinism's per-PD discipline bundles (`hdet`, `hsync`) are still hypotheses at `gs`, not yet derived from `WellFormed` at reachable states.
+✅ **Re-alignment complete (PRs #8–#11), G-Sync landed (#22–#23), direct composition primary (glts PRs 1–5, 2026-09):** every module builds on the reconstructed local layer with no sorries; Preservation, Deadlock Freedom and per-label Determinism are stated over `GlobalTr`. DeadlockFree follows the issue #23 decision: `recvHeaded` platform structure closes the quiescent-PD hole, and the conclusion is "enabled transition ∨ some PD waits on an environment channel" (no environment transition rule). Determinism (`determinism`, `determinism_init`) needs only `WellFormed` and reachability: the local ingredient is derived from Wf3 syntactically (`local_det_wf`), not from a semantic disjointness predicate.
 
 ## Verification stack
 
@@ -81,5 +81,5 @@ leanprover/cslib (upstream)
 | What does a local PD step look like? | `CoreFi/Llts.lean` |
 | How are channels and PDs composed? | `CoreFi/Glts.lean` |
 | What does "well-formed" mean? | `CoreFi/WellFormed.lean`, `CoreFi/Declaration.lean` |
-| Existing metatheory | `CoreFi/Preservation.lean`, `CoreFi/DeadlockFree.lean`, `CoreFi/Determinism.lean` + `DeterminismGlobal.lean` + `Sync.lean` (`global_det`), `CoreFi/SubjectReduction.lean` |
+| Existing metatheory | `CoreFi/Preservation.lean`, `CoreFi/DeadlockFree.lean`, `CoreFi/DeterminismWf.lean` + `SyncDeterminismWf.lean` + `DeterminismGlobal.lean` (`determinism`), `CoreFi/SubjectReduction.lean` |
 | Paper | `the paper` |
