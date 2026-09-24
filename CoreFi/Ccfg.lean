@@ -51,23 +51,21 @@ namespace CoreFi
 -- Forms
 -- ───────────────────────────────────────────────────────────────────
 
-/-- A location: a control point without a store valuation. -/
-abbrev Loc := ℕ
-
-/-- A transition `(g, c, p, ℓ')` from location `src`. `evt = none` is an
+/-- A transition `(g, c, p, ℓ')` from location `src`. Locations are control
+    points without a store valuation, numbered by `ℕ`. `evt = none` is an
     event-less guarded transition (to an exit). -/
 structure Edge where
-  src    : Loc
+  src    : ℕ
   guard  : Option BExpr
   evt    : Option Evt
-  target : Loc
+  target : ℕ
   deriving DecidableEq, Repr
 
 /-- A communicating control-flow graph `(L, ℓ₀, T)` with its exit locations. -/
 structure Ccfg where
-  locs  : Finset Loc
-  init  : Loc
-  exits : Finset Loc
+  locs  : Finset ℕ
+  init  : ℕ
+  exits : Finset ℕ
   edges : List Edge
 
 /-- Every location the graph mentions is in `L`. -/
@@ -115,7 +113,7 @@ theorem edgeLabel_some_eq_gmerge (g : BExpr) (ℓ : PrimEvent) :
 
 /-- A Ccfg state: location, local store, channel-buffer view. -/
 structure CcfgState where
-  loc   : Loc
+  loc   : ℕ
   store : LocalStore
   view  : ChanView
 
@@ -159,7 +157,7 @@ inductive Ccfg.Step (G : Ccfg) (loop : Bool) (env : FnEnv) (N : ChanId → ℕ) 
       Ccfg.Step G loop env N ⟨e.src, σ, γ⟩ l s'
   /-- Handler re-entry: an exit behaves as `ℓ₀` (Seq-Term into the next
       iteration). A zero-event iteration derives nothing, so it blocks. -/
-  | reenter {ℓ : Loc} {σ γ l s'}
+  | reenter {ℓ : ℕ} {σ γ l s'}
       (hloop : loop = true) (hex : ℓ ∈ G.exits)
       (hnext : Ccfg.Step G loop env N ⟨G.init, σ, γ⟩ l s') :
       Ccfg.Step G loop env N ⟨ℓ, σ, γ⟩ l s'
@@ -176,7 +174,7 @@ def ccfgLTS (G : Ccfg) (loop : Bool) (env : FnEnv) (N : ChanId → ℕ) :
 
 /-- `⟨ℓ, σ, γ⟩` is at an exit, possibly through event-less edges whose guards
     hold: the graph-side `terminated`. -/
-inductive Ccfg.AtExit (G : Ccfg) : Loc → LocalStore → ChanView → Prop where
+inductive Ccfg.AtExit (G : Ccfg) : ℕ → LocalStore → ChanView → Prop where
   | here {ℓ σ γ} (hex : ℓ ∈ G.exits) : Ccfg.AtExit G ℓ σ γ
   | eps {e : Edge} {σ γ}
       (he : e ∈ G.edges) (hev : e.evt = none)
