@@ -8,8 +8,8 @@ import Mathlib.Data.Fintype.Pigeonhole
 /-!
 # §6 Deadlock Freedom (thm:deadlock-freedom)
 
-Rebuilt on the reconstructed local layer, per the issue #23 decision
-(Yan, 2026-07-07): the platform's receive-headed dispatch (`recvHeaded`,
+Rebuilt on the reconstructed local layer, per the open-system decision
+(2026-07-07): the platform's receive-headed dispatch (`recvHeaded`,
 carried by `WellFormed`) closes the quiescent-PD hole, and the open-system
 interrupt assumption is made explicit **in the statement** — the conclusion is
 
@@ -1095,7 +1095,7 @@ theorem dag_has_sink {α : Type*} [DecidableEq α] {R : α → α → Prop}
 /-- PD `p` is parked on environment channel `c`: it has a ready receive-offer
     on `c`, `c`'s sender is the (unmodelled) environment, and no message is
     available — the "idle awaiting an interrupt" configuration, distinguished
-    from deadlock in thm:deadlock-freedom's conclusion (issue #23). -/
+    from deadlock in thm:deadlock-freedom's conclusion. -/
 def WaitsOnEnv (prog : Program) (gs : GlobalState) (p : PDId) (c : ChanId) : Prop :=
   waitsOn prog.capacity (gs.store p) gs.chan (gs.proc p) c ∧
   prog.envChan c ∧

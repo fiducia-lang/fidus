@@ -33,10 +33,3 @@ Requires [Lean 4](https://leanprover.github.io/) and [Lake](https://github.com/l
 ```bash
 lake build
 ```
-
-## Authors
-
-Yan Liu — [](mailto:)
-Alex Potanin — [](mailto:)
-
-School of Computing, The Australian National University, Canberra, Australia

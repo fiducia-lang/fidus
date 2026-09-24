@@ -18,8 +18,7 @@ import CoreFi.DeadlockFree
 # CoreFi — Lean 4 Mechanisation
 
 Mechanisation of the CoreFi orchestration language for seL4 MicroKit embedded
-systems, faithful to the paper's semantics (reconstruction tracked by
-the paper's tracker; gap analysis in the re-alignment PRs #8–#13).
+systems, faithful to the paper's semantics.
 
 ## Reconstruction status
 
@@ -27,7 +26,7 @@ The local layer (§4 syntax, §5.3 llts) has been rebuilt paper-faithfully:
 deep-embedded `Expr`/`BExpr`, local state `⟨ρ, σ, γ⟩` with the channel-buffer
 view, guarded labels `[b]ℓ` with guard merge, local Send/Loss/Recv over γ,
 computation-event effects, Ext-Default with stratified negative premises, and
-guarded recursion. Per the ✓-removal decision (Yan, 2026-06-12), the llts has
+guarded recursion. Per the ✓-removal decision (2026-06-12), the llts has
 **no unobservable events at all**: no τ and no ✓ — termination is the
 `terminated` predicate (with stratified propagation through default choices),
 `Skip` is a terminal term, `Stop` does not exist, and Seq needs no
@@ -39,7 +38,7 @@ directly (paper §Global Composition: `Ileave` + `G-Sync`, computation events
 as labels of Σ_g), and Preservation, Deadlock Freedom and per-label
 Determinism are stated over it. The earlier alts-composed glts lives only on
 branch `alts-glts` (tag `alts-glts-2026-09-23`). The remaining roadmap is the
-XTA track (issues #2–#4).
+XTA track.
 
 ## Simplified memory model
 
