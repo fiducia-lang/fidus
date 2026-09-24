@@ -18,7 +18,7 @@ The mechanisation covers:
 - Theorems over the glts: Preservation, Deadlock Freedom (every reachable
   configuration of a well-formed system has an enabled transition or awaits
   the environment), per-label Determinism (computation, send, recv and sync
-  labels), and Subject Reduction at the local level
+  labels, from well-formedness and reachability alone), and Subject Reduction at the local level
 - An earlier line with an abstracted local LTS (alts) and a glts composed
   from it is archived on branch `alts-glts` (tag `alts-glts-2026-09-23`) and
   is not part of `main`

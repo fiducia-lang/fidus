@@ -9,17 +9,16 @@ therefore needs offer determinism: two send offers on the same sync channel
 from one local state agree on the value and the continuation, and two
 receive offers of the same value agree on the continuation.
 
-Offers are structural and do **not** witness `canStep` (`Sync.lean`, note
-(a)): a branch under a `default` may be stuck yet still *offer*, so
+Offers are structural and do **not** witness `canStep`: a branch under a `default` may be stuck yet still *offer*, so
 `Ext-Default`'s negative premises do not separate a branch offer from a
 default-arm offer the way they separate steps. This is exactly what the sync
 clause of Wf3 (`defaultSyncFree`, `WellFormed.lean`) rules out: no branch
 under a `default` heads a sync-channel event, so on a **sync** channel a
 default choice offers only through its default arm. Offer determinism is
 thus proved here from `LocalWf` plus `defaultSyncFree` at the declared sync
-channels — the `SyncBranchDisjoint` discipline of `Sync.lean` (stated over
-all channels, with branch-versus-default clauses that Wf3 does not give for
-asynchronous channels) is not needed.
+channels. (The earlier `SyncBranchDisjoint` discipline, stated over all
+channels with branch-versus-default clauses that Wf3 does not give for
+asynchronous channels, is archived on branch `alts-glts`.)
 
 The sync clause must accompany the term along runs: `defaultSyncFree` is
 preserved by substitution, local steps and offers, and `SyncShaped` extends

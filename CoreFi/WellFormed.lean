@@ -271,12 +271,13 @@ def Wf3 (prog : Program) : Prop :=
     cite both readings): the MicroKit reading — `default` *means* "nothing
     locally pending", firing it while a sync partner waits is intended
     semantics, and the default-vs-G-Sync race is accepted as real
-    nondeterminism (managed hypothesis-wise by `SyncBranchDisjoint`).
+    nondeterminism (to be managed by an explicit hypothesis).
     Rejected in favour of the discipline above.
 
     **Consumers**: Ext-Default soundness and the determinism development —
-    this clause is what discharges `Sync.lean`'s `SyncBranchDisjoint` clauses
-    3–4 (branch-vs-default offer clashes) at well-formed programs. The
+    this clause is what makes a branch offer under a default impossible on a
+    sync channel (`no_branch_sendOffer_sync`, `SyncDeterminismWf.lean`), the
+    branch-vs-default offer clash that determinism of `G-Sync` must exclude. The
     deadlock-freedom proof itself does not consume it; it is kept as adopted
     design, and the paper's Wf3 gains the clause. -/
 def defaultSyncFree (isSync : ChanId → Prop) : Proc → Prop

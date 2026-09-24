@@ -8,13 +8,11 @@ import CoreFi.Glts
 import CoreFi.WellFormed
 import CoreFi.Invariants
 import CoreFi.Preservation
-import CoreFi.Determinism
 import CoreFi.DeterminismGlobal
 import CoreFi.DeterminismWf
 import CoreFi.SyncDeterminismWf
 import CoreFi.SubjectReduction
 import CoreFi.DeadlockFree
-import CoreFi.Sync
 
 /-!
 # CoreFi — Lean 4 Mechanisation
@@ -65,9 +63,9 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/WellFormed` | §6 def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)); structural by-construction facts. Wf4 dropped (incompatible with the drain idiom; not in paper) |
 | `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
 | `CoreFi/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every `GlobalTr` rule (`preservation`, `invariants_reachable`) |
-| `CoreFi/Determinism` | thm:determinism (local) | `local_det`: observable-label determinism from Wf3 branch disjointness |
-| `CoreFi/DeterminismGlobal` | thm:determinism | `local_det_obs`; over `GlobalTr`: `global_det_comp`, `global_det_send`, `global_det_recv`, `UndeclaredSkip` |
-| `CoreFi/Sync` | thm:determinism (sync) | offer determinism; `global_det_sync`; the combined `global_det` over every label of Σ_g |
+| `CoreFi/DeterminismWf` | thm:determinism (local) | `branchWf_step`, `branchTree_det`, `local_det_wf` from `LocalWf`; `shaped_det` for handler-shaped terms |
+| `CoreFi/SyncDeterminismWf` | thm:determinism (offers) | the sync clause along runs; `sendOffer_det_wf`/`recvOffer_det_wf`; `SyncShaped`, `DetInv` |
+| `CoreFi/DeterminismGlobal` | thm:determinism | routing, `UndeclaredSkip`; `global_det_comp/send/recv/sync`, `global_det`, `determinism` from `WellFormed` alone |
 | `CoreFi/SubjectReduction` | — | `LocalWf` bundle (closed ∧ allMuGuarded ∧ musClosed ∧ choicesWf) preserved by every local step |
 | `CoreFi/DeadlockFree` | thm:deadlock-freedom | blocked trichotomy (canStep ∨ terminated ∨ waitsOn ∨ waitsOnSend); handler-shape + mention invariants (`DFInv`); `waitsEnv_of_quiet` core; `deadlock_freedom`/`progress` over `GlobalTr` |
 
