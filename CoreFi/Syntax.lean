@@ -19,7 +19,7 @@ where `evt ::= α | c?x | c!e` (unified event: computation event or channel even
   well-formedness (Wf3) can inspect them. Evaluation is over `(σ, γ)` — the paper's
   `⟦e⟧_{σ,γ}` (§5.3 ¶Notation): an expression may read a value held in a channel
   buffer in place, but never the communication state of a channel.
-* **No ✓ label, no `Stop` term** (decided Yan, 2026-06-12): termination is a
+* **No ✓ label, no `Stop` term** (decided 2026-06-12): termination is a
   *predicate* (`terminated` in `Llts.lean`), not an event. `Skip` is simply a
   terminal term, and Λ^p contains only meaningful events — computation and
   communication. Sequential composition detects left-termination via the
@@ -238,14 +238,14 @@ structure PDDecl where
   /-- Body of the `notified` entry point — what the developer writes.
       The event-loop handler is derived by the grammar-enforced wrapper
       `PDDecl.handler = μX. (notifiedBody; X)`: the top-level loop is part of
-      the syntax, not a well-formedness condition (decided Yan, 2026-06-12).
+      the syntax, not a well-formedness condition (decided 2026-06-12).
       A PD therefore never retires; `default Skip` in the body ends the
       *invocation* (Seq-Term passes to the next iteration), mirroring
       MicroKit's `notified()` returning to the kernel. -/
   notifiedBody : Proc
   /-- Memory mappings: the region IDs accessible to this PD.
       Access rights ω are enforced by the seL4 kernel (capability-based),
-      not tracked here (paper §5.1 / OOPSLA rebuttal: separation of concerns). -/
+      not tracked here (paper §5.1: separation of concerns). -/
   memMappings : List RegionId
 
 /-- The event-loop handler `handler^p ≜ μX. (ρ_notified; X)` (paper

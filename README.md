@@ -1,6 +1,6 @@
 # Lean4Corefi
 
-Lean 4 mechanisation of the formal foundations of [CoreFi](https://github.com/fiducia-lang/manuscripts/tree/main/CoreFi) — a CSP-inspired orchestration language for embedded systems. This repository stands alone and is intended for further development beyond the CoreFi paper.
+Lean 4 mechanisation of the formal foundations of CoreFi — a CSP-inspired orchestration language for embedded systems. This repository stands alone and is intended for further development beyond the CoreFi paper.
 
 ## Scope
 
@@ -33,10 +33,3 @@ Requires [Lean 4](https://leanprover.github.io/) and [Lake](https://github.com/l
 ```bash
 lake build
 ```
-
-## Authors
-
-Yan Liu — [yan.liu@anu.edu.au](mailto:yan.liu@anu.edu.au)
-Alex Potanin — [Alex.Potanin@anu.edu.au](mailto:Alex.Potanin@anu.edu.au)
-
-School of Computing, The Australian National University, Canberra, Australia
