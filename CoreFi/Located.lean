@@ -32,14 +32,12 @@ inductive Located (G : Ccfg) : LoopEnv → Proc → ℕ → ℕ → Option BExpr
   | skip {env ℓᵢ ℓₒ g} (hne : ℓᵢ ≠ ℓₒ) (he : ⟨ℓᵢ, g, none, ℓₒ⟩ ∈ G.edges) :
       Located G env .skip ℓᵢ ℓₒ g [⟨ℓᵢ, g, none, ℓₒ⟩]
   | skip_here {env ℓₒ} : Located G env .skip ℓₒ ℓₒ none []
-  | div_none {env ℓᵢ ℓₒ} (hne : ℓᵢ ≠ ℓₒ)
-      (he : ⟨ℓᵢ, none, some hangEvt, ℓᵢ⟩ ∈ G.edges) :
-      Located G env .div ℓᵢ ℓₒ none [⟨ℓᵢ, none, some hangEvt, ℓᵢ⟩]
-  | div_some {env ℓᵢ ℓₒ g ℓ_h} (hne : ℓᵢ ≠ ℓₒ) (hne' : ℓ_h ≠ ℓₒ)
-      (he : ⟨ℓᵢ, some g, some hangEvt, ℓ_h⟩ ∈ G.edges)
+  /-- Ω: its `hang` event leads to a location of its own that loops. -/
+  | div {env ℓᵢ ℓₒ g ℓ_h} (hne : ℓᵢ ≠ ℓₒ) (hne' : ℓ_h ≠ ℓₒ)
+      (he : ⟨ℓᵢ, g, some hangEvt, ℓ_h⟩ ∈ G.edges)
       (hl : ⟨ℓ_h, none, some hangEvt, ℓ_h⟩ ∈ G.edges)
       (hown : G.Owns ℓ_h [⟨ℓ_h, none, some hangEvt, ℓ_h⟩]) :
-      Located G env .div ℓᵢ ℓₒ (some g) [⟨ℓᵢ, some g, some hangEvt, ℓ_h⟩]
+      Located G env .div ℓᵢ ℓₒ g [⟨ℓᵢ, g, some hangEvt, ℓ_h⟩]
   | rvar {env y ℓᵢ ℓₒ g ℓ_h} (hne : ℓᵢ ≠ ℓₒ) (hy : env y = some ℓ_h)
       (he : ⟨ℓᵢ, g, none, ℓ_h⟩ ∈ G.edges) :
       Located G env (.rvar y) ℓᵢ ℓₒ g [⟨ℓᵢ, g, none, ℓ_h⟩]
@@ -161,7 +159,7 @@ theorem lower_le (env : LoopEnv) (ρ : Proc) :
     ∀ (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), n ≤ (ρ.lower env ℓᵢ ℓₒ g n).2 := by
   induction ρ generalizing env with
   | skip => intros; exact le_rfl
-  | div => intro ℓᵢ ℓₒ g n; cases g <;> simp [lower]
+  | div => intro ℓᵢ ℓₒ g n; simp [lower]
   | rvar y => intro ℓᵢ ℓₒ g n; simp only [lower]; split <;> simp
   | evtPfx e k ih =>
     intro ℓᵢ ℓₒ g n
@@ -199,13 +197,10 @@ theorem lower_src (env : LoopEnv) (ρ : Proc) :
   | skip => intro ℓᵢ ℓₒ g n e he; simp [lower] at he; subst he; exact Or.inl rfl
   | div =>
     intro ℓᵢ ℓₒ g n e he
-    cases g with
-    | none => simp [lower] at he; subst he; exact Or.inl rfl
-    | some g =>
-      simp only [lower, List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl
-      · exact Or.inl rfl
-      · exact Or.inr ⟨le_rfl, Nat.lt_succ_self n⟩
+    simp only [lower, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl
+    · exact Or.inl rfl
+    · exact Or.inr ⟨le_rfl, Nat.lt_succ_self n⟩
   | rvar y =>
     intro ℓᵢ ℓₒ g n e he
     simp only [lower] at he
@@ -342,22 +337,16 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
     exact .skip hne (hsub (List.mem_singleton_self _))
   | div =>
     intro env ℓᵢ ℓₒ g n hi ho hne _ _ hsub hstray
-    cases g with
-    | none =>
-      simp only [lower]
-      simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
-      exact .div_none hne (hsub (List.mem_singleton_self _))
-    | some g =>
-      simp only [lower] at hsub hstray ⊢
-      have hneg : ¬ (n = ℓᵢ) := by omega
-      simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, hneg, if_true, if_false]
-      refine .div_some hne (by omega) (hsub (by simp)) (hsub (by simp)) ?_
-      intro e he hsrc
-      have := hstray e he (hsrc ▸ le_rfl) (by omega)
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at this
-      rcases this with rfl | rfl
-      · exact absurd hsrc (by simp; omega)
-      · simp
+    simp only [lower] at hsub hstray ⊢
+    have hneg : ¬ (n = ℓᵢ) := by omega
+    simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, hneg, if_true, if_false]
+    refine .div hne (by omega) (hsub (by simp)) (hsub (by simp)) ?_
+    intro e he hsrc
+    have := hstray e he (hsrc ▸ le_rfl) (by omega)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at this
+    rcases this with rfl | rfl
+    · exact absurd hsrc (by simp; omega)
+    · simp
   | rvar y =>
     intro env ℓᵢ ℓₒ g n _ _ hne _ hcl hsub _
     simp only [Proc.closedIn] at hcl
@@ -642,8 +631,7 @@ theorem Located.env_congr {G : Ccfg} {env env' : LoopEnv} {ρ : Proc} {ℓᵢ �
   induction h generalizing env' with
   | skip hne he => exact .skip hne he
   | skip_here => exact .skip_here
-  | div_none hne he => exact .div_none hne he
-  | div_some hne hne' he hl hown => exact .div_some hne hne' he hl hown
+  | div hne hne' he hl hown => exact .div hne hne' he hl hown
   | rvar hne hy he => exact .rvar hne (by rw [← hagree]; exact hy) he
   | evtPfx_skip hne he => exact .evtPfx_skip hne he
   | evtPfx_rvar hne hy he => exact .evtPfx_rvar hne (by rw [← hagree]; exact hy) he
@@ -722,8 +710,7 @@ theorem Located.subst {G : Ccfg} {y : Var} {ρ₀ : Proc} {ℓ_h ℓₒ : ℕ} {
   induction h generalizing env with
   | skip hne he => exact .skip hne he
   | skip_here => exact .skip_here
-  | div_none hne he => exact .div_none hne he
-  | div_some hne hne' he hl hown => exact .div_some hne hne' he hl hown
+  | div hne hne' he hl hown => exact .div hne hne' he hl hown
   | @rvar _ z ℓᵢ ℓₒ g ℓ' hne hy he =>
     subst henv
     by_cases hz : y = z
