@@ -15,30 +15,16 @@ import CoreFi.SubjectReduction
 import CoreFi.DeadlockFree
 
 /-!
-# CoreFi — Lean 4 Mechanisation
+# CoreFi — Lean 4 mechanisation
 
 Mechanisation of the CoreFi orchestration language for seL4 MicroKit embedded
-systems, faithful to the paper's semantics.
-
-## Reconstruction status
-
-The local layer (§4 syntax, §5.3 llts) has been rebuilt paper-faithfully:
-deep-embedded `Expr`/`BExpr`, local state `⟨ρ, σ, γ⟩` with the channel-buffer
-view, guarded labels `[b]ℓ` with guard merge, local Send/Loss/Recv over γ,
-computation-event effects, Ext-Default with stratified negative premises, and
-guarded recursion. Per the ✓-removal decision (2026-06-12), the llts has
-**no unobservable events at all**: no τ and no ✓ — termination is the
-`terminated` predicate (with stratified propagation through default choices),
-`Skip` is a terminal term, `Stop` does not exist, and Seq needs no
-side-condition.
-
-The re-alignment is **complete**: every module of the mechanisation builds on
-the reconstructed local layer, with no sorries. The glts composes the llts
-directly (paper §Global Composition: `Ileave` + `G-Sync`, computation events
-as labels of Σ_g), and Preservation, Deadlock Freedom and per-label
-Determinism are stated over it. The earlier alts-composed glts lives only on
-branch `alts-glts` (tag `alts-glts-2026-09-23`). The remaining roadmap is the
-XTA track.
+systems, faithful to the paper's semantics: the local LTS of each protection
+domain (`Llts`), the glts composed directly from them (`Glts`: `Ileave` +
+`G-Sync`, computation events as labels of Σ_g, no τ), well-formedness
+(`WellFormed`), and the theorems over the glts — preservation, deadlock
+freedom and per-label determinism — from well-formedness and reachability
+alone. No sorries; every theorem depends only on Lean's three standard
+axioms. The remaining roadmap is the XTA track.
 
 ## Simplified memory model
 
@@ -59,7 +45,7 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Glts`   | §Global Composition | The glts ζ = \|\|\|ₚ llts_p: ⟨(ρ_p,σ_p)_p, Γ⟩ (Γ-as-view, G-Coh by construction); `GlobalLabel` with `comp p a`; `Ileave` (`liftLabel`) + `G-Sync` |
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
-| `CoreFi/WellFormed` | §6 def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)); structural by-construction facts. Wf4 dropped (incompatible with the drain idiom; not in paper) |
+| `CoreFi/WellFormed` | def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)); platform-structure and by-construction facts |
 | `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
 | `CoreFi/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every `GlobalTr` rule (`preservation`, `invariants_reachable`) |
 | `CoreFi/DeterminismWf` | thm:determinism (local) | `branchWf_step`, `branchTree_det`, `local_det_wf` from `LocalWf`; `shaped_det` for handler-shaped terms |

@@ -7,9 +7,9 @@ import CoreFi.Glts
 |-------------|-----------|
 | (ΓBufWf)    | `|Γ(c)| ≤ N_c` for async channels; sync channels absent from `dom(Γ)` |
 
-The buffer-capacity invariant, re-expressed over `Finmap.insert` — the operation
-the reconstructed local rules use to update the view (`evtSend`: `γ.insert c
-(q ++ [v])`; `evtRecv`: `γ.insert c q'`). Capacities come from the channel
+The buffer-capacity invariant, over `Finmap.insert` — the operation the
+local rules use to update the view (`evtSend`: `γ.insert c (q ++ [v])`;
+`evtRecv`: `γ.insert c q'`). Capacities come from the channel
 declarations (`prog.capacity`); the lemmas are generic over `N : ChanId → ℕ`.
 
 (G-Coh) holds by construction (γ_p is the projection of Γ, never stored — see
