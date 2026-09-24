@@ -110,14 +110,14 @@ def hangEvt : Evt := .comp "hang" []
 -- ───────────────────────────────────────────────────────────────────
 
 /-- Loop heads of the enclosing μ-binders. -/
-abbrev LoopEnv := Var → Option Loc
+abbrev LoopEnv := Var → Option ℕ
 
-def LoopEnv.bind (env : LoopEnv) (x : Var) (ℓ : Loc) : LoopEnv :=
+def LoopEnv.bind (env : LoopEnv) (x : Var) (ℓ : ℕ) : LoopEnv :=
   fun y => if y = x then some ℓ else env y
 
 /-- Lower `ρ` from `ℓᵢ` under pending guard `g`, terminating at `ℓₒ`; `n` is
     the next fresh location. Returns the transitions and the new counter. -/
-def Proc.lower (env : LoopEnv) : Proc → Loc → Loc → Option BExpr → ℕ → List Edge × ℕ
+def Proc.lower (env : LoopEnv) : Proc → ℕ → ℕ → Option BExpr → ℕ → List Edge × ℕ
   | .skip, ℓᵢ, ℓₒ, g, n => ([⟨ℓᵢ, g, none, ℓₒ⟩], n)
   | .div, ℓᵢ, _, g, n =>
       match g with
