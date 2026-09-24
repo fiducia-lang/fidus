@@ -16,9 +16,7 @@ clause of Wf3 (`defaultSyncFree`, `WellFormed.lean`) rules out: no branch
 under a `default` heads a sync-channel event, so on a **sync** channel a
 default choice offers only through its default arm. Offer determinism is
 thus proved here from `LocalWf` plus `defaultSyncFree` at the declared sync
-channels. (The earlier `SyncBranchDisjoint` discipline, stated over all
-channels with branch-versus-default clauses that Wf3 does not give for
-asynchronous channels, is archived on branch `alts-glts`.)
+channels.
 
 The sync clause must accompany the term along runs: `defaultSyncFree` is
 preserved by substitution, local steps and offers, and `SyncShaped` extends

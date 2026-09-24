@@ -2,43 +2,36 @@ import CoreFi.Util
 import Mathlib.Data.Finmap
 
 /-!
-# §4 Abstract Syntax
+# Abstract syntax
 
-Paper BNF (§4 ¶Processes):
+Paper BNF (§Processes):
 ```
 ρ ::= Ω | Skip | evt → ρ | [b] ρ
     | ρ₁ □ ρ₂ | (ρ₁ □ ρ₂) default ρ_d
     | ρ₁; ρ₂ | μX. ρ
 ```
-where `evt ::= α | c?x | c!e` (unified event: computation event or channel event).
+where `evt ::= α | c?x | c!e`.
 
 ## Design notes
 
-* **Expressions are deep-embedded** (`Expr`, `BExpr` inductives) so that guard
-  formulas can appear on transition labels (`[b]ℓ`, paper Λ^p) and syntactic
-  well-formedness (Wf3) can inspect them. Evaluation is over `(σ, γ)` — the paper's
-  `⟦e⟧_{σ,γ}` (§5.3 ¶Notation): an expression may read a value held in a channel
-  buffer in place, but never the communication state of a channel.
-* **No ✓ label, no `Stop` term** (decided 2026-06-12): termination is a
-  *predicate* (`terminated` in `Llts.lean`), not an event. `Skip` is simply a
-  terminal term, and Λ^p contains only meaningful events — computation and
-  communication. Sequential composition detects left-termination via the
-  predicate (Seq-Term), with no `ℓ ≠ ✓` side-condition anywhere.
-* **`Ω` (`Proc.div`) is primitive**, standing for `μX. X`; it is the sole unguarded
-  recursion (paper §4), with its own Div rule. All other recursion must be guarded:
-  `Proc.recGuarded` requires every `rvar` to sit beneath an event prefix. The
-  predicate is conservative at `seq` (it does not credit the left component's
-  events to the right); write loops prefix-headed, `μX. evt → (…; X)`, as in all
-  paper examples.
-* **`X` (`Proc.rvar`)** is not surface syntax; it appears only bound inside `μX.ρ`
-  and is used during substitution-based unfolding.
-* The **local store** is mechanised as a total function `ℕ → Val` with default `""`,
-  standing for the paper's partial `σ : ℕ ⇀ Val` with
-  `dom(σ) = { paddr(m,i) | m ∈ M^{p,l}, i ∈ dom(m) }`; the domain discipline is
-  recovered by the Context/Declaration invariants, not by the function type.
-* The **channel-buffer view** `γ : ChanView` is a finite map from (async) channel
-  ids to FIFO queues — the paper's `γ_p : C_p ⇀ Val*` (def:local-store). Sync
-  channels are never in its domain.
+* **Expressions are deep-embedded** (`Expr`, `BExpr`) so that guards can
+  appear on labels (`[b]ℓ`) and Wf3 can inspect them. Evaluation is over
+  `(σ, γ)`: an expression may read a value held in a channel buffer in place,
+  never the communication state of a channel.
+* **No ✓ label, no `Stop` term.** Termination is the predicate `terminated`
+  (`Llts.lean`); `Skip` is a terminal term; Seq needs no side-condition.
+* **`Ω` (`Proc.div`) is primitive**, standing for `μX. X`, the sole unguarded
+  recursion, with its own Div rule. All other recursion is guarded:
+  `Proc.recGuarded` requires every `rvar` to sit beneath an event prefix
+  (conservative at `seq`; write loops prefix-headed, `μX. evt → (…; X)`).
+* **`X` (`Proc.rvar`)** is not surface syntax; it appears only bound inside
+  `μX.ρ` and during substitution-based unfolding.
+* The **local store** is a total function `ℕ → Val` with default `""`,
+  standing for the paper's partial `σ : ℕ ⇀ Val`; the domain discipline is
+  recovered by the Context/Declaration invariants.
+* The **channel-buffer view** `γ : ChanView` maps async channel ids to FIFO
+  queues — the paper's `γ_p : C_p ⇀ Val*`. Sync channels are never in its
+  domain.
 -/
 
 namespace CoreFi
@@ -238,7 +231,7 @@ structure PDDecl where
   /-- Body of the `notified` entry point — what the developer writes.
       The event-loop handler is derived by the grammar-enforced wrapper
       `PDDecl.handler = μX. (notifiedBody; X)`: the top-level loop is part of
-      the syntax, not a well-formedness condition (decided 2026-06-12).
+      the syntax, not a well-formedness condition.
       A PD therefore never retires; `default Skip` in the body ends the
       *invocation* (Seq-Term passes to the next iteration), mirroring
       MicroKit's `notified()` returning to the kernel. -/
@@ -251,8 +244,8 @@ structure PDDecl where
 /-- The event-loop handler `handler^p ≜ μX. (ρ_notified; X)` (paper
     def:local-automaton, s₀ = ⟨handler, σ₀, γ₀⟩). Every iteration runs the
     notified body; when the body is `terminated` (e.g. via `default Skip`),
-    Seq-Term recurs — the kernel's re-invocation, folded into the term
-    (DD-1 merged-recursion model). The wrapper is exempt from `recGuarded`
+    Seq-Term recurs — the kernel's re-invocation, folded into the term.
+    The wrapper is exempt from `recGuarded`
     (it is not user syntax; a zero-event iteration leaves (σ, γ) unchanged,
     so the loop blocks rather than spins). -/
 def PDDecl.handler (d : PDDecl) : Proc :=

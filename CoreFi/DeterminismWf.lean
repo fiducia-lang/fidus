@@ -22,12 +22,10 @@ or two distinct collected branches with the same head and both guards true,
 which Wf3's `branchesDisjoint` forbids (`branchTree_det`).
 
 Nested choices under guards are handled at the *top* of the tree, where
-`branchesDisjoint` is stated over the flattened branches. A *semantic*
-disjointness predicate demanding disjointness at every nested node in every
-state (the earlier `BranchDisjointObs`, archived on branch `alts-glts`) does
-**not** follow from Wf3 — a nested node may be non-disjoint in states its
-enclosing guard excludes — which is why determinism is derived here from the
-syntax directly.
+`branchesDisjoint` is stated over the flattened branches: a nested node may
+be non-disjoint in states its enclosing guard excludes, so a per-node
+semantic disjointness predicate does not follow from Wf3, and determinism is
+derived from the syntax directly.
 
 The second half lifts this to the terms a reachable configuration actually
 holds. A declared PD's runtime term is *handler-shaped* (`HandlerShaped`,
