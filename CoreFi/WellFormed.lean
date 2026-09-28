@@ -259,8 +259,6 @@ structure WellFormed (prog : Program) : Prop where
   /-- Every notified body is in the image of the surface grammar. -/
   notifiedGrammatical : prog.allPDs fun pd => pd.notifiedBody.grammatical
   chanUsage : ChanUsageWf prog
-  /-- A declared channel's `id` is its key. -/
-  chanDeclIdWf : prog.allChans fun c ch => ch.id = c
   -- ── MicroKit (`Microkit.lean`) ──
   recvHeadedBodies : prog.allPDs fun pd => recvHeaded pd.notifiedBody
   /-- `init` never receives. -/
