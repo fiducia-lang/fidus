@@ -103,7 +103,7 @@ def evtHead : Proc → Option EvtHead
   | .evtPfx (.comp a _) _ => some (.comp a)
   | .evtPfx (.send c _) _ => some (.send c)
   | .evtPfx (.recv c _) _ => some (.recv c)
-  | .div                  => some (.comp "hang")
+  | .div                  => some (.comp hangName)
   | _                     => none
 
 theorem evtHead_evtPfx (e : Evt) (k : Proc) : evtHead (.evtPfx e k) = some e.head := by

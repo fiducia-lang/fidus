@@ -82,6 +82,10 @@ inductive PrimEvent : Type where
   | recv (c : ChanId) (v : Val) : PrimEvent
   deriving DecidableEq, Repr
 
+/-- The name of Ω's designated computation event `hang ∈ Σ_α` (rule Div); the
+    one spelling, which the head function and the Ccfg edge reuse. -/
+abbrev hangName : Var := "hang"
+
 /-- The paper's label set Λ^p = Σ^p ∪ { [b]ℓ }: plain or guard-annotated events.
     The guard is an execution-time constraint, not a distinct observable
     the global composition lifts `[b]ℓ` as `ℓ` (`liftLabel`, `Glts.lean`). -/
@@ -298,7 +302,7 @@ inductive LocalTr (env : FnEnv) (N : ChanId → ℕ) :
   -- ── Divergence ────────────────────────────────────────────────
   /-- Div: Ω emits the designated computation event `hang ∈ Σ_α` and spins. -/
   | divStep {σ γ} :
-      LocalTr env N ⟨.div, σ, γ⟩ (.ev (.comp "hang")) ⟨.div, σ, γ⟩
+      LocalTr env N ⟨.div, σ, γ⟩ (.ev (.comp hangName)) ⟨.div, σ, γ⟩
 
   -- ── Event prefixing ───────────────────────────────────────────
   /-- Evt: execute the event block atomically; `effect(α, σ, γ) = σ'`. -/
