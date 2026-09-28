@@ -22,7 +22,7 @@ namespace CoreFi
 /-- **Map rule**: PD `p` has at most one mapping per region (no duplicates).
     Ensures `accessibleRegions` is well-defined as a proper set. -/
 def mapWf (prog : Program) : Prop :=
-  ∀ p : PDId, ∀ pd : PDDecl, prog.pdDecl.lookup p = some pd →
+  ∀ p : PDId, ∀ pd : Orchestration, prog.orchestrations.lookup p = some pd →
     pd.memMappings.Nodup
 
 -- ── Chan-Async memory requirements ────────────────────────────────────
@@ -31,7 +31,7 @@ def mapWf (prog : Program) : Prop :=
     both have access to c's buffer region.
     The kernel separately enforces sender write + receiver read capabilities. -/
 def chanAsyncMemWf (prog : Program) : Prop :=
-  ∀ c ∈ prog.asyncChans, ∀ ch : Chan, prog.chanDecl.lookup c = some ch →
+  ∀ c ∈ prog.asyncChans, ∀ ch : Chan, prog.channels.lookup c = some ch →
     hasAccess prog ch.sender   (chanBufferRegionId c) ∧
     hasAccess prog ch.receiver (chanBufferRegionId c)
 
@@ -42,10 +42,10 @@ def chanAsyncMemWf (prog : Program) : Prop :=
     in priority and cannot form cycles. -/
 def chanSyncPriWf (prog : Program) : Prop :=
   ∀ c ∈ prog.syncChans, ∀ ch : Chan,
-    prog.chanDecl.lookup c = some ch →
-    ∀ ps pr : PDDecl,
-      prog.pdDecl.lookup ch.sender   = some ps →
-      prog.pdDecl.lookup ch.receiver = some pr →
+    prog.channels.lookup c = some ch →
+    ∀ ps pr : Orchestration,
+      prog.orchestrations.lookup ch.sender   = some ps →
+      prog.orchestrations.lookup ch.receiver = some pr →
       ps.priority < pr.priority
 
 -- ── Declaration well-formedness ────────────────────────────────────────

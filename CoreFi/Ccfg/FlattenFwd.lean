@@ -1,6 +1,6 @@
-import CoreFi.Located
-import CoreFi.SubjectReduction
-import CoreFi.SyncDeterminismWf
+import CoreFi.Ccfg.Located
+import CoreFi.Metatheory.SubjectReduction
+import CoreFi.Metatheory.SyncDeterminismWf
 
 /-!
 # Forward simulation: llts steps are graph steps
@@ -18,7 +18,7 @@ observes (`liftLabel`).
 
 ## Hypotheses
 
-`LowerWf isSync ρ`: the per-body clauses of `WellFormed` with the sync
+`FlattenWf isSync ρ`: the per-body clauses of `WellFormed` with the sync
 predicate abstracted — the grammar fact (`Proc.grammatical`), Wf3 at every
 choice (`choicesWf`, or `branchWf` under a choice) and the default clause
 (`defaultHeads (localHead isSync)`). `isSync` is instantiated at "not in the
@@ -126,21 +126,21 @@ theorem Located.to_head {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L} {σ : LocalStore
 
 /-- What the simulation assumes of a term: the per-body clauses of
     `WellFormed`, with the sync predicate abstracted. -/
-structure LowerWf (isSync : ChanId → Prop) (ρ : Proc) : Prop where
+structure FlattenWf (isSync : ChanId → Prop) (ρ : Proc) : Prop where
   grammatical : ρ.grammatical
   choices     : choicesWf ρ ∨ branchWf ρ
   defaults    : defaultHeads (localHead isSync) ρ
 
-namespace LowerWf
+namespace FlattenWf
 
 variable {isSync : ChanId → Prop} {ρ : Proc}
 
-theorem closed (h : LowerWf isSync ρ) : ρ.closed := h.grammatical.1
-theorem guarded (h : LowerWf isSync ρ) : ρ.allMuGuarded := h.grammatical.2.1
-theorem mus (h : LowerWf isSync ρ) : ρ.musClosed := h.grammatical.2.2.1
-theorem tail (h : LowerWf isSync ρ) : ρ.tailRec := h.grammatical.2.2.2
+theorem closed (h : FlattenWf isSync ρ) : ρ.closed := h.grammatical.1
+theorem guarded (h : FlattenWf isSync ρ) : ρ.allMuGuarded := h.grammatical.2.1
+theorem mus (h : FlattenWf isSync ρ) : ρ.musClosed := h.grammatical.2.2.1
+theorem tail (h : FlattenWf isSync ρ) : ρ.tailRec := h.grammatical.2.2.2
 
-end LowerWf
+end FlattenWf
 
 theorem Proc.tailRec_subst {y : Var} {ρ₀ : Proc} (hA : (Proc.mu y ρ₀).tailRec) :
     ∀ ρ : Proc, ρ.tailRec → (substProc y (.mu y ρ₀) ρ).tailRec
@@ -166,8 +166,8 @@ theorem Proc.tailRec_subst {y : Var} {ρ₀ : Proc} (hA : (Proc.mu y ρ₀).tail
       · exact Proc.tailRec_subst hA ρ h
 
 /-- The bundle survives unfolding a loop. -/
-theorem LowerWf.unfold {isSync : ChanId → Prop} {y : Var} {ρ : Proc}
-    (h : LowerWf isSync (.mu y ρ)) : LowerWf isSync (substProc y (.mu y ρ) ρ) := by
+theorem FlattenWf.unfold {isSync : ChanId → Prop} {y : Var} {ρ : Proc}
+    (h : FlattenWf isSync (.mu y ρ)) : FlattenWf isSync (substProc y (.mu y ρ) ρ) := by
   have hc : choicesWf (Proc.mu y ρ) := h.choices.elim id (fun h => h.elim)
   have hcl : (Proc.mu y ρ).closed := h.closed
   have hg : (Proc.mu y ρ).allMuGuarded := h.guarded
@@ -179,43 +179,43 @@ theorem LowerWf.unfold {isSync : ChanId → Prop} {y : Var} {ρ : Proc}
     defaults := defaultHeads_subst h.defaults ρ (Or.inl hc) h.defaults }
 
 -- The bundle of a sub-term, per constructor.
-namespace LowerWf
+namespace FlattenWf
 
 variable {isSync : ChanId → Prop}
 
-theorem guard {b : BExpr} {ρ : Proc} (h : LowerWf isSync (.guard b ρ)) : LowerWf isSync ρ :=
+theorem guard {b : BExpr} {ρ : Proc} (h : FlattenWf isSync (.guard b ρ)) : FlattenWf isSync ρ :=
   ⟨⟨h.closed, h.guarded, h.mus, h.tail⟩, Or.inr (h.choices.elim (fun h => h.elim) id), h.defaults⟩
 
-theorem choice_left {ρ₁ ρ₂ : Proc} (h : LowerWf isSync (.extChoice ρ₁ ρ₂)) : LowerWf isSync ρ₁ :=
+theorem choice_left {ρ₁ ρ₂ : Proc} (h : FlattenWf isSync (.extChoice ρ₁ ρ₂)) : FlattenWf isSync ρ₁ :=
   ⟨⟨h.closed.1, h.guarded.1, h.mus.1, h.tail.1⟩, Or.inr (h.choices.elim (·.1) (·.1)), h.defaults.1⟩
 
-theorem choice_right {ρ₁ ρ₂ : Proc} (h : LowerWf isSync (.extChoice ρ₁ ρ₂)) : LowerWf isSync ρ₂ :=
+theorem choice_right {ρ₁ ρ₂ : Proc} (h : FlattenWf isSync (.extChoice ρ₁ ρ₂)) : FlattenWf isSync ρ₂ :=
   ⟨⟨h.closed.2, h.guarded.2, h.mus.2, h.tail.2⟩, Or.inr (h.choices.elim (·.2.1) (·.2)), h.defaults.2⟩
 
-theorem default_left {ρ₁ ρ₂ ρ_d : Proc} (h : LowerWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    LowerWf isSync ρ₁ :=
+theorem default_left {ρ₁ ρ₂ ρ_d : Proc} (h : FlattenWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
+    FlattenWf isSync ρ₁ :=
   ⟨⟨h.closed.1, h.guarded.1, h.mus.1, h.tail.1⟩, Or.inr (h.choices.elim (·.1) (fun h => h.elim)),
     h.defaults.2.1⟩
 
-theorem default_right {ρ₁ ρ₂ ρ_d : Proc} (h : LowerWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    LowerWf isSync ρ₂ :=
+theorem default_right {ρ₁ ρ₂ ρ_d : Proc} (h : FlattenWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
+    FlattenWf isSync ρ₂ :=
   ⟨⟨h.closed.2.1, h.guarded.2.1, h.mus.2.1, h.tail.2.1⟩,
     Or.inr (h.choices.elim (·.2.1) (fun h => h.elim)), h.defaults.2.2.1⟩
 
-theorem default_arm {ρ₁ ρ₂ ρ_d : Proc} (h : LowerWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    LowerWf isSync ρ_d :=
+theorem default_arm {ρ₁ ρ₂ ρ_d : Proc} (h : FlattenWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
+    FlattenWf isSync ρ_d :=
   ⟨⟨h.closed.2.2, h.guarded.2.2, h.mus.2.2, h.tail.2.2⟩,
     Or.inl (h.choices.elim (·.2.2.2) (fun h => h.elim)), h.defaults.2.2.2⟩
 
-theorem seq_left {ρ₁ ρ₂ : Proc} (h : LowerWf isSync (.seq ρ₁ ρ₂)) : LowerWf isSync ρ₁ :=
+theorem seq_left {ρ₁ ρ₂ : Proc} (h : FlattenWf isSync (.seq ρ₁ ρ₂)) : FlattenWf isSync ρ₁ :=
   ⟨⟨h.closed.1, h.guarded.1, h.mus.1, h.tail.2.1⟩, Or.inl (h.choices.elim (·.1) (fun h => h.elim)),
     h.defaults.1⟩
 
-theorem seq_right {ρ₁ ρ₂ : Proc} (h : LowerWf isSync (.seq ρ₁ ρ₂)) : LowerWf isSync ρ₂ :=
+theorem seq_right {ρ₁ ρ₂ : Proc} (h : FlattenWf isSync (.seq ρ₁ ρ₂)) : FlattenWf isSync ρ₂ :=
   ⟨⟨h.closed.2, h.guarded.2, h.mus.2, h.tail.2.2⟩, Or.inl (h.choices.elim (·.2) (fun h => h.elim)),
     h.defaults.2⟩
 
-end LowerWf
+end FlattenWf
 
 -- ───────────────────────────────────────────────────────────────────
 -- Branches, enabledness and the fallthrough guard
@@ -383,7 +383,7 @@ theorem exact_of_head {G : Ccfg} {ℓᵢ ℓs : ℕ} {E Es : List Edge} {g g' : 
 theorem Located.fwd_evt {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {isSync : ChanId → Prop}
     {env : LoopEnv} {e : Evt} {k : Proc} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {E : List Edge}
     {L : ℕ → Prop} {σ σ' : LocalStore} {γ γ' : ChanView} {l : LocalLabel}
-    (hloc : Located G env (.evtPfx e k) ℓᵢ ℓₒ g E L) (hwf : LowerWf isSync (.evtPfx e k))
+    (hloc : Located G env (.evtPfx e k) ℓᵢ ℓₒ g E L) (hwf : FlattenWf isSync (.evtPfx e k))
     (hg : guardHolds σ γ g)
     (hfire : ∀ e' ∈ G.edges, e'.evt = some e → guardHolds σ γ e'.guard →
       ∃ l', Ccfg.Step G envF N ⟨e'.src, σ, γ⟩ l' ⟨e'.target, σ', γ'⟩ ∧ l'.base = l.base) :
@@ -414,7 +414,7 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     ∀ {env : LoopEnv} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {E : List Edge} {L : ℕ → Prop},
       Located G env s.proc ℓᵢ ℓₒ g E L →
       (G.Owns ℓᵢ E ∨ branchWf s.proc ∨ g ≠ none) →
-      LowerWf (fun c => s.view.lookup c = none) s.proc →
+      FlattenWf (fun c => s.view.lookup c = none) s.proc →
       (∀ c q, s.view.lookup c = some q → q.length ≤ N c) →
       guardHolds s.store s.view g →
       ∃ ℓ' l' E' L', Ccfg.Step G envF N ⟨ℓᵢ, s.store, s.view⟩ l' ⟨ℓ', s'.store, s'.view⟩ ∧

@@ -20,7 +20,7 @@ the platform structure of `Microkit.lean`, bundled as `WellFormed`.
   computation event or an async send, the heads whose enabledness the local
   semantics decides, so that Ext-Default's negative premises are local.
   Determinism consumes its sync consequence, no sync head
-  (`defaultSyncFree`); the lowering's simulations carry the clause itself.
+  (`defaultSyncFree`); the flattening's simulations carry the clause itself.
 * **Grammar** (`Proc.grammatical`): a notified body is closed, uses guarded
   recursion, its inner loops recurse only to themselves, and it is
   tail-recursive.
@@ -33,18 +33,18 @@ namespace CoreFi
 -- ── Quantifying over declarations ────────────────────────────────────
 
 /-- `Q` holds of every declared PD. -/
-abbrev Program.allPDs (prog : Program) (Q : PDDecl → Prop) : Prop :=
-  ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd → Q pd
+abbrev Program.allPDs (prog : Program) (Q : Orchestration → Prop) : Prop :=
+  ∀ (p : PDId) (pd : Orchestration), prog.orchestrations.lookup p = some pd → Q pd
 
 /-- `Q` holds of every declared channel. -/
 abbrev Program.allChans (prog : Program) (Q : ChanId → Chan → Prop) : Prop :=
-  ∀ (c : ChanId) (ch : Chan), prog.chanDecl.lookup c = some ch → Q c ch
+  ∀ (c : ChanId) (ch : Chan), prog.channels.lookup c = some ch → Q c ch
 
 -- ── Wf1: Channel engagement ─────────────────────────────────────────
 
 /-- The notified body of PD `p`, or `Skip` if undeclared. -/
 def bodyOf (prog : Program) (p : PDId) : Proc :=
-  (prog.pdDecl.lookup p).map (·.notifiedBody) |>.getD .skip
+  (prog.orchestrations.lookup p).map (·.notifiedBody) |>.getD .skip
 
 /-- Wf1: a declared sender's body sends on the channel (an environment
     channel has no sender body), the receiver's body receives on it, and an
@@ -64,7 +64,7 @@ def Wf1 (prog : Program) : Prop :=
     cycle is already excluded by Chan-Sync's priority order. -/
 def dependsOn (prog : Program) (p q : PDId) : Prop :=
   ∃ c ∈ prog.chans,
-    match prog.chanDecl.lookup c with
+    match prog.channels.lookup c with
     | some ch =>
         (p = ch.receiver ∧ q = ch.sender) ∨
         (ch.kind = .sync ∧ p = ch.sender ∧ q = ch.receiver)
@@ -103,7 +103,7 @@ def evtHead : Proc → Option EvtHead
   | .evtPfx (.comp a _) _ => some (.comp a)
   | .evtPfx (.send c _) _ => some (.send c)
   | .evtPfx (.recv c _) _ => some (.recv c)
-  | .div                  => some (.comp "hang")
+  | .div                  => some (.comp hangName)
   | _                     => none
 
 theorem evtHead_evtPfx (e : Evt) (k : Proc) : evtHead (.evtPfx e k) = some e.head := by
@@ -193,8 +193,8 @@ def localHead (isSync : ChanId → Prop) : Option EvtHead → Prop
 
 /-- **Wf3, default clause**: every branch directly under a `default` of a
     notified body has a local head, at the declared sync channels. The C
-    backend rejects the same shapes; the Ccfg lowers the negative premises
-    to the pure guard `¬(b_P ∨ b_Q)` (`Lowering.lean`). -/
+    backend rejects the same shapes; the Ccfg flattens the negative premises
+    to the pure guard `¬(b_P ∨ b_Q)` (`Ccfg/Flatten.lean`). -/
 def DefaultsLocal (prog : Program) : Prop :=
   prog.allPDs fun pd => defaultHeads (localHead (· ∈ prog.syncChans)) pd.notifiedBody
 
@@ -223,7 +223,7 @@ theorem localHead_mono {isSync isSync' : ChanId → Prop} (h : ∀ c, isSync' c 
 
 /-- No recursion variable inside the left operand of a `;`: a named process
     is called only in tail position, so a self-reference is a back-edge to
-    its loop head and the Ccfg is finite (`Lowering.lean`). -/
+    its loop head and the Ccfg is finite (`Ccfg/Flatten.lean`). -/
 def Proc.tailRec : Proc → Prop
   | .skip | .div | .rvar _       => True
   | .evtPfx _ k                  => k.tailRec
@@ -245,11 +245,11 @@ def Proc.grammatical (ρ : Proc) : Prop :=
 /-- A PD sends only on channels it is the declared sender of, and receives
     only on channels it is the declared receiver of. -/
 def ChanUsageWf (prog : Program) : Prop :=
-  ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
+  ∀ (p : PDId) (pd : Orchestration), prog.orchestrations.lookup p = some pd →
     (∀ c, mentionsSend c pd.notifiedBody →
-      ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.sender = p) ∧
+      ∃ ch, prog.channels.lookup c = some ch ∧ ch.sender = p) ∧
     (∀ c, mentionsRecv c pd.notifiedBody →
-      ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.receiver = p)
+      ∃ ch, prog.channels.lookup c = some ch ∧ ch.receiver = p)
 
 -- ── WellFormed ────────────────────────────────────────────────────────
 

@@ -4,8 +4,8 @@ import CoreFi.Llts
 # Communicating control-flow graph (Ccfg)
 
 The finite object that stands for a process program (paper §Unification,
-Table "The Ccfg and the lowering of process terms into it"): the graph the
-compiler manipulates and both backends lower. Its interpretation over the
+Table "The Ccfg and the flattening of process terms into it"): the graph the
+compiler manipulates and both backends flatten. Its interpretation over the
 data state is an LTS with the same states-modulo-control, labels and effects
 as the llts (`Llts.lean`); the correspondence is proved in later modules.
 
@@ -20,7 +20,7 @@ An edge carries at most one event: `Evt` is already the unified comm/comp event
 of the syntax (`comp | send | recv`, interrupts being channel-shaped), so
 `evt : Option Evt` renders "`c` or `p`, or neither". The
 event-less edges are the guarded edges to an exit location that the
-lowering produces for a `Skip` under a pending guard. `guard : Option BExpr`
+flattening produces for a `Skip` under a pending guard. `guard : Option BExpr`
 distinguishes "no pending guard" from `[⊤]`, so that an edge's label is
 exactly the llts's: `ev ℓ` for an unguarded edge, `gev g ℓ` for a guarded one
 (`edgeLabel`, matching `gmerge` on a plain label).
@@ -29,7 +29,7 @@ Locations are anonymous numbers: whatever an edge, the head or an exit
 mentions. Which process and program point a location comes from is an
 annotation of the implementation, read by nothing here. The exits are
 recorded explicitly: `P ; Q` continues `Q` from the exits of `P`, so an exit
-of a sub-lowering is an interior location of the whole; the exits of an entry
+of a sub-flattening is an interior location of the whole; the exits of an entry
 point's graph are where the invocation ends.
 
 ## Interpretation
@@ -41,7 +41,7 @@ the next event exactly as Seq-Term, Guard-T and Ext-Default are in the llts —
 there is no τ. A graph is one invocation of its entry point, run once; when
 an exit is reached (`AtExit`, the graph-side `terminated`) the invocation has
 ended, and re-invocation is the scheduler's rule at the global level, not an
-edge. No rule has a negative premise: Ext-Default's are lowered to the pure
+edge. No rule has a negative premise: Ext-Default's are flattened to the pure
 guard `¬(b_P ∨ b_Q)`, as the paper's Table and the UPPAAL backend do.
 
 Sync channels: as in the llts, Send/Loss/Recv require `c ∈ dom γ` and γ

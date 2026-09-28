@@ -39,7 +39,7 @@ theorem GammaBufWf.async_of_lookup {prog : Program} {N : ChanId → ℕ} {Γ : C
     buffered ↔ async, and the declaration kind is unique. -/
 theorem GammaBufWf.lookup_none_of_sync {prog : Program} {N : ChanId → ℕ}
     {Γ : ChanState} {c : ChanId} {ch : Chan} (hwf : GammaBufWf prog N Γ)
-    (hch : prog.chanDecl.lookup c = some ch) (hkind : ch.kind = .sync) :
+    (hch : prog.channels.lookup c = some ch) (hkind : ch.kind = .sync) :
     Γ.lookup c = none := by
   cases hlk : Γ.lookup c with
   | none => rfl
@@ -51,7 +51,7 @@ theorem GammaBufWf.lookup_none_of_sync {prog : Program} {N : ChanId → ℕ}
     (the domain clause forces async channels to be buffered). -/
 theorem GammaBufWf.sync_of_lookup_none {prog : Program} {N : ChanId → ℕ}
     {Γ : ChanState} {c : ChanId} {ch : Chan} (hwf : GammaBufWf prog N Γ)
-    (hch : prog.chanDecl.lookup c = some ch) (hnone : Γ.lookup c = none) :
+    (hch : prog.channels.lookup c = some ch) (hnone : Γ.lookup c = none) :
     ch.kind = .sync := by
   cases hkind : ch.kind with
   | sync => rfl

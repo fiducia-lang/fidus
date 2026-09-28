@@ -10,7 +10,7 @@ conditions.
 
 * `init` runs once at boot, before any notification, so it never receives.
 * `notified` is the kernel's dispatch: its body is receive-headed, and the
-  loop around it is the handler `μX. (body; X)` (`PDDecl.handler`).
+  loop around it is the handler `μX. (body; X)` (`Orchestration.handler`).
 * A channel whose sender is not a PD is the environment's, an interrupt;
   every receiver is a PD.
 -/
@@ -20,11 +20,11 @@ namespace CoreFi
 /-- Environment-sourced channel: its sender is not a declared PD. Interrupts
     arrive this way, and the environment may fire at any time. -/
 def Program.envChan (prog : Program) (c : ChanId) : Prop :=
-  ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.sender ∉ prog.pds
+  ∃ ch, prog.channels.lookup c = some ch ∧ ch.sender ∉ prog.pds
 
 /-- Every receiver is a declared PD. A sender need not be (`Program.envChan`). -/
 def ChanEndpointsWf (prog : Program) : Prop :=
-  ∀ c : ChanId, ∀ ch : Chan, prog.chanDecl.lookup c = some ch →
+  ∀ c : ChanId, ∀ ch : Chan, prog.channels.lookup c = some ch →
     ch.receiver ∈ prog.pds
 
 /-- Receive-headed: the top level, through `;`-left and μ, is an external

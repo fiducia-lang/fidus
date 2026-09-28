@@ -32,7 +32,7 @@ namespace CoreFi
 
 /-- `M^p`: region IDs accessible to PD `p` (from its memory mappings). -/
 def accessibleRegions (prog : Program) (p : PDId) : Finset RegionId :=
-  match prog.pdDecl.lookup p with
+  match prog.orchestrations.lookup p with
   | some pd => pd.memMappings.toFinset
   | none    => ∅
 
