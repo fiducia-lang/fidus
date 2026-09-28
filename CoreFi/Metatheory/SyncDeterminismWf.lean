@@ -1,4 +1,4 @@
-import CoreFi.DeterminismWf
+import CoreFi.Metatheory.DeterminismWf
 
 /-!
 # Offer determinism from well-formedness, and the sync clause along runs
@@ -584,7 +584,7 @@ abbrev SyncFree (prog : Program) (ρ : Proc) : Prop :=
 /-- `HandlerShaped` with the sync clause carried on the body remnant: the
     handler itself, or `k ; handler` with `LocalWf k ∧ SyncFree prog k`. -/
 def SyncShaped (prog : Program) (p : PDId) (ρ : Proc) : Prop :=
-  ∃ pd, prog.pdDecl.lookup p = some pd ∧
+  ∃ pd, prog.orchestrations.lookup p = some pd ∧
     (ρ = pd.handler ∨ ∃ k, ρ = .seq k pd.handler ∧ LocalWf k ∧ SyncFree prog k)
 
 theorem SyncShaped.handlerShaped {prog : Program} {p : PDId} {ρ : Proc}
@@ -594,7 +594,7 @@ theorem SyncShaped.handlerShaped {prog : Program} {p : PDId} {ρ : Proc}
 
 /-- The body's sync clause, from `WellFormed`. -/
 theorem WellFormed.bodySyncFree {prog : Program} (hwf : WellFormed prog) {p : PDId}
-    {pd : PDDecl} (hpd : prog.pdDecl.lookup p = some pd) :
+    {pd : Orchestration} (hpd : prog.orchestrations.lookup p = some pd) :
     SyncFree prog pd.notifiedBody :=
   hwf.defaultsSyncFree p pd hpd
 
@@ -604,12 +604,12 @@ variable {prog : Program}
 /-- A send offer from the handler is a send offer of the body, re-wrapped
     (offer analogue of `handler_step_inv`). -/
 theorem handler_sendOffer_inv {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val}
-    {s' : LocalState} {pd : PDDecl}
+    {s' : LocalState} {pd : Orchestration}
     (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
     (h : SendOffer env N ⟨pd.handler, σ, γ⟩ c v s') :
     ∃ k' σ' γ', s' = ⟨.seq k' pd.handler, σ', γ'⟩ ∧
       SendOffer env N ⟨pd.notifiedBody, σ, γ⟩ c v ⟨k', σ', γ'⟩ := by
-  rw [PDDecl.handler] at h
+  rw [Orchestration.handler] at h
   cases h with
   | muUnfold hst =>
       rw [wrapper_unfold hbwf.1] at hst
@@ -619,12 +619,12 @@ theorem handler_sendOffer_inv {σ : LocalStore} {γ : ChanView} {c : ChanId} {v 
 
 /-- A receive offer from the handler is a receive offer of the body, re-wrapped. -/
 theorem handler_recvOffer_inv {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val}
-    {s' : LocalState} {pd : PDDecl}
+    {s' : LocalState} {pd : Orchestration}
     (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
     (h : RecvOffer env N ⟨pd.handler, σ, γ⟩ c v s') :
     ∃ k' σ' γ', s' = ⟨.seq k' pd.handler, σ', γ'⟩ ∧
       RecvOffer env N ⟨pd.notifiedBody, σ, γ⟩ c v ⟨k', σ', γ'⟩ := by
-  rw [PDDecl.handler] at h
+  rw [Orchestration.handler] at h
   cases h with
   | muUnfold hst =>
       rw [wrapper_unfold hbwf.1] at hst
@@ -791,7 +791,7 @@ def DetInv (prog : Program) (gs : GlobalState) : Prop :=
 theorem detInv_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) :
     DetInv prog (initGlobalState prog initStore Γ₀) := by
   intro p hp
-  obtain ⟨pd, hpd⟩ : ∃ pd, prog.pdDecl.lookup p = some pd :=
+  obtain ⟨pd, hpd⟩ : ∃ pd, prog.orchestrations.lookup p = some pd :=
     Finmap.mem_iff.mp (Finmap.mem_keys.mp hp)
   exact ⟨pd, hpd, Or.inl (by simp [initGlobalState, hpd])⟩
 

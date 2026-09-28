@@ -6,20 +6,20 @@ import CoreFi.Llts
 import CoreFi.SyncOffers
 import CoreFi.Glts
 import CoreFi.Ccfg
-import CoreFi.Lowering
+import CoreFi.Ccfg.Flatten
 import CoreFi.Microkit
-import CoreFi.Located
-import CoreFi.LoweringFwd
-import CoreFi.LoweringBwd
-import CoreFi.CcfgDet
+import CoreFi.Ccfg.Located
+import CoreFi.Ccfg.FlattenFwd
+import CoreFi.Ccfg.FlattenBwd
+import CoreFi.Ccfg.Det
 import CoreFi.WellFormed
 import CoreFi.Invariants
-import CoreFi.Preservation
-import CoreFi.DeterminismGlobal
-import CoreFi.DeterminismWf
-import CoreFi.SyncDeterminismWf
-import CoreFi.SubjectReduction
-import CoreFi.DeadlockFree
+import CoreFi.Metatheory.Preservation
+import CoreFi.Metatheory.DeterminismGlobal
+import CoreFi.Metatheory.DeterminismWf
+import CoreFi.Metatheory.SyncDeterminismWf
+import CoreFi.Metatheory.SubjectReduction
+import CoreFi.Metatheory.DeadlockFree
 
 /-!
 # CoreFi — Lean 4 mechanisation
@@ -51,22 +51,22 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Llts`   | §5.3          | Local state ⟨ρ, σ, γ⟩; Λ^p with guarded labels; Table 1 effect; Table 2 rules |
 | `CoreFi/Glts`   | §Global Composition | The glts ζ = \|\|\|ₚ llts_p: ⟨(ρ_p,σ_p)_p, Γ⟩ (Γ-as-view, G-Coh by construction); `GlobalLabel` with `comp p a`; `Ileave` (`liftLabel`) + `G-Sync` |
 | `CoreFi/Ccfg`   | §Unification (Ccfg table) | Ccfg `(ℓ₀, X, E)`: head, exits, edges `(ℓ, g, e, ℓ')`; interpretation `Ccfg.Step` over ⟨ℓ, σ, γ⟩ (one invocation), `AtExit`, `Step.fires` |
-| `CoreFi/Lowering` | §Unification (Ccfg table) | `Proc.lower` per the table (guards pend onto the next edge, default as an event-less edge, tail `X` as a back-edge, a prefix or `;` joins a skip-like continuation or operand and a tail variable); `Proc.lower_silent_guarded` (every silent edge carries a guard); `PDDecl.notifiedCcfg`/`initCcfg` |
-| `CoreFi/Located` | §Unification (lowering correctness) | `Located G env ρ ℓᵢ ℓₒ g E` (term at a location, owning edges `E`), `Owns`, `Silent`; `lower_located`/`toCcfg_located` (the lowering is located, exactly); `Located.env_congr`, `Located.subst` (μ-unfolding keeps the location) |
-| `CoreFi/LoweringFwd` | §Unification (lowering correctness) | `LowerWf` bundle; `canStep_iff_branches`, `default_fallthrough_iff` (the fallthrough guard is Ext-Default's premise); `Located.terminated_silent`; `Located.fwd` — forward simulation llts → Ccfg, labels through `base` |
-| `CoreFi/LoweringBwd` | §Unification (lowering correctness) | `StepVia`, `step_loop_decomp`; open-term bundle `OpenWf`, `localTr_subst_exact`, `LowerWf.step`; `Located.silent_terminated`; `Located.bwd` — backward simulation Ccfg → llts by first edge |
-| `CoreFi/CcfgDet` | §Unification (Wf3 on the Ccfg) | `Ccfg.Det` (pairwise-exclusive edges per location); `Ccfg.det` — the interpretation is deterministic per event (`Det.via_eq`: same event, same first edge); `lower_heads` (head edges ↔ branches), `Proc.lower_det`, `Proc.toCcfg_det`, `PDDecl.notifiedCcfg_det`, `notifiedCcfg_det_of_wf3` |
+| `CoreFi/Ccfg/Flatten` | §Unification (Ccfg table) | `Proc.flatten` per the table (guards pend onto the next edge, default as an event-less edge, tail `X` as a back-edge, a prefix or `;` joins a skip-like continuation or operand and a tail variable); `Proc.flatten_silent_guarded` (every silent edge carries a guard); `Orchestration.notifiedCcfg`/`initCcfg` |
+| `CoreFi/Ccfg/Located` | §Unification (flattening correctness) | `Located G env ρ ℓᵢ ℓₒ g E` (term at a location, owning edges `E`), `Owns`, `Silent`; `flatten_located`/`toCcfg_located` (the flattening is located, exactly); `Located.env_congr`, `Located.subst` (μ-unfolding keeps the location) |
+| `CoreFi/Ccfg/FlattenFwd` | §Unification (flattening correctness) | `FlattenWf` bundle; `canStep_iff_branches`, `default_fallthrough_iff` (the fallthrough guard is Ext-Default's premise); `Located.terminated_silent`; `Located.fwd` — forward simulation llts → Ccfg, labels through `base` |
+| `CoreFi/Ccfg/FlattenBwd` | §Unification (flattening correctness) | `StepVia`, `step_loop_decomp`; open-term bundle `OpenWf`, `localTr_subst_exact`, `FlattenWf.step`; `Located.silent_terminated`; `Located.bwd` — backward simulation Ccfg → llts by first edge |
+| `CoreFi/Ccfg/Det` | §Unification (Wf3 on the Ccfg) | `Ccfg.Det` (pairwise-exclusive edges per location); `Ccfg.det` — the interpretation is deterministic per event (`Det.via_eq`: same event, same first edge); `flatten_heads` (head edges ↔ branches), `Proc.flatten_det`, `Proc.toCcfg_det`, `Orchestration.notifiedCcfg_det`, `notifiedCcfg_det_of_wf3` |
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
 | `CoreFi/Microkit` | §4 Entry Points | MicroKit platform structure: `recvHeaded` notified bodies, receive-free `init`, environment-sourced channels (`Program.envChan`, `ChanEndpointsWf`) |
 | `CoreFi/WellFormed` | def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)) with the `default` clause (`DefaultsLocal`: local heads under `default`, giving `defaultSyncFree` and `Proc.defaultRecvFree`); grammar (`Proc.grammatical`: closed, guarded, tail-recursive); `WellFormed` bundle |
 | `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
-| `CoreFi/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every `GlobalTr` rule (`preservation`, `invariants_reachable`) |
-| `CoreFi/DeterminismWf` | thm:determinism (local) | `branchWf_step`, `branchTree_det`, `local_det_wf` from `LocalWf`; `shaped_det` for handler-shaped terms |
-| `CoreFi/SyncDeterminismWf` | thm:determinism (offers) | the sync clause along runs; `sendOffer_det_wf`/`recvOffer_det_wf`; `SyncShaped`, `DetInv` |
-| `CoreFi/DeterminismGlobal` | thm:determinism | routing, `UndeclaredSkip`; `global_det_comp/send/recv/sync`, `global_det`, `determinism` from `WellFormed` alone |
-| `CoreFi/SubjectReduction` | — | `LocalWf` bundle (closed ∧ allMuGuarded ∧ musClosed ∧ choicesWf) preserved by every local step |
-| `CoreFi/DeadlockFree` | thm:deadlock-freedom | blocked trichotomy (canStep ∨ terminated ∨ waitsOn ∨ waitsOnSend); handler-shape + mention invariants (`DFInv`); `waitsEnv_of_quiet` core; `deadlock_freedom`/`progress` over `GlobalTr` |
+| `CoreFi/Metatheory/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every `GlobalTr` rule (`preservation`, `invariants_reachable`) |
+| `CoreFi/Metatheory/DeterminismWf` | thm:determinism (local) | `branchWf_step`, `branchTree_det`, `local_det_wf` from `LocalWf`; `shaped_det` for handler-shaped terms |
+| `CoreFi/Metatheory/SyncDeterminismWf` | thm:determinism (offers) | the sync clause along runs; `sendOffer_det_wf`/`recvOffer_det_wf`; `SyncShaped`, `DetInv` |
+| `CoreFi/Metatheory/DeterminismGlobal` | thm:determinism | routing, `UndeclaredSkip`; `global_det_comp/send/recv/sync`, `global_det`, `determinism` from `WellFormed` alone |
+| `CoreFi/Metatheory/SubjectReduction` | — | `LocalWf` bundle (closed ∧ allMuGuarded ∧ musClosed ∧ choicesWf) preserved by every local step |
+| `CoreFi/Metatheory/DeadlockFree` | thm:deadlock-freedom | blocked trichotomy (canStep ∨ terminated ∨ waitsOn ∨ waitsOnSend); handler-shape + mention invariants (`DFInv`); `waitsEnv_of_quiet` core; `deadlock_freedom`/`progress` over `GlobalTr` |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics

@@ -1,4 +1,4 @@
-import CoreFi.SyncDeterminismWf
+import CoreFi.Metatheory.SyncDeterminismWf
 
 /-!
 # thm:determinism: per-label determinism of the glts
@@ -17,8 +17,8 @@ that PD fires).
   attributed to PDs outside `prog.pds` (they sit at `Skip`, which has no step
   and no offer), and is carried along `GlobalTr` runs.
 * **Local determinism from well-formedness** — `shaped_det`
-  (`DeterminismWf.lean`) for steps and `shaped_sendOffer_det` /
-  `shaped_recvOffer_det` (`SyncDeterminismWf.lean`) for rendezvous offers,
+  (`Metatheory/DeterminismWf.lean`) for steps and `shaped_sendOffer_det` /
+  `shaped_recvOffer_det` (`Metatheory/SyncDeterminismWf.lean`) for rendezvous offers,
   both stated on the handler-shaped runtime terms that `DFInv` and `DetInv`
   provide at every reachable configuration.
 * **`global_det_comp` / `global_det_send` / `global_det_recv` /
@@ -118,7 +118,7 @@ theorem undeclaredSkip_init (prog : Program) (initStore : InitStoreFn)
     (Γ₀ : ChanState) :
     UndeclaredSkip prog (initGlobalState prog initStore Γ₀) := by
   intro p hp
-  have hnone : prog.pdDecl.lookup p = none :=
+  have hnone : prog.orchestrations.lookup p = none :=
     Finmap.lookup_eq_none.mpr (fun hmem => hp (Finmap.mem_keys.mpr hmem))
   simp [initGlobalState, hnone]
 
@@ -263,7 +263,7 @@ theorem globalTr_sync_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} {c : ChanId} {v : Val}
     (h : GlobalTr prog env gs α gs') (hα : α = .sync c v) :
     ∃ (ch : Chan) (ss' sr' : LocalState),
-      prog.chanDecl.lookup c = some ch ∧ ch.kind = .sync ∧
+      prog.channels.lookup c = some ch ∧ ch.kind = .sync ∧
       gs.chan.lookup c = none ∧ ch.sender ≠ ch.receiver ∧
       SendOffer env prog.capacity (gs.localStateOf ch.sender) c v ss' ∧
       RecvOffer env prog.capacity (gs.localStateOf ch.receiver) c v sr' ∧
@@ -308,7 +308,7 @@ theorem global_det_send {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
   have hsender : ∀ (p : PDId) (l : LocalLabel) (sp : LocalState),
       l.base = .send c v →
       LocalTr env prog.capacity (gs.localStateOf p) l sp →
-      p ∈ prog.pds ∧ ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.sender = p := by
+      p ∈ prog.pds ∧ ∃ ch, prog.channels.lookup c = some ch ∧ ch.sender = p := by
     intro p l sp hb hloc
     have hp : p ∈ prog.pds := mem_pds_of_localTr hus hloc
     have hm : mentionsSend c (gs.proc p) := localTr_send_mentions hloc hb
@@ -338,7 +338,7 @@ theorem global_det_recv {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
   have hreceiver : ∀ (p : PDId) (l : LocalLabel) (sp : LocalState),
       l.base = .recv c v →
       LocalTr env prog.capacity (gs.localStateOf p) l sp →
-      p ∈ prog.pds ∧ ∃ ch, prog.chanDecl.lookup c = some ch ∧ ch.receiver = p := by
+      p ∈ prog.pds ∧ ∃ ch, prog.channels.lookup c = some ch ∧ ch.receiver = p := by
     intro p l sp hb hloc
     have hp : p ∈ prog.pds := mem_pds_of_localTr hus hloc
     have hm : mentionsRecv c (gs.proc p) := localTr_recv_mentions hloc hb
