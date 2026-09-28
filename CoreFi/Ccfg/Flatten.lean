@@ -41,7 +41,7 @@ def defaultGuard (bs : List (BExpr × Proc)) : BExpr :=
   .not (bs.foldr (fun p acc => .or p.1 acc) .ff)
 
 /-- The `hang` event of Ω, with an empty block. -/
-def hangEvt : Evt := .comp "hang" []
+def hangEvt : Evt := .comp hangName []
 
 -- ───────────────────────────────────────────────────────────────────
 -- Skip-like terms
