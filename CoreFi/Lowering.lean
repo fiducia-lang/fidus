@@ -28,9 +28,9 @@ function `Proc.lower`, and the grammatical fragment it is exact for.
 `lower env ρ ℓᵢ ℓₒ g n` lowers `ρ` from location `ℓᵢ` with pending guard `g`
 so that termination of `ρ` reaches `ℓₒ`; `env` maps the enclosing loop
 variables to their heads and `n` is the next fresh location. It returns the
-transitions and the new counter.
+edges and the new counter.
 
-| Term | Transitions |
+| Term | Edges |
 |------|-------------|
 | `evt → P` | `(g, evt, ℓ')` where `ℓ'` is `ℓₒ` if `P = Skip`, the head of `X` if `P = X`, fresh otherwise; then `P` from `ℓ'` |
 | `[b] P` | `P` under pending `g ∧ b` |
@@ -48,7 +48,7 @@ keeps such a guard in the label of the next event (`[g]·ℓ` through Seq-Term),
 so the interpretation agrees with the llts on events and effects, and on
 labels up to the guard annotation — the labels the glts observes
 (`liftLabel`). The default fallthrough is an event-less edge of its own
-rather than a guard conjoined onto the arm, so the arm's transitions carry
+rather than a guard conjoined onto the arm, so the arm's edges carry
 the developer's guards only.
 
 `PDDecl.notifiedCcfg` and `PDDecl.initCcfg` are the two entry-point graphs.
@@ -116,7 +116,7 @@ def LoopEnv.bind (env : LoopEnv) (x : Var) (ℓ : ℕ) : LoopEnv :=
   fun y => if y = x then some ℓ else env y
 
 /-- Lower `ρ` from `ℓᵢ` under pending guard `g`, terminating at `ℓₒ`; `n` is
-    the next fresh location. Returns the transitions and the new counter. -/
+    the next fresh location. Returns the edges and the new counter. -/
 def Proc.lower (env : LoopEnv) : Proc → ℕ → ℕ → Option BExpr → ℕ → List Edge × ℕ
   | .skip, ℓᵢ, ℓₒ, g, n => ([⟨ℓᵢ, g, none, ℓₒ⟩], n)
   | .div, ℓᵢ, _, g, n => ([⟨ℓᵢ, g, some hangEvt, n⟩, ⟨n, none, some hangEvt, n⟩], n + 1)
@@ -166,7 +166,7 @@ def Proc.lower (env : LoopEnv) : Proc → ℕ → ℕ → Option BExpr → ℕ �
 /-- The graph of one entry point: head `0`, exit `1`, fresh from `2`. -/
 def Proc.toCcfg (ρ : Proc) : Ccfg :=
   let r := ρ.lower (fun _ => none) 0 1 none 2
-  { locs := Finset.range r.2, init := 0, exits := {1}, edges := r.1 }
+  { init := 0, exits := {1}, edges := r.1 }
 
 /-- The `notified` graph of a PD; the handler loop is the interpretation's
     re-entry (`Ccfg.Step` with `loop = true`), not an edge. -/
