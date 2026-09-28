@@ -178,6 +178,46 @@ theorem LowerWf.unfold {isSync : ChanId → Prop} {y : Var} {ρ : Proc}
     drf := Proc.defaultRecvFree_subst h.drf ρ (Or.inl hc) h.drf
     dsf := defaultSyncFree_subst h.dsf ρ (Or.inl hc) h.dsf }
 
+-- The bundle of a sub-term, per constructor.
+namespace LowerWf
+
+variable {isSync : ChanId → Prop}
+
+theorem guard {b : BExpr} {ρ : Proc} (h : LowerWf isSync (.guard b ρ)) : LowerWf isSync ρ :=
+  ⟨h.closed, h.guarded, h.mus, Or.inr (h.choices.elim (fun h => h.elim) id), h.tail, h.drf, h.dsf⟩
+
+theorem choice_left {ρ₁ ρ₂ : Proc} (h : LowerWf isSync (.extChoice ρ₁ ρ₂)) : LowerWf isSync ρ₁ :=
+  ⟨h.closed.1, h.guarded.1, h.mus.1, Or.inr (h.choices.elim (·.1) (·.1)), h.tail.1, h.drf.1, h.dsf.1⟩
+
+theorem choice_right {ρ₁ ρ₂ : Proc} (h : LowerWf isSync (.extChoice ρ₁ ρ₂)) : LowerWf isSync ρ₂ :=
+  ⟨h.closed.2, h.guarded.2, h.mus.2, Or.inr (h.choices.elim (·.2.1) (·.2)), h.tail.2, h.drf.2,
+    h.dsf.2⟩
+
+theorem default_left {ρ₁ ρ₂ ρ_d : Proc} (h : LowerWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
+    LowerWf isSync ρ₁ :=
+  ⟨h.closed.1, h.guarded.1, h.mus.1, Or.inr (h.choices.elim (·.1) (fun h => h.elim)), h.tail.1,
+    h.drf.2.1, h.dsf.2.1⟩
+
+theorem default_right {ρ₁ ρ₂ ρ_d : Proc} (h : LowerWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
+    LowerWf isSync ρ₂ :=
+  ⟨h.closed.2.1, h.guarded.2.1, h.mus.2.1, Or.inr (h.choices.elim (·.2.1) (fun h => h.elim)),
+    h.tail.2.1, h.drf.2.2.1, h.dsf.2.2.1⟩
+
+theorem default_arm {ρ₁ ρ₂ ρ_d : Proc} (h : LowerWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
+    LowerWf isSync ρ_d :=
+  ⟨h.closed.2.2, h.guarded.2.2, h.mus.2.2, Or.inl (h.choices.elim (·.2.2.2) (fun h => h.elim)),
+    h.tail.2.2, h.drf.2.2.2, h.dsf.2.2.2⟩
+
+theorem seq_left {ρ₁ ρ₂ : Proc} (h : LowerWf isSync (.seq ρ₁ ρ₂)) : LowerWf isSync ρ₁ :=
+  ⟨h.closed.1, h.guarded.1, h.mus.1, Or.inl (h.choices.elim (·.1) (fun h => h.elim)), h.tail.2.1,
+    h.drf.1, h.dsf.1⟩
+
+theorem seq_right {ρ₁ ρ₂ : Proc} (h : LowerWf isSync (.seq ρ₁ ρ₂)) : LowerWf isSync ρ₂ :=
+  ⟨h.closed.2, h.guarded.2, h.mus.2, Or.inl (h.choices.elim (·.2) (fun h => h.elim)), h.tail.2.2,
+    h.drf.2, h.dsf.2⟩
+
+end LowerWf
+
 -- ───────────────────────────────────────────────────────────────────
 -- Branches, enabledness and the fallthrough guard
 -- ───────────────────────────────────────────────────────────────────
@@ -420,11 +460,8 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     | guard h' =>
       have hexact' : G.Owns ℓs Es ∨ branchWf ρ' ∨ pendGuard g' b ≠ none :=
         Or.inr (Or.inr (by cases g' <;> simp [pendGuard]))
-      have hwf' : LowerWf (fun c => γ.lookup c = none) ρ' :=
-        hwf.sub hwf.closed hwf.guarded hwf.mus (Or.inr (hwf.choices.elim (fun h => h.elim) id))
-          hwf.tail hwf.drf hwf.dsf
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
-        ih h' hexact' hwf' hcap ((guardHolds_pendGuard g' b).mpr ⟨hg', hb⟩)
+        ih h' hexact' hwf.guard hcap ((guardHolds_pendGuard g' b).mpr ⟨hg', hb⟩)
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, by rw [hb', gmerge_base], hloc',
         fun ℓ hℓ => hLs _ (hsub ℓ hℓ), hres⟩
   | @extL ρ₁ ρ₁' ρ₂ σ σ' γ γ' l _ ih =>
@@ -433,9 +470,8 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     cases hH with
     | extChoice h₁ h₂ hL =>
       have hb : branchWf ρ₁ ∧ branchWf ρ₂ := hwf.choices.elim (fun h => ⟨h.1, h.2.1⟩) id
-      have hwf₁ : LowerWf (fun c => γ.lookup c = none) ρ₁ :=
-        hwf.sub hwf.closed.1 hwf.guarded.1 hwf.mus.1 (Or.inr hb.1) hwf.tail.1 hwf.drf.1 hwf.dsf.1
-      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₁ (Or.inr (Or.inl hb.1)) hwf₁ hcap hg'
+      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
+        ih h₁ (Or.inr (Or.inl hb.1)) hwf.choice_left hcap hg'
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inl (hsub ℓ hℓ))), hres⟩
   | @extR ρ₁ ρ₂ ρ₂' σ σ' γ γ' l _ ih =>
@@ -444,51 +480,41 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     cases hH with
     | extChoice h₁ h₂ hL =>
       have hb : branchWf ρ₁ ∧ branchWf ρ₂ := hwf.choices.elim (fun h => ⟨h.1, h.2.1⟩) id
-      have hwf₂ : LowerWf (fun c => γ.lookup c = none) ρ₂ :=
-        hwf.sub hwf.closed.2 hwf.guarded.2 hwf.mus.2 (Or.inr hb.2) hwf.tail.2 hwf.drf.2 hwf.dsf.2
-      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₂ (Or.inr (Or.inl hb.2)) hwf₂ hcap hg'
+      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
+        ih h₂ (Or.inr (Or.inl hb.2)) hwf.choice_right hcap hg'
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr (hsub ℓ hℓ))), hres⟩
   | @extDefaultL ρ₁ ρ₁' ρ₂ ρ_d σ σ' γ γ' l _ ih =>
     intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
     have hwf' : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.choices.elim id (fun h => h.elim)
-    have hwf₁ : LowerWf (fun c => γ.lookup c = none) ρ₁ :=
-      hwf.sub hwf.closed.1 hwf.guarded.1 hwf.mus.1 (Or.inr hwf'.1) hwf.tail.1 hwf.drf.2.1
-        hwf.dsf.2.1
     cases hH with
     | default hne h₁ h₂ hd hL =>
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
-        ih h₁ (Or.inr (Or.inl hwf'.1)) hwf₁ hcap hg'
+        ih h₁ (Or.inr (Or.inl hwf'.1)) hwf.default_left hcap hg'
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inl (hsub ℓ hℓ))), hres⟩
   | @extDefaultR ρ₁ ρ₂ ρ₂' ρ_d σ σ' γ γ' l _ ih =>
     intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
     have hwf' : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.choices.elim id (fun h => h.elim)
-    have hwf₂ : LowerWf (fun c => γ.lookup c = none) ρ₂ :=
-      hwf.sub hwf.closed.2.1 hwf.guarded.2.1 hwf.mus.2.1 (Or.inr hwf'.2.1) hwf.tail.2.1
-        hwf.drf.2.2.1 hwf.dsf.2.2.1
     cases hH with
     | default hne h₁ h₂ hd hL =>
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
-        ih h₂ (Or.inr (Or.inl hwf'.2.1)) hwf₂ hcap hg'
+        ih h₂ (Or.inr (Or.inl hwf'.2.1)) hwf.default_right hcap hg'
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr (Or.inl (hsub ℓ hℓ)))), hres⟩
   | @extDefault ρ₁ ρ₂ ρ_d ρ_d' σ σ' γ γ' l h₁ h₂ hd ih =>
     intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
     have hwf' : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.choices.elim id (fun h => h.elim)
-    obtain ⟨hb₁, hb₂, -, hwd⟩ := hwf'
+    obtain ⟨hb₁, hb₂, -, -⟩ := hwf'
     have hdg : (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)).eval σ γ = true :=
       (default_fallthrough_iff hb₁ hb₂ hwf.drf.1 hwf.dsf.1 hcap).mpr ⟨h₁, h₂⟩
     cases hH with
     | default hne h₁' h₂' hd' hL =>
-      have hwfd : LowerWf (fun c => γ.lookup c = none) ρ_d :=
-        hwf.sub hwf.closed.2.2 hwf.guarded.2.2 hwf.mus.2.2 (Or.inl hwd) hwf.tail.2.2
-          hwf.drf.2.2.2 hwf.dsf.2.2.2
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
-        ih hd' (Or.inr (Or.inr (by cases g' <;> simp [pendGuard]))) hwfd hcap
+        ih hd' (Or.inr (Or.inr (by cases g' <;> simp [pendGuard]))) hwf.default_arm hcap
           ((guardHolds_pendGuard g' _).mpr ⟨hg', hdg⟩)
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr (Or.inr (hsub ℓ hℓ)))), hres⟩
@@ -500,10 +526,7 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     | seq hne hne' h₁ h₂ hown hexit hL =>
       rename_i ℓₘ E₂ L₁ L₂
       have hexact₁ : G.Owns ℓs Es ∨ branchWf ρ₁ ∨ g' ≠ none := exact_of_head hex hexact (fun h => h)
-      have hwf₁ : LowerWf (fun c => γ.lookup c = none) ρ₁ :=
-        hwf.sub hwf.closed.1 hwf.guarded.1 hwf.mus.1 (Or.inl hwf'.1) hwf.tail.2.1 hwf.drf.1
-          hwf.dsf.1
-      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₁ hexact₁ hwf₁ hcap hg'
+      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₁ hexact₁ hwf.seq_left hcap hg'
       rcases hres with ⟨hown', hL'⟩ | ⟨rfl, hsk, rfl⟩
       · have hne₁ : ℓ' ≠ ℓₘ := fun h => h₁.exit_not_mem (h ▸ hsub ℓ' hL')
         refine ⟨ℓ', l', E', fun ℓ => L' ℓ ∨ L₂ ℓ, Ccfg.Step.of_silent hsil hst, hb',
@@ -521,10 +544,7 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     | seq_skipL hs h₂ => exact absurd hstep' (Proc.isSkip_not_step hs)
     | seq_skipR hs h₁ =>
       have hexact₁ : G.Owns ℓs Es ∨ branchWf ρ₁ ∨ g' ≠ none := exact_of_head hex hexact (fun h => h)
-      have hwf₁ : LowerWf (fun c => γ.lookup c = none) ρ₁ :=
-        hwf.sub hwf.closed.1 hwf.guarded.1 hwf.mus.1 (Or.inl hwf'.1) hwf.tail.2.1 hwf.drf.1
-          hwf.dsf.1
-      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₁ hexact₁ hwf₁ hcap hg'
+      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₁ hexact₁ hwf.seq_left hcap hg'
       refine ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', .seq_skipR hs hloc',
         fun ℓ hℓ => hLs _ (hsub ℓ hℓ), ?_⟩
       rcases hres with h | ⟨rfl, hsk, rfl⟩
@@ -535,18 +555,16 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
     have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.choices.elim id (fun h => h.elim)
-    have hwf₂ : LowerWf (fun c => γ.lookup c = none) ρ₂ :=
-      hwf.sub hwf.closed.2 hwf.guarded.2 hwf.mus.2 (Or.inl hwf'.2) hwf.tail.2.2 hwf.drf.2
-        hwf.dsf.2
     cases hH with
     | seq hne hne' h₁ h₂ hown hexit hL =>
       have hsil₁ := h₁.terminated_silent (Or.inl hwf'.1) hwf.drf.1 hwf.dsf.1 hcap hg' hterm
-      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₂ (Or.inl hown) hwf₂ hcap trivial
+      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
+        ih h₂ (Or.inl hown) hwf.seq_right hcap trivial
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent (hsil.trans hsil₁) hst, hb', hloc',
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr (hsub ℓ hℓ))), hres⟩
     | seq_skipL hs h₂ =>
       have hexact₂ : G.Owns ℓs Es ∨ branchWf ρ₂ ∨ g' ≠ none := exact_of_head hex hexact (fun h => h)
-      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₂ hexact₂ hwf₂ hcap hg'
+      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₂ hexact₂ hwf.seq_right hcap hg'
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
         fun ℓ hℓ => hLs _ (hsub ℓ hℓ), hres⟩
     | seq_skipR hs h₁ => exact absurd hstep' (Proc.isSkip_not_step hs)
