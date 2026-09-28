@@ -1,7 +1,7 @@
 import CoreFi.Glts
 import CoreFi.WellFormed
-import CoreFi.SubjectReduction
-import CoreFi.DeadlockFree
+import CoreFi.Metatheory.SubjectReduction
+import CoreFi.Metatheory.DeadlockFree
 
 /-!
 # Local determinism from well-formedness (the Wf3 bridge)
@@ -29,7 +29,7 @@ derived from the syntax directly.
 
 The second half lifts this to the terms a reachable configuration actually
 holds. A declared PD's runtime term is *handler-shaped* (`HandlerShaped`,
-`DeadlockFree.lean`): the handler `μX.(B; X)` itself, or a body remnant
+`Metatheory/DeadlockFree.lean`): the handler `μX.(B; X)` itself, or a body remnant
 `k ; handler` with `LocalWf k`. The wrapper's `rvar` tail falsifies `LocalWf`
 of the whole term, so `local_det_wf` does not apply to it directly; instead a
 step from the handler is inverted to a step of the body (`handler_step_inv`),
@@ -298,12 +298,12 @@ theorem local_det_wf {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
     unfolds to `B ; handler`, and the fresh body is receive-headed, hence not
     terminated, so the step is a `Seq` step of `B`. -/
 theorem handler_step_inv {σ : LocalStore} {γ : ChanView} {l : LocalLabel}
-    {s' : LocalState} {pd : PDDecl}
+    {s' : LocalState} {pd : Orchestration}
     (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
     (h : LocalTr env N ⟨pd.handler, σ, γ⟩ l s') :
     ∃ k' σ' γ', s' = ⟨.seq k' pd.handler, σ', γ'⟩ ∧
       LocalTr env N ⟨pd.notifiedBody, σ, γ⟩ l ⟨k', σ', γ'⟩ := by
-  rw [PDDecl.handler] at h
+  rw [Orchestration.handler] at h
   cases h with
   | muUnfold hst =>
       rw [wrapper_unfold hbwf.1] at hst
@@ -313,7 +313,7 @@ theorem handler_step_inv {σ : LocalStore} {γ : ChanView} {l : LocalLabel}
 
 /-- Two same-base steps from the handler coincide (`local_det_wf` on the body). -/
 theorem handler_det {σ : LocalStore} {γ : ChanView} {l₁ l₂ : LocalLabel}
-    {s₁ s₂ : LocalState} {pd : PDDecl}
+    {s₁ s₂ : LocalState} {pd : Orchestration}
     (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
     (hbase : l₁.base = l₂.base)
     (h₁ : LocalTr env N ⟨pd.handler, σ, γ⟩ l₁ s₁)

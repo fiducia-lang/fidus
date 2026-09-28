@@ -196,7 +196,7 @@ inductive GlobalTr (prog : Program) (env : FnEnv) :
       `Γ` is unchanged (offers preserve the view). -/
   | gSync {c : ChanId} {ch : Chan} {v : Val} {ss' sr' : LocalState}
       {gs : GlobalState}
-      (hch : prog.chanDecl.lookup c = some ch) (hkind : ch.kind = .sync)
+      (hch : prog.channels.lookup c = some ch) (hkind : ch.kind = .sync)
       (hΓ : gs.chan.lookup c = none)
       (hne : ch.sender ≠ ch.receiver)
       (hs : SendOffer env prog.capacity (gs.localStateOf ch.sender) c v ss')
@@ -228,7 +228,7 @@ abbrev InitStoreFn := PDId → LocalStore
     buffers start at `Γ₀` (possibly non-empty if constructors enqueue). -/
 def initGlobalState (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) :
     GlobalState where
-  proc  := fun p => match prog.pdDecl.lookup p with
+  proc  := fun p => match prog.orchestrations.lookup p with
                     | some pd => pd.handler
                     | none    => .skip
   store := initStore

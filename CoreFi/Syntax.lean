@@ -218,7 +218,7 @@ def notifiedVar : Var := "_notified"
     `irq` is modelled as an ordinary channel-shaped event in the process
     language; β and δ (budget, period) are unused by the formalism (reserved
     for the timing extension) and therefore not carried here. -/
-structure PDDecl where
+structure Orchestration where
   pd          : PDId
   priority    : Priority
   /-- Named process definitions (for recursive unrolling). -/
@@ -230,7 +230,7 @@ structure PDDecl where
   init        : Proc
   /-- Body of the `notified` entry point — what the developer writes.
       The event-loop handler is derived by the grammar-enforced wrapper
-      `PDDecl.handler = μX. (notifiedBody; X)`: the top-level loop is part of
+      `Orchestration.handler = μX. (notifiedBody; X)`: the top-level loop is part of
       the syntax, not a well-formedness condition.
       A PD therefore never retires; `default Skip` in the body ends the
       *invocation* (Seq-Term passes to the next iteration), mirroring
@@ -248,25 +248,25 @@ structure PDDecl where
     The wrapper is exempt from `recGuarded`
     (it is not user syntax; a zero-event iteration leaves (σ, γ) unchanged,
     so the loop blocks rather than spins). -/
-def PDDecl.handler (d : PDDecl) : Proc :=
+def Orchestration.handler (d : Orchestration) : Proc :=
   .mu notifiedVar (.seq d.notifiedBody (.rvar notifiedVar))
 
 /-- A CoreFi program. -/
 structure Program where
-  chanDecl : Finmap (fun _ : ChanId => Chan)
-  pdDecl   : Finmap (fun _ : PDId   => PDDecl)
+  channels : Finmap (fun _ : ChanId => Chan)
+  orchestrations   : Finmap (fun _ : PDId   => Orchestration)
 
 /-- Set of declared channel ids. -/
 @[simp] def Program.chans (prog : Program) : Finset ChanId :=
-  prog.chanDecl.keys
+  prog.channels.keys
 
 /-- Set of declared PD ids. -/
 @[simp] def Program.pds (prog : Program) : Finset PDId :=
-  prog.pdDecl.keys
+  prog.orchestrations.keys
 
 /-- Buffer bound N_c of channel `c` (0 when undeclared). -/
 def Program.capacity (prog : Program) (c : ChanId) : ℕ :=
-  match prog.chanDecl.lookup c with
+  match prog.channels.lookup c with
   | some ch => ch.capacity
   | none    => 0
 
@@ -282,11 +282,11 @@ def syncFilter (decl : Finmap (fun _ : ChanId => Chan)) (c : ChanId) : Bool :=
 
 /-- Set of async channel ids. -/
 def Program.asyncChans (prog : Program) : Finset ChanId :=
-  prog.chanDecl.keys.filter fun c => asyncFilter prog.chanDecl c = true
+  prog.channels.keys.filter fun c => asyncFilter prog.channels c = true
 
 /-- Set of sync channel ids. -/
 def Program.syncChans (prog : Program) : Finset ChanId :=
-  prog.chanDecl.keys.filter fun c => syncFilter prog.chanDecl c = true
+  prog.channels.keys.filter fun c => syncFilter prog.channels c = true
 
 /-- A channel cannot be both async and sync. -/
 theorem Program.not_async_and_sync {prog : Program} {c : ChanId}
@@ -300,7 +300,7 @@ theorem Program.not_async_and_sync {prog : Program} {c : ChanId}
 
 /-- If a channel is declared as async, it's in asyncChans. -/
 theorem Program.mem_asyncChans_of_lookup {prog : Program} {c : ChanId}
-    {ch : Chan} (hlook : prog.chanDecl.lookup c = some ch)
+    {ch : Chan} (hlook : prog.channels.lookup c = some ch)
     (hkind : ch.kind = .async) :
     c ∈ prog.asyncChans := by
   simp only [asyncChans, Finset.mem_filter]
@@ -309,7 +309,7 @@ theorem Program.mem_asyncChans_of_lookup {prog : Program} {c : ChanId}
 
 /-- If a channel is declared as sync, it's in syncChans. -/
 theorem Program.mem_syncChans_of_lookup {prog : Program} {c : ChanId}
-    {ch : Chan} (hlook : prog.chanDecl.lookup c = some ch)
+    {ch : Chan} (hlook : prog.channels.lookup c = some ch)
     (hkind : ch.kind = .sync) :
     c ∈ prog.syncChans := by
   simp only [syncChans, Finset.mem_filter]
@@ -319,7 +319,7 @@ theorem Program.mem_syncChans_of_lookup {prog : Program} {c : ChanId}
 /-- A channel declared as sync is not in asyncChans (kind-uniqueness of the
     declaration lookup). -/
 theorem Program.not_mem_asyncChans_of_sync {prog : Program} {c : ChanId}
-    {ch : Chan} (hlook : prog.chanDecl.lookup c = some ch)
+    {ch : Chan} (hlook : prog.channels.lookup c = some ch)
     (hkind : ch.kind = .sync) :
     c ∉ prog.asyncChans := by
   simp [asyncChans, Finset.mem_filter, asyncFilter, hlook, hkind]
@@ -335,7 +335,7 @@ def chanBufferRegionId (c : ChanId) : RegionId := c.id
 /-- Whether PD `p` can access region `m` (has a mapping to it).
     Access rights are kernel-enforced; this predicate tracks only accessibility. -/
 def hasAccess (prog : Program) (p : PDId) (m : RegionId) : Prop :=
-  match prog.pdDecl.lookup p with
+  match prog.orchestrations.lookup p with
   | some pd => m ∈ pd.memMappings
   | none    => False
 

@@ -1,9 +1,9 @@
-import CoreFi.LoweringFwd
+import CoreFi.Ccfg.FlattenFwd
 
 /-!
 # Backward simulation: graph steps are llts steps
 
-The converse of `LoweringFwd`: every step of the graph from a located term
+The converse of `FlattenFwd`: every step of the graph from a located term
 is a local step of the term, or the term is terminated and the step belongs
 to whatever follows its exit (`Located.bwd`); a silent path out of a term's
 footprint means the term is terminated (`Located.silent_terminated`).
@@ -25,7 +25,7 @@ residual (`Located.subst`).
 ## Preservation
 
 What the simulations carry is invariant along a local step: the bundle
-(`LowerWf.step`), the capacity bound (`hcap_localTr`) and the domain of the
+(`FlattenWf.step`), the capacity bound (`hcap_localTr`) and the domain of the
 view (`localTr_view_dom`), so the sync predicate "not in the domain of γ"
 reads the same before and after.
 -/
@@ -111,7 +111,7 @@ end Ccfg
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The bundle for a possibly open term (a loop body under its binder):
-    `LowerWf` with `recGuarded` in place of `closed`. -/
+    `FlattenWf` with `recGuarded` in place of `closed`. -/
 structure OpenWf (isSync : ChanId → Prop) (ρ : Proc) : Prop where
   recG     : ρ.recGuarded
   guarded  : ρ.allMuGuarded
@@ -120,7 +120,7 @@ structure OpenWf (isSync : ChanId → Prop) (ρ : Proc) : Prop where
   choices  : choicesWf ρ ∨ branchWf ρ
   defaults : defaultHeads (localHead isSync) ρ
 
-theorem LowerWf.toOpen {isSync : ChanId → Prop} {ρ : Proc} (h : LowerWf isSync ρ) :
+theorem FlattenWf.toOpen {isSync : ChanId → Prop} {ρ : Proc} (h : FlattenWf isSync ρ) :
     OpenWf isSync ρ :=
   ⟨recGuarded_of_closed_allMuGuarded ρ h.closed h.guarded, h.guarded, h.mus, h.tail, h.choices,
     h.defaults⟩
@@ -293,9 +293,9 @@ theorem hcap_localTr {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l :
 
 /-- The bundle is preserved by a local step of a closed term, with the sync
     predicate read in the new view. -/
-theorem LowerWf.step {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
-    (h : LocalTr env N s l s') (hw : LowerWf (fun c => s.view.lookup c = none) s.proc) :
-    LowerWf (fun c => s'.view.lookup c = none) s'.proc := by
+theorem FlattenWf.step {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
+    (h : LocalTr env N s l s') (hw : FlattenWf (fun c => s.view.lookup c = none) s.proc) :
+    FlattenWf (fun c => s'.view.lookup c = none) s'.proc := by
   have hl := localWf_preserved h hw.closed hw.guarded hw.mus hw.choices
   exact {
     grammatical := ⟨hl.1, hl.2.1, hl.2.2.1, tailRec_localTr h hw.tail hw.guarded hw.mus hw.choices⟩

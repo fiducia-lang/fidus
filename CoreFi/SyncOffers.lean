@@ -9,11 +9,11 @@ the trivial `Skip` inversions — nothing else. It imports only `CoreFi.Llts`
 so that `CoreFi/Glts.lean` (which sits *below* the metatheory modules in the
 import graph) can consume the offers in its `GlobalTr.gSync` rule. Everything
 that needs the metatheory — offer determinism from well-formedness and the
-global sync determinism theorem — lives in `CoreFi/SyncDeterminismWf.lean`
-and `CoreFi/DeterminismGlobal.lean`, which sit *above* `DeadlockFree`/`Glts`.
+global sync determinism theorem — lives in `CoreFi/Metatheory/SyncDeterminismWf.lean`
+and `CoreFi/Metatheory/DeterminismGlobal.lean`, which sit *above* `DeadlockFree`/`Glts`.
 The Ext-Default/sync tension (an offer does not witness `canStep`) and its
 resolution by Wf3's sync clause are documented in `WellFormed.lean`
-(`defaultSyncFree`) and `SyncDeterminismWf.lean`'s header.
+(`defaultSyncFree`) and `Metatheory/SyncDeterminismWf.lean`'s header.
 
 The paper's G-Sync rule fires a synchronous rendezvous `c.v` when the sender's
 term offers `c!e` at its enabled frontier and the receiver's offers `c?x`.

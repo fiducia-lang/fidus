@@ -55,7 +55,7 @@ leanprover/cslib (upstream)
 - **Bisim quoted against cslib's `IsWeakBisimulation`**, not redefined. `HasTau` carries τ.
 - **τs on XTA side only.** CoreFi's `localLTS` emits no τ by design; XTA's time-elapse and intermediate chained-edge locations are absorbed by weak bisim. Do **not** lift CoreFi with idle time-elapse transitions.
 - **Translation cases per llts label, not per syntactic construct.** `comp α` / `send c v` / `recv c v` are the three cases (with sync vs async sub-cases on channels). Structural constructs (`seq`, `μX`, `guard`, choice) emit no label of their own — they shape the template's location graph, not its τ-edges.
-- **No CLAUDE.md-driven feature flags.** Use the roadmap below; the repo's `Preservation.lean`, `DeadlockFree.lean`, etc. are existing metatheory, not in-flight scope.
+- **No CLAUDE.md-driven feature flags.** Use the roadmap below; the repo's `Metatheory/Preservation.lean`, `Metatheory/DeadlockFree.lean`, etc. are existing metatheory, not in-flight scope.
 
 ## Roadmap (XTA track)
 
@@ -81,6 +81,7 @@ Item 1 is a blocker for 2 and 4. Items 3 and 4 cross-cite via the llts-label fra
 | What does a local PD step look like? | `CoreFi/Llts.lean` |
 | How are channels and PDs composed? | `CoreFi/Glts.lean` |
 | What is the Ccfg and how is it interpreted? | `CoreFi/Ccfg.lean` |
+| How is a term flattened to a Ccfg, and why is that correct? | `CoreFi/Ccfg/Flatten.lean`; `Located.lean`, `FlattenFwd.lean`, `FlattenBwd.lean`, `Det.lean` in the same folder |
 | What does "well-formed" mean? | `CoreFi/WellFormed.lean`, `CoreFi/Declaration.lean`; MicroKit platform facts in `CoreFi/Microkit.lean` |
-| Existing metatheory | `CoreFi/Preservation.lean`, `CoreFi/DeadlockFree.lean`, `CoreFi/DeterminismWf.lean` + `SyncDeterminismWf.lean` + `DeterminismGlobal.lean` (`determinism`), `CoreFi/SubjectReduction.lean` |
+| Existing metatheory | `CoreFi/Metatheory/Preservation.lean`, `CoreFi/Metatheory/DeadlockFree.lean`, `CoreFi/Metatheory/DeterminismWf.lean` + `Metatheory/SyncDeterminismWf.lean` + `Metatheory/DeterminismGlobal.lean` (`determinism`), `CoreFi/Metatheory/SubjectReduction.lean` |
 | Paper | `the paper` |

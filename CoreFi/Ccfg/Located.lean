@@ -1,4 +1,4 @@
-import CoreFi.Lowering
+import CoreFi.Ccfg.Flatten
 
 /-!
 # Located terms
@@ -6,10 +6,10 @@ import CoreFi.Lowering
 The relation between a process term and the location it occupies in a graph,
 `Located G env ρ ℓᵢ ℓₒ g E`: from `ℓᵢ`, under pending guard `g`, the edges of
 `G` realise `ρ` towards `ℓₒ`, and `E` are the edges of `ℓᵢ` that belong to `ρ`.
-One rule per equation of `Proc.lower`, plus `skip_here` for a term whose
+One rule per equation of `Proc.flatten`, plus `skip_here` for a term whose
 event has just fired (the residual `Skip` sits at the exit; `seq_skipL` then
 covers `Skip ; Q`), and `eps`, which the μ-unfolding produces from a
-back-edge. Where the lowering allocates a location, the rule records that the
+back-edge. Where the flattening allocates a location, the rule records that the
 location's out-edges are exactly the ones the sub-term owns (`Owns`); the
 location `ℓᵢ` itself is shared with the context (the branches of a choice
 start from one location), so exactness at `ℓᵢ` is the context's to supply.
@@ -17,7 +17,7 @@ start from one location), so exactness at `ℓᵢ` is the context's to supply.
 `Silent G ℓ ℓ' σ γ` is the transitive closure of event-less edges whose
 guards hold: the graph-side `terminated` relative to an exit.
 
-`toCcfg_located` connects the lowering to the relation: the body of an entry
+`toCcfg_located` connects the flattening to the relation: the body of an entry
 point is located at `0` towards `1` in its graph, exactly. The footprint `L`
 (the locations a term occupies) keeps a residual from being mistaken for one
 at the enclosing exit: `exit_not_mem`, `start_mem`.
@@ -31,7 +31,7 @@ def Ccfg.Owns (G : Ccfg) (ℓ : ℕ) (E : List Edge) : Prop :=
 
 /-- `ρ` is located at `ℓᵢ` towards `ℓₒ` under pending guard `g`, owning the
     edges `E` of `ℓᵢ` and occupying the locations `L` (its footprint: `ℓᵢ`
-    and every location its lowering allocated; never `ℓₒ`). -/
+    and every location its flattening allocated; never `ℓₒ`). -/
 inductive Located (G : Ccfg) :
     LoopEnv → Proc → ℕ → ℕ → Option BExpr → List Edge → (ℕ → Prop) → Prop
   | skip {env ℓᵢ ℓₒ g L} (hne : ℓᵢ ≠ ℓₒ) (he : ⟨ℓᵢ, g, none, ℓₒ⟩ ∈ G.edges)
@@ -84,7 +84,7 @@ inductive Located (G : Ccfg) :
       (hown : G.Owns ℓₘ E₂) (hexit : ¬ L₁ ℓₒ)
       (hL : ∀ ℓ, L ℓ ↔ L₁ ℓ ∨ L₂ ℓ) :
       Located G env (.seq ρ₁ ρ₂) ℓᵢ ℓₒ g E₁ L
-  /-- A skip-like left operand lowers to nothing: control is at `ρ₂`'s head.
+  /-- A skip-like left operand flattens to nothing: control is at `ρ₂`'s head.
       Also the residual of `seq` once the left operand has finished. -/
   | seq_skipL {env ρ₁ ρ₂ ℓᵢ ℓₒ g E₂ L₂} (hs : ρ₁.isSkip = true)
       (h₂ : Located G env ρ₂ ℓᵢ ℓₒ g E₂ L₂) :
@@ -129,23 +129,23 @@ end Ccfg
 namespace Proc
 
 -- ───────────────────────────────────────────────────────────────────
--- Shape of the lowering: fresh locations
+-- Shape of the flattening: fresh locations
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The counter never decreases. -/
-theorem lower_le (env : LoopEnv) (ρ : Proc) :
-    ∀ (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), n ≤ (ρ.lower env ℓᵢ ℓₒ g n).2 := by
+theorem flatten_le (env : LoopEnv) (ρ : Proc) :
+    ∀ (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), n ≤ (ρ.flatten env ℓᵢ ℓₒ g n).2 := by
   induction ρ generalizing env with
   | skip => intros; exact le_rfl
-  | div => intro ℓᵢ ℓₒ g n; simp [lower]
-  | rvar y => intro ℓᵢ ℓₒ g n; simp only [lower]; split <;> simp
+  | div => intro ℓᵢ ℓₒ g n; simp [flatten]
+  | rvar y => intro ℓᵢ ℓₒ g n; simp only [flatten]; split <;> simp
   | evtPfx e k ih =>
     intro ℓᵢ ℓₒ g n
     rcases evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr⟩
-    · simp [lower_evtPfx_skip env hs]
-    · simp [lower_evtPfx_rvar env hy]
-    · simp [lower_evtPfx_rvar_none env hy]
-    · rw [lower_evtPfx_gen env hs hr]
+    · simp [flatten_evtPfx_skip env hs]
+    · simp [flatten_evtPfx_rvar env hy]
+    · simp [flatten_evtPfx_rvar_none env hy]
+    · rw [flatten_evtPfx_gen env hs hr]
       exact le_trans (Nat.le_succ n) (ih env n ℓₒ none (n + 1))
   | guard b ρ ih => intro ℓᵢ ℓₒ g n; exact ih env ℓᵢ ℓₒ (pendGuard g b) n
   | extChoice ρ₁ ρ₂ ih₁ ih₂ =>
@@ -158,12 +158,12 @@ theorem lower_le (env : LoopEnv) (ρ : Proc) :
     intro ℓᵢ ℓₒ g n
     rcases seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
       | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
-    · rw [lower_seq_skipL env hs₁]; exact ih₂ env ℓᵢ ℓₒ g n
-    · rw [lower_seq_skipR env hs₁ hs₂]; exact ih₁ env ℓᵢ ℓₒ g n
-    · rw [lower_seq_rvar env hs₁ hy]; exact ih₁ env ℓᵢ ℓ_h g n
-    · rw [lower_seq_rvar_none env hs₁ hy]
+    · rw [flatten_seq_skipL env hs₁]; exact ih₂ env ℓᵢ ℓₒ g n
+    · rw [flatten_seq_skipR env hs₁ hs₂]; exact ih₁ env ℓᵢ ℓₒ g n
+    · rw [flatten_seq_rvar env hs₁ hy]; exact ih₁ env ℓᵢ ℓ_h g n
+    · rw [flatten_seq_rvar_none env hs₁ hy]
       exact le_trans (Nat.le_succ n) (ih₁ env ℓᵢ n g (n + 1))
-    · rw [lower_seq_gen env hs₁ hs₂ hr]
+    · rw [flatten_seq_gen env hs₁ hs₂ hr]
       exact le_trans (Nat.le_succ n) (le_trans (ih₁ env ℓᵢ n g (n + 1)) (ih₂ env n ℓₒ none _))
   | mu y ρ ih =>
     intro ℓᵢ ℓₒ g n
@@ -172,55 +172,55 @@ theorem lower_le (env : LoopEnv) (ρ : Proc) :
     | some g => exact le_trans (Nat.le_succ n) (ih _ n ℓₒ none (n + 1))
 
 /-- Every edge starts at `ℓᵢ` or at a location allocated by this call. -/
-theorem lower_src (env : LoopEnv) (ρ : Proc) :
-    ∀ (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ∀ e ∈ (ρ.lower env ℓᵢ ℓₒ g n).1,
-      e.src = ℓᵢ ∨ (n ≤ e.src ∧ (e.src : ℕ) < (ρ.lower env ℓᵢ ℓₒ g n).2) := by
+theorem flatten_src (env : LoopEnv) (ρ : Proc) :
+    ∀ (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ∀ e ∈ (ρ.flatten env ℓᵢ ℓₒ g n).1,
+      e.src = ℓᵢ ∨ (n ≤ e.src ∧ (e.src : ℕ) < (ρ.flatten env ℓᵢ ℓₒ g n).2) := by
   induction ρ generalizing env with
-  | skip => intro ℓᵢ ℓₒ g n e he; simp [lower] at he; subst he; exact Or.inl rfl
+  | skip => intro ℓᵢ ℓₒ g n e he; simp [flatten] at he; subst he; exact Or.inl rfl
   | div =>
     intro ℓᵢ ℓₒ g n e he
-    simp only [lower, List.mem_cons, List.not_mem_nil, or_false] at he
+    simp only [flatten, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl
     · exact Or.inl rfl
     · exact Or.inr ⟨le_rfl, Nat.lt_succ_self n⟩
   | rvar y =>
     intro ℓᵢ ℓₒ g n e he
-    simp only [lower] at he
+    simp only [flatten] at he
     split at he
     · simp at he; subst he; exact Or.inl rfl
     · simp at he
   | evtPfx e' k ih =>
     intro ℓᵢ ℓₒ g n e he
     rcases evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr⟩
-    · rw [lower_evtPfx_skip env hs] at he; simp at he; subst he; exact Or.inl rfl
-    · rw [lower_evtPfx_rvar env hy] at he; simp at he; subst he; exact Or.inl rfl
-    · rw [lower_evtPfx_rvar_none env hy] at he; simp at he; subst he; exact Or.inl rfl
-    rw [lower_evtPfx_gen env hs hr] at he ⊢
+    · rw [flatten_evtPfx_skip env hs] at he; simp at he; subst he; exact Or.inl rfl
+    · rw [flatten_evtPfx_rvar env hy] at he; simp at he; subst he; exact Or.inl rfl
+    · rw [flatten_evtPfx_rvar_none env hy] at he; simp at he; subst he; exact Or.inl rfl
+    rw [flatten_evtPfx_gen env hs hr] at he ⊢
     simp only [List.mem_cons] at he
     rcases he with rfl | he
     · exact Or.inl rfl
-    · have hle := lower_le env k n ℓₒ none (n + 1)
+    · have hle := flatten_le env k n ℓₒ none (n + 1)
       rcases ih env n ℓₒ none (n + 1) e he with h | ⟨h₁, h₂⟩
       · exact Or.inr ⟨by rw [h], by rw [h]; omega⟩
       · exact Or.inr ⟨by omega, h₂⟩
   | guard b ρ ih => intro ℓᵢ ℓₒ g n e he; exact ih env ℓᵢ ℓₒ (pendGuard g b) n e he
   | extChoice ρ₁ ρ₂ ih₁ ih₂ =>
     intro ℓᵢ ℓₒ g n e he
-    simp only [lower, List.mem_append] at he
+    simp only [flatten, List.mem_append] at he
     rcases he with he | he
     · rcases ih₁ env ℓᵢ ℓₒ g n e he with h | ⟨h₁, h₂⟩
       · exact Or.inl h
-      · exact Or.inr ⟨h₁, lt_of_lt_of_le h₂ (lower_le env ρ₂ _ _ _ _)⟩
+      · exact Or.inr ⟨h₁, lt_of_lt_of_le h₂ (flatten_le env ρ₂ _ _ _ _)⟩
     · rcases ih₂ env ℓᵢ ℓₒ g _ e he with h | ⟨h₁, h₂⟩
       · exact Or.inl h
-      · exact Or.inr ⟨le_trans (lower_le env ρ₁ _ _ _ _) h₁, h₂⟩
+      · exact Or.inr ⟨le_trans (flatten_le env ρ₁ _ _ _ _) h₁, h₂⟩
   | extChoiceDefault ρ₁ ρ₂ ρ_d ih₁ ih₂ ih_d =>
     intro ℓᵢ ℓₒ g n e he
-    simp only [lower, List.mem_append] at he ⊢
-    have h12 := lower_le env ρ₁ ℓᵢ ℓₒ g n
-    have h23 := lower_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2
-    have h3d := lower_le env ρ_d ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
-      (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2
+    simp only [flatten, List.mem_append] at he ⊢
+    have h12 := flatten_le env ρ₁ ℓᵢ ℓₒ g n
+    have h23 := flatten_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2
+    have h3d := flatten_le env ρ_d ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
+      (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).2
     rcases he with (he | he) | he
     · rcases ih₁ env ℓᵢ ℓₒ g n e he with h | ⟨h₁, h₂⟩
       · exact Or.inl h
@@ -235,17 +235,17 @@ theorem lower_src (env : LoopEnv) (ρ : Proc) :
     intro ℓᵢ ℓₒ g n e he
     rcases seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
       | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
-    · rw [lower_seq_skipL env hs₁] at he ⊢; exact ih₂ env ℓᵢ ℓₒ g n e he
-    · rw [lower_seq_skipR env hs₁ hs₂] at he ⊢; exact ih₁ env ℓᵢ ℓₒ g n e he
-    · rw [lower_seq_rvar env hs₁ hy] at he ⊢; exact ih₁ env ℓᵢ ℓ_h g n e he
-    · rw [lower_seq_rvar_none env hs₁ hy] at he ⊢
+    · rw [flatten_seq_skipL env hs₁] at he ⊢; exact ih₂ env ℓᵢ ℓₒ g n e he
+    · rw [flatten_seq_skipR env hs₁ hs₂] at he ⊢; exact ih₁ env ℓᵢ ℓₒ g n e he
+    · rw [flatten_seq_rvar env hs₁ hy] at he ⊢; exact ih₁ env ℓᵢ ℓ_h g n e he
+    · rw [flatten_seq_rvar_none env hs₁ hy] at he ⊢
       rcases ih₁ env ℓᵢ n g (n + 1) e he with h | ⟨h₁, h₂⟩
       · exact Or.inl h
       · exact Or.inr ⟨by omega, h₂⟩
-    rw [lower_seq_gen env hs₁ hs₂ hr] at he ⊢
+    rw [flatten_seq_gen env hs₁ hs₂ hr] at he ⊢
     simp only [List.mem_append] at he ⊢
-    have h1 := lower_le env ρ₁ ℓᵢ n g (n + 1)
-    have h2 := lower_le env ρ₂ n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2
+    have h1 := flatten_le env ρ₁ ℓᵢ n g (n + 1)
+    have h2 := flatten_le env ρ₂ n ℓₒ none (ρ₁.flatten env ℓᵢ n g (n + 1)).2
     rcases he with he | he
     · rcases ih₁ env ℓᵢ n g (n + 1) e he with h | ⟨h₁, h₂⟩
       · exact Or.inl h
@@ -258,111 +258,111 @@ theorem lower_src (env : LoopEnv) (ρ : Proc) :
     cases g with
     | none => exact ih _ ℓᵢ ℓₒ none n e he
     | some g =>
-      simp only [lower, List.mem_cons] at he ⊢
+      simp only [flatten, List.mem_cons] at he ⊢
       rcases he with rfl | he
       · exact Or.inl rfl
-      · have hle := lower_le (env.bind y n) ρ n ℓₒ none (n + 1)
+      · have hle := flatten_le (env.bind y n) ρ n ℓₒ none (n + 1)
         rcases ih _ n ℓₒ none (n + 1) e he with h | ⟨h₁, h₂⟩
         · exact Or.inr ⟨by rw [h], by rw [h]; omega⟩
         · exact Or.inr ⟨by omega, h₂⟩
 
-/-- No edge of a lowering from a location above `ℓ` starts at `ℓ`. -/
-theorem lower_filter_src_eq_nil (env : LoopEnv) (ρ : Proc) {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
+/-- No edge of a flattening from a location above `ℓ` starts at `ℓ`. -/
+theorem flatten_filter_src_eq_nil (env : LoopEnv) (ρ : Proc) {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
     {n : ℕ} {ℓ : ℕ} (hℓ : ℓ < n) (hne : ℓᵢ ≠ ℓ) :
-    (ρ.lower env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓ) = [] := by
+    (ρ.flatten env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓ) = [] := by
   rw [List.filter_eq_nil_iff]
   intro e he
-  rcases lower_src env ρ ℓᵢ ℓₒ g n e he with h | ⟨h₁, _⟩
+  rcases flatten_src env ρ ℓᵢ ℓₒ g n e he with h | ⟨h₁, _⟩
   · simp [h]; exact hne
   · simp; omega
 
 /-- Every edge from the start location carries the pending guard. -/
-theorem lower_head_guard (env : LoopEnv) :
+theorem flatten_head_guard (env : LoopEnv) :
     ∀ (ρ : Proc) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ℓᵢ < n →
-      ∀ e ∈ (ρ.lower env ℓᵢ ℓₒ g n).1, e.src = ℓᵢ →
+      ∀ e ∈ (ρ.flatten env ℓᵢ ℓₒ g n).1, e.src = ℓᵢ →
         ∀ σ γ, guardHolds σ γ e.guard → guardHolds σ γ g
   | .skip, ℓᵢ, ℓₒ, g, n, _, e, he, _ => by
-      simp only [lower, List.mem_singleton] at he; subst he; exact fun _ _ h => h
+      simp only [flatten, List.mem_singleton] at he; subst he; exact fun _ _ h => h
   | .rvar y, ℓᵢ, ℓₒ, g, n, _, e, he, _ => by
-      simp only [lower] at he
+      simp only [flatten] at he
       split at he
       · simp only [List.mem_singleton] at he; subst he; exact fun _ _ h => h
       · simp at he
   | .div, ℓᵢ, ℓₒ, g, n, hi, e, he, hsrc => by
-      simp only [lower, List.mem_cons, List.not_mem_nil, or_false] at he
+      simp only [flatten, List.mem_cons, List.not_mem_nil, or_false] at he
       rcases he with rfl | rfl
       · exact fun _ _ h => h
       · simp at hsrc; omega
   | .evtPfx ev k, ℓᵢ, ℓₒ, g, n, hi, e, he, hsrc => by
       rcases evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr⟩
-      · rw [lower_evtPfx_skip env hs] at he
+      · rw [flatten_evtPfx_skip env hs] at he
         simp only [List.mem_singleton] at he; subst he; exact fun _ _ h => h
-      · rw [lower_evtPfx_rvar env hy] at he
+      · rw [flatten_evtPfx_rvar env hy] at he
         simp only [List.mem_singleton] at he; subst he; exact fun _ _ h => h
-      · rw [lower_evtPfx_rvar_none env hy] at he
+      · rw [flatten_evtPfx_rvar_none env hy] at he
         simp only [List.mem_singleton] at he; subst he; exact fun _ _ h => h
-      rw [lower_evtPfx_gen env hs hr] at he
+      rw [flatten_evtPfx_gen env hs hr] at he
       simp only [List.mem_cons] at he
       rcases he with rfl | he
       · exact fun _ _ h => h
-      · rcases lower_src env k n ℓₒ none (n + 1) e he with h | ⟨h, _⟩ <;> omega
+      · rcases flatten_src env k n ℓₒ none (n + 1) e he with h | ⟨h, _⟩ <;> omega
   | .guard b ρ, ℓᵢ, ℓₒ, g, n, hi, e, he, hsrc => fun σ γ h =>
       ((guardHolds_pendGuard g b).mp
-        (lower_head_guard env ρ ℓᵢ ℓₒ (pendGuard g b) n hi e he hsrc σ γ h)).1
+        (flatten_head_guard env ρ ℓᵢ ℓₒ (pendGuard g b) n hi e he hsrc σ γ h)).1
   | .extChoice ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n, hi, e, he, hsrc => by
-      simp only [lower, List.mem_append] at he
+      simp only [flatten, List.mem_append] at he
       rcases he with he | he
-      · exact lower_head_guard env ρ₁ ℓᵢ ℓₒ g n hi e he hsrc
-      · exact lower_head_guard env ρ₂ ℓᵢ ℓₒ g _ (lt_of_lt_of_le hi (lower_le _ _ _ _ _ _))
+      · exact flatten_head_guard env ρ₁ ℓᵢ ℓₒ g n hi e he hsrc
+      · exact flatten_head_guard env ρ₂ ℓᵢ ℓₒ g _ (lt_of_lt_of_le hi (flatten_le _ _ _ _ _ _))
           e he hsrc
   | .extChoiceDefault ρ₁ ρ₂ ρ_d, ℓᵢ, ℓₒ, g, n, hi, e, he, hsrc => by
-      simp only [lower, List.mem_append] at he
-      have h12 := lower_le env ρ₁ ℓᵢ ℓₒ g n
-      have h23 := lower_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2
+      simp only [flatten, List.mem_append] at he
+      have h12 := flatten_le env ρ₁ ℓᵢ ℓₒ g n
+      have h23 := flatten_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2
       rcases he with (he | he) | he
-      · exact lower_head_guard env ρ₁ ℓᵢ ℓₒ g n hi e he hsrc
-      · exact lower_head_guard env ρ₂ ℓᵢ ℓₒ g _ (by omega) e he hsrc
+      · exact flatten_head_guard env ρ₁ ℓᵢ ℓₒ g n hi e he hsrc
+      · exact flatten_head_guard env ρ₂ ℓᵢ ℓₒ g _ (by omega) e he hsrc
       · exact fun σ γ h => ((guardHolds_pendGuard g _).mp
-          (lower_head_guard env ρ_d ℓᵢ ℓₒ _ _ (by omega) e he hsrc σ γ h)).1
+          (flatten_head_guard env ρ_d ℓᵢ ℓₒ _ _ (by omega) e he hsrc σ γ h)).1
   | .seq ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n, hi, e, he, hsrc => by
       rcases seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
         | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
-      · rw [lower_seq_skipL env hs₁] at he
-        exact lower_head_guard env ρ₂ ℓᵢ ℓₒ g n hi e he hsrc
-      · rw [lower_seq_skipR env hs₁ hs₂] at he
-        exact lower_head_guard env ρ₁ ℓᵢ ℓₒ g n hi e he hsrc
-      · rw [lower_seq_rvar env hs₁ hy] at he
-        exact lower_head_guard env ρ₁ ℓᵢ ℓ_h g n hi e he hsrc
-      · rw [lower_seq_rvar_none env hs₁ hy] at he
-        exact lower_head_guard env ρ₁ ℓᵢ n g (n + 1) (by omega) e he hsrc
-      · rw [lower_seq_gen env hs₁ hs₂ hr] at he
+      · rw [flatten_seq_skipL env hs₁] at he
+        exact flatten_head_guard env ρ₂ ℓᵢ ℓₒ g n hi e he hsrc
+      · rw [flatten_seq_skipR env hs₁ hs₂] at he
+        exact flatten_head_guard env ρ₁ ℓᵢ ℓₒ g n hi e he hsrc
+      · rw [flatten_seq_rvar env hs₁ hy] at he
+        exact flatten_head_guard env ρ₁ ℓᵢ ℓ_h g n hi e he hsrc
+      · rw [flatten_seq_rvar_none env hs₁ hy] at he
+        exact flatten_head_guard env ρ₁ ℓᵢ n g (n + 1) (by omega) e he hsrc
+      · rw [flatten_seq_gen env hs₁ hs₂ hr] at he
         simp only [List.mem_append] at he
-        have h1 := lower_le env ρ₁ ℓᵢ n g (n + 1)
+        have h1 := flatten_le env ρ₁ ℓᵢ n g (n + 1)
         rcases he with he | he
-        · exact lower_head_guard env ρ₁ ℓᵢ n g (n + 1) (by omega) e he hsrc
-        · rcases lower_src env ρ₂ n ℓₒ none _ e he with h | ⟨h, _⟩ <;> omega
+        · exact flatten_head_guard env ρ₁ ℓᵢ n g (n + 1) (by omega) e he hsrc
+        · rcases flatten_src env ρ₂ n ℓₒ none _ e he with h | ⟨h, _⟩ <;> omega
   | .mu y ρ, ℓᵢ, ℓₒ, g, n, hi, e, he, hsrc => by
       cases g with
       | none => exact fun _ _ _ => trivial
       | some g =>
-        simp only [lower, List.mem_cons] at he
+        simp only [flatten, List.mem_cons] at he
         rcases he with rfl | he
         · exact fun _ _ h => h
-        · rcases lower_src _ ρ n ℓₒ none (n + 1) e he with h | ⟨h, _⟩ <;> omega
+        · rcases flatten_src _ ρ n ℓₒ none (n + 1) e he with h | ⟨h, _⟩ <;> omega
 
-/-- An edge of a lowering starts at `ℓᵢ` or at or above the counter. -/
-theorem lower_src_ge (env : LoopEnv) (ρ : Proc) {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {n : ℕ}
-    {e : Edge} (he : e ∈ (ρ.lower env ℓᵢ ℓₒ g n).1) : e.src = ℓᵢ ∨ n ≤ e.src :=
-  (lower_src env ρ ℓᵢ ℓₒ g n e he).imp id (·.1)
+/-- An edge of a flattening starts at `ℓᵢ` or at or above the counter. -/
+theorem flatten_src_ge (env : LoopEnv) (ρ : Proc) {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {n : ℕ}
+    {e : Edge} (he : e ∈ (ρ.flatten env ℓᵢ ℓₒ g n).1) : e.src = ℓᵢ ∨ n ≤ e.src :=
+  (flatten_src env ρ ℓᵢ ℓₒ g n e he).imp id (·.1)
 
-/-- An edge of a lowering starts at `ℓᵢ` or below the counter it returns. -/
-theorem lower_src_lt (env : LoopEnv) (ρ : Proc) {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {n : ℕ}
-    {e : Edge} (he : e ∈ (ρ.lower env ℓᵢ ℓₒ g n).1) :
-    e.src = ℓᵢ ∨ e.src < (ρ.lower env ℓᵢ ℓₒ g n).2 :=
-  (lower_src env ρ ℓᵢ ℓₒ g n e he).imp id (·.2)
+/-- An edge of a flattening starts at `ℓᵢ` or below the counter it returns. -/
+theorem flatten_src_lt (env : LoopEnv) (ρ : Proc) {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {n : ℕ}
+    {e : Edge} (he : e ∈ (ρ.flatten env ℓᵢ ℓₒ g n).1) :
+    e.src = ℓᵢ ∨ e.src < (ρ.flatten env ℓᵢ ℓₒ g n).2 :=
+  (flatten_src env ρ ℓᵢ ℓₒ g n e he).imp id (·.2)
 
-/-- The stray-edge bound of a lowering restricts to the range of a
-    sub-lowering, once the other edges are known to start outside it. -/
+/-- The stray-edge bound of a flattening restricts to the range of a
+    sub-flattening, once the other edges are known to start outside it. -/
 theorem stray_sub {G : Ccfg} {es es' : List Edge} {n n' m m' : ℕ}
     (hstray : ∀ e ∈ G.edges, n ≤ e.src → e.src < n' → e ∈ es)
     (hsub : ∀ e ∈ es, m ≤ e.src → e.src < m' → e ∈ es')
@@ -379,35 +379,35 @@ theorem closedIn_bind {env : LoopEnv} {y : Var} {ℓ : ℕ} {ρ : Proc}
   · split <;> simp_all
   · simp
 
-/-- The footprint of a lowering: its start and the range it allocated. -/
+/-- The footprint of a flattening: its start and the range it allocated. -/
 def rangeL (ℓᵢ n n' : ℕ) : ℕ → Prop := fun ℓ => ℓ = ℓᵢ ∨ (n ≤ ℓ ∧ ℓ < n')
 
-/-- **The lowering is located.** The edges `lower` produces, inside a
+/-- **The flattening is located.** The edges `flatten` produces, inside a
     graph that has no other edges from the locations it allocates,
     locate `ρ` at `ℓᵢ` owning exactly its edges from `ℓᵢ`, with footprint
     `ℓᵢ` plus the allocated range. The loop heads are below the counter, and
     `ℓᵢ` is not one of them unless the term is guarded (a loop body starts at
     its own head; a tail `P ; X` never does). -/
-theorem lower_located (G : Ccfg) (ρ : Proc) :
+theorem flatten_located (G : Ccfg) (ρ : Proc) :
     ∀ (env : LoopEnv) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ),
       ℓᵢ < n → ℓₒ < n → ℓᵢ ≠ ℓₒ →
       (∀ y ℓ, env y = some ℓ → ℓ < n) →
       ρ.allMuGuarded ∧ (ρ.recGuarded ∨ ∀ y ℓ, env y = some ℓ → ℓ ≠ ℓᵢ) →
       ρ.closedIn (fun y => (env y).isSome) →
-      (ρ.lower env ℓᵢ ℓₒ g n).1 ⊆ G.edges →
-      (∀ e ∈ G.edges, n ≤ e.src → e.src < (ρ.lower env ℓᵢ ℓₒ g n).2 →
-        e ∈ (ρ.lower env ℓᵢ ℓₒ g n).1) →
-      Located G env ρ ℓᵢ ℓₒ g ((ρ.lower env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓᵢ))
-        (rangeL ℓᵢ n (ρ.lower env ℓᵢ ℓₒ g n).2) := by
+      (ρ.flatten env ℓᵢ ℓₒ g n).1 ⊆ G.edges →
+      (∀ e ∈ G.edges, n ≤ e.src → e.src < (ρ.flatten env ℓᵢ ℓₒ g n).2 →
+        e ∈ (ρ.flatten env ℓᵢ ℓₒ g n).1) →
+      Located G env ρ ℓᵢ ℓₒ g ((ρ.flatten env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓᵢ))
+        (rangeL ℓᵢ n (ρ.flatten env ℓᵢ ℓₒ g n).2) := by
   induction ρ generalizing G with
   | skip =>
     intro env ℓᵢ ℓₒ g n _ _ hne _ _ _ hsub _
-    simp only [lower]
+    simp only [flatten]
     simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
     exact .skip hne (hsub (List.mem_singleton_self _)) (by intro ℓ; simp only [rangeL]; omega)
   | div =>
     intro env ℓᵢ ℓₒ g n hi ho hne _ _ _ hsub hstray
-    simp only [lower] at hsub hstray ⊢
+    simp only [flatten] at hsub hstray ⊢
     have hneg : ¬ (n = ℓᵢ) := by omega
     simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, hneg, if_true, if_false]
     refine .div hne (by omega) (hsub (by simp)) (hsub (by simp)) ?_
@@ -422,30 +422,30 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
     intro env ℓᵢ ℓₒ g n _ _ hne _ _ hcl hsub _
     simp only [Proc.closedIn] at hcl
     obtain ⟨ℓ_h, hy⟩ := Option.isSome_iff_exists.mp hcl
-    simp only [lower, hy] at hsub ⊢
+    simp only [flatten, hy] at hsub ⊢
     simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
     exact .rvar hne hy (hsub (List.mem_singleton_self _)) (by intro ℓ; simp only [rangeL]; omega)
   | evtPfx e k ih =>
     intro env ℓᵢ ℓₒ g n hi ho hne henv hfr hcl hsub hstray
     rcases evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr'⟩
-    · rw [lower_evtPfx_skip env hs] at hsub ⊢
+    · rw [flatten_evtPfx_skip env hs] at hsub ⊢
       simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
       exact .evtPfx_skip hs hne (hsub (List.mem_singleton_self _))
         (by intro ℓ; simp only [rangeL]; omega)
-    · rw [lower_evtPfx_rvar env hy] at hsub ⊢
+    · rw [flatten_evtPfx_rvar env hy] at hsub ⊢
       simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
       exact .evtPfx_rvar hne hy (hsub (List.mem_singleton_self _))
         (by intro ℓ; simp only [rangeL]; omega)
     · simp [Proc.closedIn, hy] at hcl
-    rw [lower_evtPfx_gen env hs hr'] at hsub hstray ⊢
+    rw [flatten_evtPfx_gen env hs hr'] at hsub hstray ⊢
     simp only at hsub hstray
-    have hle := lower_le env k n ℓₒ none (n + 1)
+    have hle := flatten_le env k n ℓₒ none (n + 1)
     simp only [List.filter_cons, decide_eq_true_eq, if_true]
-    rw [lower_filter_src_eq_nil env k (by omega) (by omega)]
-    have hsub' : (k.lower env n ℓₒ none (n + 1)).1 ⊆ G.edges :=
+    rw [flatten_filter_src_eq_nil env k (by omega) (by omega)]
+    have hsub' : (k.flatten env n ℓₒ none (n + 1)).1 ⊆ G.edges :=
       fun e' he' => hsub (List.mem_cons_of_mem _ he')
-    have hstray' : ∀ e' ∈ G.edges, n + 1 ≤ e'.src → e'.src < (k.lower env n ℓₒ none (n + 1)).2 →
-        e' ∈ (k.lower env n ℓₒ none (n + 1)).1 := by
+    have hstray' : ∀ e' ∈ G.edges, n + 1 ≤ e'.src → e'.src < (k.flatten env n ℓₒ none (n + 1)).2 →
+        e' ∈ (k.flatten env n ℓₒ none (n + 1)).1 := by
       intro e' he' h₁ h₂
       have := hstray e' he' (by omega) h₂
       simp only [List.mem_cons] at this
@@ -467,23 +467,23 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
     exact .guard (ih G env ℓᵢ ℓₒ (pendGuard g b) n hi ho hne henv ⟨hfr.1, hfr.2⟩ hcl hsub hstray)
   | extChoice ρ₁ ρ₂ ih₁ ih₂ =>
     intro env ℓᵢ ℓₒ g n hi ho hne henv hfr hcl hsub hstray
-    simp only [lower] at hsub hstray ⊢
-    have h12 := lower_le env ρ₁ ℓᵢ ℓₒ g n
-    have h23 := lower_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2
+    simp only [flatten] at hsub hstray ⊢
+    have h12 := flatten_le env ρ₁ ℓᵢ ℓₒ g n
+    have h23 := flatten_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2
     rw [List.filter_append]
-    have hsub₁ : (ρ₁.lower env ℓᵢ ℓₒ g n).1 ⊆ G.edges :=
+    have hsub₁ : (ρ₁.flatten env ℓᵢ ℓₒ g n).1 ⊆ G.edges :=
       fun e he => hsub (List.mem_append_left _ he)
-    have hsub₂ : (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1 ⊆ G.edges :=
+    have hsub₂ : (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).1 ⊆ G.edges :=
       fun e he => hsub (List.mem_append_right _ he)
-    have hstray₁ : ∀ e ∈ G.edges, n ≤ e.src → e.src < (ρ₁.lower env ℓᵢ ℓₒ g n).2 →
-        e ∈ (ρ₁.lower env ℓᵢ ℓₒ g n).1 :=
+    have hstray₁ : ∀ e ∈ G.edges, n ≤ e.src → e.src < (ρ₁.flatten env ℓᵢ ℓₒ g n).2 →
+        e ∈ (ρ₁.flatten env ℓᵢ ℓₒ g n).1 :=
       stray_sub hstray (fun e he h₁ h₂ => (List.mem_append.mp he).resolve_right
-        (fun h => by rcases lower_src_ge env ρ₂ h with h' | h' <;> omega)) le_rfl h23
-    have hstray₂ : ∀ e ∈ G.edges, (ρ₁.lower env ℓᵢ ℓₒ g n).2 ≤ e.src →
-        e.src < (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 →
-        e ∈ (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1 :=
+        (fun h => by rcases flatten_src_ge env ρ₂ h with h' | h' <;> omega)) le_rfl h23
+    have hstray₂ : ∀ e ∈ G.edges, (ρ₁.flatten env ℓᵢ ℓₒ g n).2 ≤ e.src →
+        e.src < (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).2 →
+        e ∈ (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).1 :=
       stray_sub hstray (fun e he h₁ h₂ => (List.mem_append.mp he).resolve_left
-        (fun h => by rcases lower_src_lt env ρ₁ h with h' | h' <;> omega)) h12 le_rfl
+        (fun h => by rcases flatten_src_lt env ρ₁ h with h' | h' <;> omega)) h12 le_rfl
     exact .extChoice (ih₁ G env ℓᵢ ℓₒ g n hi ho hne henv ⟨hfr.1.1, hfr.2.imp (·.1) id⟩
         hcl.1 hsub₁ hstray₁)
       (ih₂ G env ℓᵢ ℓₒ g _ (by omega) (by omega) hne
@@ -492,45 +492,45 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
       (by intro ℓ; simp only [rangeL]; omega)
   | extChoiceDefault ρ₁ ρ₂ ρ_d ih₁ ih₂ ih_d =>
     intro env ℓᵢ ℓₒ g n hi ho hne henv hfr hcl hsub hstray
-    simp only [lower] at hsub hstray ⊢
-    have h12 := lower_le env ρ₁ ℓᵢ ℓₒ g n
-    have h23 := lower_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2
-    have h3d := lower_le env ρ_d ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
-      (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2
+    simp only [flatten] at hsub hstray ⊢
+    have h12 := flatten_le env ρ₁ ℓᵢ ℓₒ g n
+    have h23 := flatten_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2
+    have h3d := flatten_le env ρ_d ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
+      (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).2
     rw [List.filter_append, List.filter_append]
-    have hsub₁ : (ρ₁.lower env ℓᵢ ℓₒ g n).1 ⊆ G.edges :=
+    have hsub₁ : (ρ₁.flatten env ℓᵢ ℓₒ g n).1 ⊆ G.edges :=
       fun e he => hsub (List.mem_append_left _ (List.mem_append_left _ he))
-    have hsub₂ : (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1 ⊆ G.edges :=
+    have hsub₂ : (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).1 ⊆ G.edges :=
       fun e he => hsub (List.mem_append_left _ (List.mem_append_right _ he))
-    have hsub_d : (ρ_d.lower env ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
-        (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2).1 ⊆ G.edges :=
+    have hsub_d : (ρ_d.flatten env ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
+        (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).2).1 ⊆ G.edges :=
       fun e he => hsub (List.mem_append_right _ he)
-    have hstray₁ : ∀ e ∈ G.edges, n ≤ e.src → e.src < (ρ₁.lower env ℓᵢ ℓₒ g n).2 →
-        e ∈ (ρ₁.lower env ℓᵢ ℓₒ g n).1 :=
+    have hstray₁ : ∀ e ∈ G.edges, n ≤ e.src → e.src < (ρ₁.flatten env ℓᵢ ℓₒ g n).2 →
+        e ∈ (ρ₁.flatten env ℓᵢ ℓₒ g n).1 :=
       stray_sub hstray (fun e he h₁ h₂ =>
         ((List.mem_append.mp he).resolve_right
-          (fun h => by rcases lower_src_ge env ρ_d h with h' | h' <;> omega))
+          (fun h => by rcases flatten_src_ge env ρ_d h with h' | h' <;> omega))
           |> List.mem_append.mp |>.resolve_right
-          (fun h => by rcases lower_src_ge env ρ₂ h with h' | h' <;> omega))
+          (fun h => by rcases flatten_src_ge env ρ₂ h with h' | h' <;> omega))
         le_rfl (by omega)
-    have hstray₂ : ∀ e ∈ G.edges, (ρ₁.lower env ℓᵢ ℓₒ g n).2 ≤ e.src →
-        e.src < (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 →
-        e ∈ (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1 :=
+    have hstray₂ : ∀ e ∈ G.edges, (ρ₁.flatten env ℓᵢ ℓₒ g n).2 ≤ e.src →
+        e.src < (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).2 →
+        e ∈ (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).1 :=
       stray_sub hstray (fun e he h₁ h₂ =>
         ((List.mem_append.mp he).resolve_right
-          (fun h => by rcases lower_src_ge env ρ_d h with h' | h' <;> omega))
+          (fun h => by rcases flatten_src_ge env ρ_d h with h' | h' <;> omega))
           |> List.mem_append.mp |>.resolve_left
-          (fun h => by rcases lower_src_lt env ρ₁ h with h' | h' <;> omega))
+          (fun h => by rcases flatten_src_lt env ρ₁ h with h' | h' <;> omega))
         h12 h3d
-    have hstray_d : ∀ e ∈ G.edges, (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 ≤ e.src →
-        e.src < (ρ_d.lower env ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
-          (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2).2 →
-        e ∈ (ρ_d.lower env ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
-          (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2).1 :=
+    have hstray_d : ∀ e ∈ G.edges, (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).2 ≤ e.src →
+        e.src < (ρ_d.flatten env ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
+          (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).2).2 →
+        e ∈ (ρ_d.flatten env ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
+          (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).2).1 :=
       stray_sub hstray (fun e he h₁ h₂ => (List.mem_append.mp he).resolve_left (fun h => by
         rcases List.mem_append.mp h with h | h
-        · rcases lower_src_lt env ρ₁ h with h' | h' <;> omega
-        · rcases lower_src_lt env ρ₂ h with h' | h' <;> omega))
+        · rcases flatten_src_lt env ρ₁ h with h' | h' <;> omega
+        · rcases flatten_src_lt env ρ₂ h with h' | h' <;> omega))
         (by omega) le_rfl
     exact .default hne
       (ih₁ G env ℓᵢ ℓₒ g n hi ho hne henv ⟨hfr.1.1, hfr.2.imp (·.1) id⟩ hcl.1 hsub₁ hstray₁)
@@ -545,13 +545,13 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
     intro env ℓᵢ ℓₒ g n hi ho hne henv hfr hcl hsub hstray
     rcases seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
       | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
-    · rw [lower_seq_skipL env hs₁] at hsub hstray ⊢
+    · rw [flatten_seq_skipL env hs₁] at hsub hstray ⊢
       exact .seq_skipL hs₁ (ih₂ G env ℓᵢ ℓₒ g n hi ho hne henv ⟨hfr.1.2, hfr.2.imp (·.2) id⟩
         hcl.2 hsub hstray)
-    · rw [lower_seq_skipR env hs₁ hs₂] at hsub hstray ⊢
+    · rw [flatten_seq_skipR env hs₁ hs₂] at hsub hstray ⊢
       exact .seq_skipR hs₂ (ih₁ G env ℓᵢ ℓₒ g n hi ho hne henv ⟨hfr.1.1, hfr.2.imp (·.1) id⟩
         hcl.1 hsub hstray)
-    · rw [lower_seq_rvar env hs₁ hy] at hsub hstray ⊢
+    · rw [flatten_seq_rvar env hs₁ hy] at hsub hstray ⊢
       have hh := henv y ℓ_h hy
       have hne_h : ℓᵢ ≠ ℓ_h := by
         rcases hfr.2 with h | h
@@ -560,29 +560,29 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
       exact .seq_rvar hne_h hy (ih₁ G env ℓᵢ ℓ_h g n hi hh hne_h henv
         ⟨hfr.1.1, hfr.2.imp (·.1) id⟩ hcl.1 hsub hstray) (by simp only [rangeL]; omega)
     · exact absurd hcl.2 (by simp [Proc.closedIn, hy])
-    rw [lower_seq_gen env hs₁ hs₂ hr] at hsub hstray ⊢
+    rw [flatten_seq_gen env hs₁ hs₂ hr] at hsub hstray ⊢
     simp only at hsub hstray ⊢
-    have h1 := lower_le env ρ₁ ℓᵢ n g (n + 1)
-    have h2 := lower_le env ρ₂ n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2
-    rw [List.filter_append, lower_filter_src_eq_nil env ρ₂ (by omega) (by omega)]
-    have hsub₁ : (ρ₁.lower env ℓᵢ n g (n + 1)).1 ⊆ G.edges :=
+    have h1 := flatten_le env ρ₁ ℓᵢ n g (n + 1)
+    have h2 := flatten_le env ρ₂ n ℓₒ none (ρ₁.flatten env ℓᵢ n g (n + 1)).2
+    rw [List.filter_append, flatten_filter_src_eq_nil env ρ₂ (by omega) (by omega)]
+    have hsub₁ : (ρ₁.flatten env ℓᵢ n g (n + 1)).1 ⊆ G.edges :=
       fun e he => hsub (List.mem_append_left _ he)
-    have hsub₂ : (ρ₂.lower env n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2).1 ⊆ G.edges :=
+    have hsub₂ : (ρ₂.flatten env n ℓₒ none (ρ₁.flatten env ℓᵢ n g (n + 1)).2).1 ⊆ G.edges :=
       fun e he => hsub (List.mem_append_right _ he)
-    have hstray₁ : ∀ e ∈ G.edges, n + 1 ≤ e.src → e.src < (ρ₁.lower env ℓᵢ n g (n + 1)).2 →
-        e ∈ (ρ₁.lower env ℓᵢ n g (n + 1)).1 :=
+    have hstray₁ : ∀ e ∈ G.edges, n + 1 ≤ e.src → e.src < (ρ₁.flatten env ℓᵢ n g (n + 1)).2 →
+        e ∈ (ρ₁.flatten env ℓᵢ n g (n + 1)).1 :=
       stray_sub hstray (fun e he h₁ h₂ => (List.mem_append.mp he).resolve_right
-        (fun h => by rcases lower_src_ge env ρ₂ h with h' | h' <;> omega)) (Nat.le_succ n) h2
-    have hstray₂ : ∀ e ∈ G.edges, (ρ₁.lower env ℓᵢ n g (n + 1)).2 ≤ e.src →
-        e.src < (ρ₂.lower env n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2).2 →
-        e ∈ (ρ₂.lower env n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2).1 :=
+        (fun h => by rcases flatten_src_ge env ρ₂ h with h' | h' <;> omega)) (Nat.le_succ n) h2
+    have hstray₂ : ∀ e ∈ G.edges, (ρ₁.flatten env ℓᵢ n g (n + 1)).2 ≤ e.src →
+        e.src < (ρ₂.flatten env n ℓₒ none (ρ₁.flatten env ℓᵢ n g (n + 1)).2).2 →
+        e ∈ (ρ₂.flatten env n ℓₒ none (ρ₁.flatten env ℓᵢ n g (n + 1)).2).1 :=
       stray_sub hstray (fun e he h₁ h₂ => (List.mem_append.mp he).resolve_left
-        (fun h => by rcases lower_src_lt env ρ₁ h with h' | h' <;> omega)) (by omega) le_rfl
-    have hown : G.Owns n ((ρ₂.lower env n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2).1.filter
+        (fun h => by rcases flatten_src_lt env ρ₁ h with h' | h' <;> omega)) (by omega) le_rfl
+    have hown : G.Owns n ((ρ₂.flatten env n ℓₒ none (ρ₁.flatten env ℓᵢ n g (n + 1)).2).1.filter
         (fun e => e.src = n)) := by
       intro e he hsrc
       rcases List.mem_append.mp (hstray e he (by omega) (by omega)) with h | h
-      · rcases lower_src env ρ₁ _ _ _ _ e h with h' | ⟨h', _⟩ <;> omega
+      · rcases flatten_src env ρ₁ _ _ _ _ e h with h' | ⟨h', _⟩ <;> omega
       · exact List.mem_filter.mpr ⟨h, by simp [hsrc]⟩
     rw [List.append_nil]
     exact Located.seq (by omega : ℓᵢ ≠ n) (by omega : n ≠ ℓₒ)
@@ -598,7 +598,7 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
     simp only [Proc.closedIn] at hcl
     cases g with
     | none =>
-      simp only [lower] at hsub hstray ⊢
+      simp only [flatten] at hsub hstray ⊢
       exact .mu hne (ih G (env.bind y ℓᵢ) ℓᵢ ℓₒ none n hi ho hne (by
           intro z ℓ hz
           simp only [LoopEnv.bind] at hz
@@ -606,15 +606,15 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
           · cases hz; exact hi
           · exact henv z ℓ hz) ⟨hfr.1.2, Or.inl hfr.1.1⟩ (closedIn_bind hcl) hsub hstray)
     | some g =>
-      simp only [lower] at hsub hstray ⊢
-      have hle := lower_le (env.bind y n) ρ n ℓₒ none (n + 1)
+      simp only [flatten] at hsub hstray ⊢
+      have hle := flatten_le (env.bind y n) ρ n ℓₒ none (n + 1)
       simp only [List.filter_cons, decide_eq_true_eq, if_true]
-      rw [lower_filter_src_eq_nil _ ρ (by omega) (by omega)]
-      have hsub' : (ρ.lower (env.bind y n) n ℓₒ none (n + 1)).1 ⊆ G.edges :=
+      rw [flatten_filter_src_eq_nil _ ρ (by omega) (by omega)]
+      have hsub' : (ρ.flatten (env.bind y n) n ℓₒ none (n + 1)).1 ⊆ G.edges :=
         fun e he => hsub (List.mem_cons_of_mem _ he)
       have hstray' : ∀ e ∈ G.edges, n + 1 ≤ e.src →
-          e.src < (ρ.lower (env.bind y n) n ℓₒ none (n + 1)).2 →
-          e ∈ (ρ.lower (env.bind y n) n ℓₒ none (n + 1)).1 := by
+          e.src < (ρ.flatten (env.bind y n) n ℓₒ none (n + 1)).2 →
+          e ∈ (ρ.flatten (env.bind y n) n ℓₒ none (n + 1)).1 := by
         intro e he hl hu
         have := hstray e he (by omega) hu
         simp only [List.mem_cons] at this
@@ -642,10 +642,10 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
 theorem toCcfg_located (ρ : Proc) (hcl : ρ.closed) (hg : ρ.allMuGuarded) :
     Located ρ.toCcfg (fun _ => none) ρ 0 1 none
       (ρ.toCcfg.edges.filter (fun e => e.src = 0))
-      (rangeL 0 2 (ρ.lower (fun _ => none) 0 1 none 2).2) ∧
+      (rangeL 0 2 (ρ.flatten (fun _ => none) 0 1 none 2).2) ∧
     ρ.toCcfg.Owns 0 (ρ.toCcfg.edges.filter (fun e => e.src = 0)) := by
   refine ⟨?_, fun e he hsrc => List.mem_filter.mpr ⟨he, by simp [hsrc]⟩⟩
-  exact lower_located ρ.toCcfg ρ (fun _ => none) 0 1 none 2 (by decide) (by decide) (by decide)
+  exact flatten_located ρ.toCcfg ρ (fun _ => none) 0 1 none 2 (by decide) (by decide) (by decide)
     (fun _ _ h => absurd h (by simp)) ⟨hg, Or.inr (fun _ _ h => absurd h (by simp))⟩
     (Proc.closedIn_mono (fun _ h => h.elim) ρ ((Proc.closed_iff_closedIn ρ).mp hcl))
     (fun _ h => h) (fun e he _ _ => he)
