@@ -4,9 +4,10 @@ import CoreFi.Syntax
 # MicroKit platform structure
 
 What the seL4 MicroKit contract fixes about a protection domain beyond the
-language: its two entry points and the environment's channels. `WellFormed`
-(`WellFormed.lean`) carries these as by-construction fields, not checked
-conditions.
+language: its two entry points and the environment's channels. The facts
+about `notified` and the channels are fields of `WellFormed`
+(`WellFormed.lean`), by construction, not checked conditions; the facts about
+`init` stay with the boot (`InitWf`, `Boot.lean`), which alone concerns them.
 
 * `init` runs once at boot, before any notification, so it never receives;
   no PD is in `notified` to meet it, so it never synchronises; and it

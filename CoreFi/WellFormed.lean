@@ -262,12 +262,6 @@ structure WellFormed (prog : Program) : Prop where
   chanUsage : ChanUsageWf prog
   -- ── MicroKit (`Microkit.lean`) ──
   recvHeadedBodies : prog.allPDs fun pd => recvHeaded pd.notifiedBody
-  /-- `init` never receives. -/
-  initRecvFree : prog.allPDs fun pd => ∀ c, ¬ mentionsRecv c pd.init
-  /-- `init` never synchronises: no PD is in `notified` to meet it. -/
-  initSyncFree : prog.allPDs fun pd => ∀ c ∈ prog.syncChans, ¬ mentionsSend c pd.init
-  /-- `init` returns: straight-line, no recursion and no Ω. -/
-  initStraight : prog.allPDs fun pd => pd.init.straight
   chanEp : ChanEndpointsWf prog
 
 namespace WellFormed
