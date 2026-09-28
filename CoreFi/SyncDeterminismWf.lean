@@ -99,13 +99,13 @@ theorem defaultSyncFree_subst {x : Var} {A : Proc} (hA : defaultSyncFree isSync 
       defaultSyncFree isSync (substProc x A ρ) :=
   defaultHeads_subst hA
 
-/-- `defaultSyncFree` is preserved by every local step (side conditions as in
+/-- `defaultHeads P` is preserved by every local step (side conditions as in
     `localWf_preserved`, which supplies the bundle for the μ-unfold case). -/
-theorem defaultSyncFree_localTr {s : LocalState} {l : LocalLabel} {s' : LocalState}
-    (h : LocalTr env N s l s') :
+theorem defaultHeads_localTr {P : Option EvtHead → Prop} {s : LocalState} {l : LocalLabel}
+    {s' : LocalState} (h : LocalTr env N s l s') :
     s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
     (choicesWf s.proc ∨ branchWf s.proc) →
-    defaultSyncFree isSync s.proc → defaultSyncFree isSync s'.proc := by
+    defaultHeads P s.proc → defaultHeads P s'.proc := by
   induction h with
   | divStep => intro _ _ _ _ hd; exact hd
   | evtComp => intro _ _ _ _ hd; exact hd
@@ -143,7 +143,15 @@ theorem defaultSyncFree_localTr {s : LocalState} {l : LocalLabel} {s' : LocalSta
       have hw' : choicesWf (Proc.mu y ρ) := hw.elim id (fun h => h.elim)
       exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
         (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw' hm ρ hm.2 hw'))
-        (defaultSyncFree_subst hd ρ (Or.inl hw') hd)
+        (defaultHeads_subst hd ρ (Or.inl hw') hd)
+
+/-- The sync clause is preserved by every local step. -/
+theorem defaultSyncFree_localTr {s : LocalState} {l : LocalLabel} {s' : LocalState}
+    (h : LocalTr env N s l s') :
+    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
+    (choicesWf s.proc ∨ branchWf s.proc) →
+    defaultSyncFree isSync s.proc → defaultSyncFree isSync s'.proc :=
+  defaultHeads_localTr h
 
 /-- `defaultSyncFree` is preserved by firing a send offer. -/
 theorem defaultSyncFree_sendOffer {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
