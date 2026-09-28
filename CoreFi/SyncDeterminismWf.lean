@@ -35,45 +35,45 @@ variable {env : FnEnv} {N : ChanId → ℕ}
 section SyncFree
 variable {isSync : ChanId → Prop}
 
-/-- `defaultSyncFree` survives substitution of a sync-free term into a
-    `choicesWf`/`branchWf` term: the branches of a default choice are rewritten
-    pointwise (`branchesOf_subst`) with their head events unchanged
+/-- `defaultHeads P` survives substitution into a `choicesWf`/`branchWf`
+    term: the branches of a default choice are rewritten pointwise
+    (`branchesOf_subst`) with their head events unchanged
     (`evtHead_subst_leaf`). -/
-theorem defaultSyncFree_subst {x : Var} {A : Proc} (hA : defaultSyncFree isSync A) :
-    ∀ ρ : Proc, (choicesWf ρ ∨ branchWf ρ) → defaultSyncFree isSync ρ →
-      defaultSyncFree isSync (substProc x A ρ)
+theorem defaultHeads_subst {P : Option EvtHead → Prop} {x : Var} {A : Proc}
+    (hA : defaultHeads P A) :
+    ∀ ρ : Proc, (choicesWf ρ ∨ branchWf ρ) → defaultHeads P ρ → defaultHeads P (substProc x A ρ)
   | .skip, _, _ => trivial
   | .div, _, _ => trivial
   | .rvar y, _, _ => by
       by_cases hxy : x = y
       · subst hxy; simpa [substProc] using hA
       · have hbeq : ¬ (x == y) := by simpa [beq_iff_eq] using hxy
-        show defaultSyncFree isSync (if x == y then A else .rvar y)
+        show defaultHeads P (if x == y then A else .rvar y)
         rw [if_neg hbeq]; trivial
   | .seq ρ₁ ρ₂, hw, hd => by
       have hw' : choicesWf (.seq ρ₁ ρ₂) := hw.elim id (fun h => h.elim)
-      exact ⟨defaultSyncFree_subst hA ρ₁ (Or.inl hw'.1) hd.1,
-             defaultSyncFree_subst hA ρ₂ (Or.inl hw'.2) hd.2⟩
+      exact ⟨defaultHeads_subst hA ρ₁ (Or.inl hw'.1) hd.1,
+             defaultHeads_subst hA ρ₂ (Or.inl hw'.2) hd.2⟩
   | .evtPfx _ k, hw, hd => by
       have hw' : choicesWf k := hw.elim id id
-      exact defaultSyncFree_subst hA k (Or.inl hw') hd
+      exact defaultHeads_subst hA k (Or.inl hw') hd
   | .guard _ ρ, hw, hd => by
       have hw' : branchWf ρ := hw.elim (fun h => h.elim) id
-      exact defaultSyncFree_subst hA ρ (Or.inr hw') hd
+      exact defaultHeads_subst hA ρ (Or.inr hw') hd
   | .extChoice ρ₁ ρ₂, hw, hd => by
       have hb : branchWf ρ₁ ∧ branchWf ρ₂ := hw.elim (fun h => ⟨h.1, h.2.1⟩) id
-      exact ⟨defaultSyncFree_subst hA ρ₁ (Or.inr hb.1) hd.1,
-             defaultSyncFree_subst hA ρ₂ (Or.inr hb.2) hd.2⟩
+      exact ⟨defaultHeads_subst hA ρ₁ (Or.inr hb.1) hd.1,
+             defaultHeads_subst hA ρ₂ (Or.inr hb.2) hd.2⟩
   | .extChoiceDefault ρ₁ ρ₂ ρ_d, hw, hd => by
       have hw' : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hw.elim id (fun h => h.elim)
       obtain ⟨hb₁, hb₂, -, hwd⟩ := hw'
       obtain ⟨hcl, hd₁, hd₂, hdd⟩ := hd
-      show defaultSyncFree isSync
+      show defaultHeads P
         (.extChoiceDefault (substProc x A ρ₁) (substProc x A ρ₂) (substProc x A ρ_d))
-      refine ⟨?_, defaultSyncFree_subst hA ρ₁ (Or.inr hb₁) hd₁,
-        defaultSyncFree_subst hA ρ₂ (Or.inr hb₂) hd₂,
-        defaultSyncFree_subst hA ρ_d (Or.inl hwd) hdd⟩
-      intro pr hpr c hc
+      refine ⟨?_, defaultHeads_subst hA ρ₁ (Or.inr hb₁) hd₁,
+        defaultHeads_subst hA ρ₂ (Or.inr hb₂) hd₂,
+        defaultHeads_subst hA ρ_d (Or.inl hwd) hdd⟩
+      intro pr hpr
       rw [branchesOf_subst ρ₁ hb₁, branchesOf_subst ρ₂ hb₂, ← List.map_append,
         List.mem_map] at hpr
       obtain ⟨q, hq, rfl⟩ := hpr
@@ -81,17 +81,23 @@ theorem defaultSyncFree_subst {x : Var} {A : Proc} (hA : defaultSyncFree isSync 
         rcases List.mem_append.mp hq with h | h
         · exact branchesOf_shape ρ₁ hb₁ q h
         · exact branchesOf_shape ρ₂ hb₂ q h
-      show evtHead (substProc x A q.2) ≠ _ ∧ evtHead (substProc x A q.2) ≠ _
+      show P (evtHead (substProc x A q.2))
       rw [evtHead_subst_leaf hshape]
-      exact hcl q hq c hc
+      exact hcl q hq
   | .mu y ρ, hw, hd => by
       have hw' : choicesWf ρ := hw.elim id (fun h => h.elim)
       by_cases hxy : x = y
       · subst hxy; simpa [substProc] using hd
       · have hbeq : ¬ (x == y) := by simpa [beq_iff_eq] using hxy
-        show defaultSyncFree isSync (if x == y then .mu y ρ else .mu y (substProc x A ρ))
+        show defaultHeads P (if x == y then .mu y ρ else .mu y (substProc x A ρ))
         rw [if_neg hbeq]
-        exact defaultSyncFree_subst hA ρ (Or.inl hw') hd
+        exact defaultHeads_subst hA ρ (Or.inl hw') hd
+
+/-- The sync clause survives substitution of a sync-free term. -/
+theorem defaultSyncFree_subst {x : Var} {A : Proc} (hA : defaultSyncFree isSync A) :
+    ∀ ρ : Proc, (choicesWf ρ ∨ branchWf ρ) → defaultSyncFree isSync ρ →
+      defaultSyncFree isSync (substProc x A ρ) :=
+  defaultHeads_subst hA
 
 /-- `defaultSyncFree` is preserved by every local step (side conditions as in
     `localWf_preserved`, which supplies the bundle for the μ-unfold case). -/

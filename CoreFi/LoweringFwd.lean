@@ -95,25 +95,6 @@ inductive LocatedH (G : Ccfg) :
       (h : Located G (env.bind y ℓᵢ) ρ ℓᵢ ℓₒ none E L) :
       LocatedH G env (.mu y ρ) ℓᵢ ℓₒ none E L
 
-theorem LocatedH.toLocated {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L} (h : LocatedH G env ρ ℓᵢ ℓₒ g E L) :
-    Located G env ρ ℓᵢ ℓₒ g E L := by
-  cases h with
-  | skip hne he hL => exact .skip hne he hL
-  | skip_here hL => exact .skip_here hL
-  | div hne hne' he hl hown hL => exact .div hne hne' he hl hown hL
-  | rvar hne hy he hL => exact .rvar hne hy he hL
-  | evtPfx_skip hne he hL => exact .evtPfx_skip hne he hL
-  | evtPfx_rvar hne hy he hL => exact .evtPfx_rvar hne hy he hL
-  | evtPfx hne he hk hown hL => exact .evtPfx hne he hk hown hL
-  | guard h => exact .guard h
-  | extChoice h₁ h₂ hL => exact .extChoice h₁ h₂ hL
-  | default hne h₁ h₂ hd hL => exact .default hne h₁ h₂ hd hL
-  | seq hne hne' h₁ h₂ hown hexit hL => exact .seq hne hne' h₁ h₂ hown hexit hL
-  | seq_skipL hs h₂ => exact .seq_skipL hs h₂
-  | seq_skipR hs h₁ => exact .seq_skipR hs h₁
-  | seq_rvar hne hy h₁ hexit => exact .seq_rvar hne hy h₁ hexit
-  | mu hne h => exact .mu hne h
-
 /-- Peel the silent prefix off a derivation: a head form at a location reached
     silently, with the guard consumed along the way, exact unless nothing was
     peeled; the head's footprint is within the term's and holds its location. -/
@@ -123,17 +104,6 @@ theorem Located.to_head {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L} {σ : LocalStore
       LocatedH G env ρ ℓs ℓₒ g' Es Ls ∧ (∀ ℓ, Ls ℓ → L ℓ) ∧
       (G.Owns ℓs Es ∨ (ℓs = ℓᵢ ∧ Es = E ∧ g' = g)) := by
   induction h with
-  | skip hne he hL => exact ⟨_, _, _, _, .refl, hg, .skip hne he hL, fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
-  | skip_here hL => exact ⟨_, _, _, _, .refl, hg, .skip_here hL, fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
-  | div hne hne' he hl hown hL =>
-    exact ⟨_, _, _, _, .refl, hg, .div hne hne' he hl hown hL, fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
-  | rvar hne hy he hL => exact ⟨_, _, _, _, .refl, hg, .rvar hne hy he hL, fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
-  | evtPfx_skip hne he hL =>
-    exact ⟨_, _, _, _, .refl, hg, .evtPfx_skip hne he hL, fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
-  | evtPfx_rvar hne hy he hL =>
-    exact ⟨_, _, _, _, .refl, hg, .evtPfx_rvar hne hy he hL, fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
-  | evtPfx hne he hk hown hL =>
-    exact ⟨_, _, _, _, .refl, hg, .evtPfx hne he hk hown hL, fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
   | eps hne he hk hown hL ih =>
     obtain ⟨ℓs, g', Es, Ls, hs, hg', hH, hsub, hex⟩ := ih trivial
     refine ⟨ℓs, g', Es, Ls, .eps he rfl hg hs, hg', hH, fun ℓ hℓ => (hL ℓ).mpr (Or.inr (hsub ℓ hℓ)),
@@ -141,21 +111,13 @@ theorem Located.to_head {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L} {σ : LocalStore
     rcases hex with hex | ⟨rfl, rfl, _⟩
     · exact hex
     · exact hown
-  | guard h => exact ⟨_, _, _, _, .refl, hg, .guard h, fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
-  | extChoice h₁ h₂ hL =>
-    exact ⟨_, _, _, _, .refl, hg, .extChoice h₁ h₂ hL, fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
-  | default hne h₁ h₂ hd hL =>
-    exact ⟨_, _, _, _, .refl, hg, .default hne h₁ h₂ hd hL, fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
-  | seq hne hne' h₁ h₂ hown hexit hL =>
-    exact ⟨_, _, _, _, .refl, hg, .seq hne hne' h₁ h₂ hown hexit hL, fun _ h => h,
-      Or.inr ⟨rfl, rfl, rfl⟩⟩
-  | seq_skipL hs h₂ =>
-    exact ⟨_, _, _, _, .refl, hg, .seq_skipL hs h₂, fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
-  | seq_skipR hs h₁ =>
-    exact ⟨_, _, _, _, .refl, hg, .seq_skipR hs h₁, fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
-  | seq_rvar hne hy h₁ hexit =>
-    exact ⟨_, _, _, _, .refl, hg, .seq_rvar hne hy h₁ hexit, fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
-  | mu hne h => exact ⟨_, _, _, _, .refl, hg, .mu hne h, fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
+  | _ =>
+    exact ⟨_, _, _, _, .refl, hg, by first
+        | exact .seq_skipL ‹_› ‹_›
+        | exact .seq_skipR ‹_› ‹_›
+        | exact .seq_rvar ‹_› ‹_› ‹_› ‹_›
+        | (constructor <;> assumption),
+      fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
 
 -- ───────────────────────────────────────────────────────────────────
 -- The well-formedness bundle carried by the simulation
@@ -197,53 +159,8 @@ theorem Proc.tailRec_subst {y : Var} {ρ₀ : Proc} (hA : (Proc.mu y ρ₀).tail
 
 theorem Proc.defaultRecvFree_subst {y : Var} {ρ₀ : Proc} (hA : (Proc.mu y ρ₀).defaultRecvFree) :
     ∀ ρ : Proc, (choicesWf ρ ∨ branchWf ρ) → ρ.defaultRecvFree →
-      (substProc y (.mu y ρ₀) ρ).defaultRecvFree
-  | .skip, _, _ => trivial
-  | .div, _, _ => trivial
-  | .rvar z, _, _ => by
-      simp only [substProc]; split
-      · exact hA
-      · trivial
-  | .seq ρ₁ ρ₂, hw, hd => by
-      have hw' : choicesWf (.seq ρ₁ ρ₂) := hw.elim id (fun h => h.elim)
-      exact ⟨Proc.defaultRecvFree_subst hA ρ₁ (Or.inl hw'.1) hd.1,
-             Proc.defaultRecvFree_subst hA ρ₂ (Or.inl hw'.2) hd.2⟩
-  | .evtPfx _ k, hw, hd => by
-      have hw' : choicesWf k := hw.elim id id
-      exact Proc.defaultRecvFree_subst hA k (Or.inl hw') hd
-  | .guard _ ρ, hw, hd => by
-      have hw' : branchWf ρ := hw.elim (fun h => h.elim) id
-      exact Proc.defaultRecvFree_subst hA ρ (Or.inr hw') hd
-  | .extChoice ρ₁ ρ₂, hw, hd => by
-      have hb : branchWf ρ₁ ∧ branchWf ρ₂ := hw.elim (fun h => ⟨h.1, h.2.1⟩) id
-      exact ⟨Proc.defaultRecvFree_subst hA ρ₁ (Or.inr hb.1) hd.1,
-             Proc.defaultRecvFree_subst hA ρ₂ (Or.inr hb.2) hd.2⟩
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, hw, hd => by
-      have hw' : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hw.elim id (fun h => h.elim)
-      obtain ⟨hb₁, hb₂, -, hwd⟩ := hw'
-      obtain ⟨hcl, hd₁, hd₂, hdd⟩ := hd
-      show Proc.defaultRecvFree
-        (.extChoiceDefault (substProc y (.mu y ρ₀) ρ₁) (substProc y (.mu y ρ₀) ρ₂)
-          (substProc y (.mu y ρ₀) ρ_d))
-      refine ⟨?_, Proc.defaultRecvFree_subst hA ρ₁ (Or.inr hb₁) hd₁,
-        Proc.defaultRecvFree_subst hA ρ₂ (Or.inr hb₂) hd₂,
-        Proc.defaultRecvFree_subst hA ρ_d (Or.inl hwd) hdd⟩
-      intro pr hpr c
-      rw [branchesOf_subst ρ₁ hb₁, branchesOf_subst ρ₂ hb₂, ← List.map_append,
-        List.mem_map] at hpr
-      obtain ⟨q, hq, rfl⟩ := hpr
-      have hshape : (∃ e k, q.2 = Proc.evtPfx e k) ∨ q.2 = Proc.div := by
-        rcases List.mem_append.mp hq with h | h
-        · exact branchesOf_shape ρ₁ hb₁ q h
-        · exact branchesOf_shape ρ₂ hb₂ q h
-      show evtHead (substProc y (.mu y ρ₀) q.2) ≠ _
-      rw [evtHead_subst_leaf hshape]
-      exact hcl q hq c
-  | .mu z ρ, hw, hd => by
-      have hw' : choicesWf ρ := hw.elim id (fun h => h.elim)
-      simp only [substProc]; split
-      · exact hd
-      · exact Proc.defaultRecvFree_subst hA ρ (Or.inl hw') hd
+      (substProc y (.mu y ρ₀) ρ).defaultRecvFree :=
+  defaultHeads_subst hA
 
 /-- The bundle survives unfolding a loop. -/
 theorem LowerWf.unfold {isSync : ChanId → Prop} {y : Var} {ρ : Proc}
@@ -420,6 +337,43 @@ theorem LowerWf.sub {isSync : ChanId → Prop} {ρ : Proc} (_ : LowerWf isSync �
     (ht : k.tailRec) (hd : k.defaultRecvFree) (hs : defaultSyncFree isSync k) :
     LowerWf isSync k := ⟨hcl, hg, hm, hc, ht, hd, hs⟩
 
+/-- Exactness for the head form: its own, or the term's when nothing was
+    peeled and the term is no branch. -/
+theorem exact_of_head {G : Ccfg} {ℓᵢ ℓs : ℕ} {E Es : List Edge} {g g' : Option BExpr}
+    {ρ ρ' : Proc} (hex : G.Owns ℓs Es ∨ (ℓs = ℓᵢ ∧ Es = E ∧ g' = g))
+    (hexact : G.Owns ℓᵢ E ∨ branchWf ρ ∨ g ≠ none) (hnb : ¬ branchWf ρ) :
+    G.Owns ℓs Es ∨ branchWf ρ' ∨ g' ≠ none := by
+  rcases hex with h | ⟨rfl, rfl, rfl⟩
+  · exact Or.inl h
+  · exact hexact.elim Or.inl (fun h => h.elim (fun h => (hnb h).elim) (fun h => Or.inr (Or.inr h)))
+
+/-- The event cases of the simulation: the head form is the prefix, whose
+    edge fires (`hfire`), and the continuation is the residual. -/
+theorem Located.fwd_evt {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {isSync : ChanId → Prop}
+    {env : LoopEnv} {e : Evt} {k : Proc} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {E : List Edge}
+    {L : ℕ → Prop} {σ σ' : LocalStore} {γ γ' : ChanView} {l : LocalLabel}
+    (hloc : Located G env (.evtPfx e k) ℓᵢ ℓₒ g E L) (hwf : LowerWf isSync (.evtPfx e k))
+    (hg : guardHolds σ γ g)
+    (hfire : ∀ e' ∈ G.edges, e'.evt = some e → guardHolds σ γ e'.guard →
+      ∃ l', Ccfg.Step G envF N ⟨e'.src, σ, γ⟩ l' ⟨e'.target, σ', γ'⟩ ∧ l'.base = l.base) :
+    ∃ ℓ' l' E' L', Ccfg.Step G envF N ⟨ℓᵢ, σ, γ⟩ l' ⟨ℓ', σ', γ'⟩ ∧
+      l'.base = l.base ∧ Located G env k ℓ' ℓₒ none E' L' ∧ (∀ ℓ, L' ℓ → L ℓ) ∧
+      ((G.Owns ℓ' E' ∧ L' ℓ') ∨ (ℓ' = ℓₒ ∧ k.isSkip = true ∧ E' = [])) := by
+  obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, -⟩ := hloc.to_head hg
+  cases hH with
+  | evtPfx_skip hne he hL =>
+    obtain ⟨l', hst, hb⟩ := hfire _ he rfl hg'
+    exact ⟨_, l', [], fun _ => False, Ccfg.Step.of_silent hsil hst, hb, .skip_here (fun _ h => h),
+      fun _ h => h.elim, Or.inr ⟨rfl, rfl, rfl⟩⟩
+  | evtPfx_rvar hne hy he hL => exact (show False from hwf.closed).elim
+  | evtPfx hne he hk hown hL =>
+    obtain ⟨l', hst, hb⟩ := hfire _ he rfl hg'
+    rcases hk.start_mem (Or.inl (hwf.choices.elim id id)) with hst' | ⟨hsk, rfl, -, rfl⟩
+    · exact ⟨_, l', _, _, Ccfg.Step.of_silent hsil hst, hb, hk,
+        fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr hℓ)), Or.inl ⟨hown, hst'⟩⟩
+    · exact ⟨_, l', _, _, Ccfg.Step.of_silent hsil hst, hb, hk,
+        fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr hℓ)), Or.inr ⟨rfl, hsk, rfl⟩⟩
+
 /-- **Forward simulation.** A local step of a located term is a step
     of the graph from its location, with the same event and the same effect,
     and the residual is located at the target: exactly and within the term's
@@ -445,65 +399,20 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
         .div hne' hne' hl hl hown (fun _ => by simp), ?_, Or.inl ⟨hown, rfl⟩⟩
       intro ℓ hℓ; simp only at hℓ; subst hℓ; exact hLs _ ((hL _).mpr (Or.inr rfl))
   | @evtComp a blk k σ γ =>
-    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
-    obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
-    cases hH with
-    | evtPfx_skip hne he hL =>
-      exact ⟨_, _, _, fun _ => False, Ccfg.Step.of_silent hsil (.comp he rfl hg'), by rw [edgeLabel_base]; rfl,
-        .skip_here (fun _ h => h), fun _ h => h.elim, Or.inr ⟨rfl, rfl, rfl⟩⟩
-    | evtPfx_rvar hne hy he hL => exact (show False from hwf.closed).elim
-    | evtPfx hne he hk hown hL =>
-      have hwfk : choicesWf k := hwf.choices.elim id id
-      rcases hk.start_mem (Or.inl hwfk) with hst | ⟨hsk, rfl, -, rfl⟩
-      · exact ⟨_, _, _, _, Ccfg.Step.of_silent hsil (.comp he rfl hg'), by rw [edgeLabel_base]; rfl, hk,
-          fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr hℓ)), Or.inl ⟨hown, hst⟩⟩
-      · exact ⟨_, _, _, _, Ccfg.Step.of_silent hsil (.comp he rfl hg'), by rw [edgeLabel_base]; rfl, hk,
-          fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr hℓ)), Or.inr ⟨rfl, hsk, rfl⟩⟩
+    intro env ℓᵢ ℓₒ g E L hloc _ hwf _ hg
+    exact hloc.fwd_evt hwf hg (fun _ he hev hg' => ⟨_, .comp he hev hg', by rw [edgeLabel_base]; rfl⟩)
   | @evtSend c ex k σ γ q hq hlt =>
-    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
-    obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
-    cases hH with
-    | evtPfx_skip hne he hL =>
-      exact ⟨_, _, _, fun _ => False, Ccfg.Step.of_silent hsil (.send he rfl hg' hq hlt), by rw [edgeLabel_base]; rfl,
-        .skip_here (fun _ h => h), fun _ h => h.elim, Or.inr ⟨rfl, rfl, rfl⟩⟩
-    | evtPfx_rvar hne hy he hL => exact (show False from hwf.closed).elim
-    | evtPfx hne he hk hown hL =>
-      have hwfk : choicesWf k := hwf.choices.elim id id
-      rcases hk.start_mem (Or.inl hwfk) with hst | ⟨hsk, rfl, -, rfl⟩
-      · exact ⟨_, _, _, _, Ccfg.Step.of_silent hsil (.send he rfl hg' hq hlt), by rw [edgeLabel_base]; rfl, hk,
-          fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr hℓ)), Or.inl ⟨hown, hst⟩⟩
-      · exact ⟨_, _, _, _, Ccfg.Step.of_silent hsil (.send he rfl hg' hq hlt), by rw [edgeLabel_base]; rfl, hk,
-          fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr hℓ)), Or.inr ⟨rfl, hsk, rfl⟩⟩
+    intro env ℓᵢ ℓₒ g E L hloc _ hwf _ hg
+    exact hloc.fwd_evt hwf hg
+      (fun _ he hev hg' => ⟨_, .send he hev hg' hq hlt, by rw [edgeLabel_base]; rfl⟩)
   | @evtLoss c ex k σ γ q hq hfull =>
-    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
-    obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
-    cases hH with
-    | evtPfx_skip hne he hL =>
-      exact ⟨_, _, _, fun _ => False, Ccfg.Step.of_silent hsil (.loss he rfl hg' hq hfull), by rw [edgeLabel_base]; rfl,
-        .skip_here (fun _ h => h), fun _ h => h.elim, Or.inr ⟨rfl, rfl, rfl⟩⟩
-    | evtPfx_rvar hne hy he hL => exact (show False from hwf.closed).elim
-    | evtPfx hne he hk hown hL =>
-      have hwfk : choicesWf k := hwf.choices.elim id id
-      rcases hk.start_mem (Or.inl hwfk) with hst | ⟨hsk, rfl, -, rfl⟩
-      · exact ⟨_, _, _, _, Ccfg.Step.of_silent hsil (.loss he rfl hg' hq hfull), by rw [edgeLabel_base]; rfl, hk,
-          fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr hℓ)), Or.inl ⟨hown, hst⟩⟩
-      · exact ⟨_, _, _, _, Ccfg.Step.of_silent hsil (.loss he rfl hg' hq hfull), by rw [edgeLabel_base]; rfl, hk,
-          fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr hℓ)), Or.inr ⟨rfl, hsk, rfl⟩⟩
+    intro env ℓᵢ ℓₒ g E L hloc _ hwf _ hg
+    exact hloc.fwd_evt hwf hg
+      (fun _ he hev hg' => ⟨_, .loss he hev hg' hq hfull, by rw [edgeLabel_base]; rfl⟩)
   | @evtRecv c x k σ γ v q' hq =>
-    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
-    obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
-    cases hH with
-    | evtPfx_skip hne he hL =>
-      exact ⟨_, _, _, fun _ => False, Ccfg.Step.of_silent hsil (.recv he rfl hg' hq), by rw [edgeLabel_base]; rfl,
-        .skip_here (fun _ h => h), fun _ h => h.elim, Or.inr ⟨rfl, rfl, rfl⟩⟩
-    | evtPfx_rvar hne hy he hL => exact (show False from hwf.closed).elim
-    | evtPfx hne he hk hown hL =>
-      have hwfk : choicesWf k := hwf.choices.elim id id
-      rcases hk.start_mem (Or.inl hwfk) with hst | ⟨hsk, rfl, -, rfl⟩
-      · exact ⟨_, _, _, _, Ccfg.Step.of_silent hsil (.recv he rfl hg' hq), by rw [edgeLabel_base]; rfl, hk,
-          fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr hℓ)), Or.inl ⟨hown, hst⟩⟩
-      · exact ⟨_, _, _, _, Ccfg.Step.of_silent hsil (.recv he rfl hg' hq), by rw [edgeLabel_base]; rfl, hk,
-          fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr hℓ)), Or.inr ⟨rfl, hsk, rfl⟩⟩
+    intro env ℓᵢ ℓₒ g E L hloc _ hwf _ hg
+    exact hloc.fwd_evt hwf hg
+      (fun _ he hev hg' => ⟨_, .recv he hev hg' hq, by rw [edgeLabel_base]; rfl⟩)
   | @guardT b ρ' ρ'' σ σ' γ γ' l hb hstep' ih =>
     intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
@@ -590,10 +499,7 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     cases hH with
     | seq hne hne' h₁ h₂ hown hexit hL =>
       rename_i ℓₘ E₂ L₁ L₂
-      have hexact₁ : G.Owns ℓs Es ∨ branchWf ρ₁ ∨ g' ≠ none := by
-        rcases hex with h | ⟨rfl, rfl, rfl⟩
-        · exact Or.inl h
-        · exact hexact.elim Or.inl (fun h => h.elim (fun h => h.elim) (fun h => Or.inr (Or.inr h)))
+      have hexact₁ : G.Owns ℓs Es ∨ branchWf ρ₁ ∨ g' ≠ none := exact_of_head hex hexact (fun h => h)
       have hwf₁ : LowerWf (fun c => γ.lookup c = none) ρ₁ :=
         hwf.sub hwf.closed.1 hwf.guarded.1 hwf.mus.1 (Or.inl hwf'.1) hwf.tail.2.1 hwf.drf.1
           hwf.dsf.1
@@ -614,10 +520,7 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
         · exact absurd h hne'
     | seq_skipL hs h₂ => exact absurd hstep' (Proc.isSkip_not_step hs)
     | seq_skipR hs h₁ =>
-      have hexact₁ : G.Owns ℓs Es ∨ branchWf ρ₁ ∨ g' ≠ none := by
-        rcases hex with h | ⟨rfl, rfl, rfl⟩
-        · exact Or.inl h
-        · exact hexact.elim Or.inl (fun h => h.elim (fun h => h.elim) (fun h => Or.inr (Or.inr h)))
+      have hexact₁ : G.Owns ℓs Es ∨ branchWf ρ₁ ∨ g' ≠ none := exact_of_head hex hexact (fun h => h)
       have hwf₁ : LowerWf (fun c => γ.lookup c = none) ρ₁ :=
         hwf.sub hwf.closed.1 hwf.guarded.1 hwf.mus.1 (Or.inl hwf'.1) hwf.tail.2.1 hwf.drf.1
           hwf.dsf.1
@@ -642,10 +545,7 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent (hsil.trans hsil₁) hst, hb', hloc',
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr (hsub ℓ hℓ))), hres⟩
     | seq_skipL hs h₂ =>
-      have hexact₂ : G.Owns ℓs Es ∨ branchWf ρ₂ ∨ g' ≠ none := by
-        rcases hex with h | ⟨rfl, rfl, rfl⟩
-        · exact Or.inl h
-        · exact hexact.elim Or.inl (fun h => h.elim (fun h => h.elim) (fun h => Or.inr (Or.inr h)))
+      have hexact₂ : G.Owns ℓs Es ∨ branchWf ρ₂ ∨ g' ≠ none := exact_of_head hex hexact (fun h => h)
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₂ hexact₂ hwf₂ hcap hg'
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
         fun ℓ hℓ => hLs _ (hsub ℓ hℓ), hres⟩
