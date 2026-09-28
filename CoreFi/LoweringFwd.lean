@@ -420,7 +420,7 @@ theorem LowerWf.sub {isSync : ChanId → Prop} {ρ : Proc} (_ : LowerWf isSync �
     (ht : k.tailRec) (hd : k.defaultRecvFree) (hs : defaultSyncFree isSync k) :
     LowerWf isSync k := ⟨hcl, hg, hm, hc, ht, hd, hs⟩
 
-/-- **Forward simulation.** A local step of a located term is a run-once step
+/-- **Forward simulation.** A local step of a located term is a step
     of the graph from its location, with the same event and the same effect,
     and the residual is located at the target: exactly and within the term's
     footprint, or skip-like at the exit. Labels agree through `base`. -/
@@ -432,7 +432,7 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
       LowerWf (fun c => s.view.lookup c = none) s.proc →
       (∀ c q, s.view.lookup c = some q → q.length ≤ N c) →
       guardHolds s.store s.view g →
-      ∃ ℓ' l' E' L', Ccfg.Step G false envF N ⟨ℓᵢ, s.store, s.view⟩ l' ⟨ℓ', s'.store, s'.view⟩ ∧
+      ∃ ℓ' l' E' L', Ccfg.Step G envF N ⟨ℓᵢ, s.store, s.view⟩ l' ⟨ℓ', s'.store, s'.view⟩ ∧
         l'.base = l.base ∧ Located G env s'.proc ℓ' ℓₒ none E' L' ∧ (∀ ℓ, L' ℓ → L ℓ) ∧
         ((G.Owns ℓ' E' ∧ L' ℓ') ∨ (ℓ' = ℓₒ ∧ s'.proc.isSkip = true ∧ E' = [])) := by
   induction hstep with
