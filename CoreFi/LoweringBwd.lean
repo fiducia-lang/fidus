@@ -3,19 +3,16 @@ import CoreFi.LoweringFwd
 /-!
 # Backward simulation: graph steps are llts steps
 
-The converse of `LoweringFwd`: every run-once step of the graph from a
-located term is a local step of the term, or the term is terminated and the
-step belongs to whatever follows its exit (`Located.bwd`); a silent path out
-of a term's footprint means the term is terminated (`Located.silent_terminated`).
+The converse of `LoweringFwd`: every step of the graph from a located term
+is a local step of the term, or the term is terminated and the step belongs
+to whatever follows its exit (`Located.bwd`); a silent path out of a term's
+footprint means the term is terminated (`Located.silent_terminated`).
 
 ## Steps by their first edge
 
-A run-once step starts with one edge of the current location (`StepVia`,
-`Step.via`); the backward proof is by induction on the located derivation,
-routing that edge to the rule that owns it. A looping step is a run-once step
-or a silent path to an exit followed by a run-once step from the head
-(`step_loop_decomp`), since silent moves and re-entries leave the data state
-unchanged.
+A step starts with one edge of the current location (`StepVia`, `Step.via`);
+the backward proof is by induction on the located derivation, routing that
+edge to the rule that owns it.
 
 ## Open terms
 
@@ -32,7 +29,7 @@ namespace CoreFi
 -- Steps by their first edge
 -- ───────────────────────────────────────────────────────────────────
 
-/-- A run-once step whose first edge is `e`. -/
+/-- A step whose first edge is `e`. -/
 inductive Ccfg.StepVia (G : Ccfg) (env : FnEnv) (N : ChanId → ℕ) (e : Edge) :
     LocalStore → ChanView → LocalLabel → CcfgState → Prop
   | comp {a blk σ γ} (hev : e.evt = some (.comp a blk)) (hg : guardHolds σ γ e.guard) :
@@ -50,14 +47,14 @@ inductive Ccfg.StepVia (G : Ccfg) (env : FnEnv) (N : ChanId → ℕ) (e : Edge) 
       Ccfg.StepVia G env N e σ γ (edgeLabel e.guard (.recv c v))
         ⟨e.target, storeUpdate σ x v, γ.insert c q'⟩
   | eps {σ γ l s'} (hev : e.evt = none) (hg : guardHolds σ γ e.guard)
-      (hnext : Ccfg.Step G false env N ⟨e.target, σ, γ⟩ l s') :
+      (hnext : Ccfg.Step G env N ⟨e.target, σ, γ⟩ l s') :
       Ccfg.StepVia G env N e σ γ l s'
 
 namespace Ccfg
 
 variable {G : Ccfg} {env : FnEnv} {N : ChanId → ℕ}
 
-theorem Step.via {ℓ σ γ l s'} (h : Step G false env N ⟨ℓ, σ, γ⟩ l s') :
+theorem Step.via {ℓ σ γ l s'} (h : Step G env N ⟨ℓ, σ, γ⟩ l s') :
     ∃ e ∈ G.edges, e.src = ℓ ∧ StepVia G env N e σ γ l s' := by
   generalize hs : (⟨ℓ, σ, γ⟩ : CcfgState) = s at h
   cases h with
@@ -66,37 +63,15 @@ theorem Step.via {ℓ σ γ l s'} (h : Step G false env N ⟨ℓ, σ, γ⟩ l s'
   | loss he hev hg hq hfull => cases hs; exact ⟨_, he, rfl, .loss hev hg hq hfull⟩
   | recv he hev hg hq => cases hs; exact ⟨_, he, rfl, .recv hev hg hq⟩
   | eps he hev hg hnext => cases hs; exact ⟨_, he, rfl, .eps hev hg hnext⟩
-  | reenter hloop => cases hloop
 
 theorem StepVia.toStep {e σ γ l s'} (he : e ∈ G.edges) (h : StepVia G env N e σ γ l s') :
-    Step G false env N ⟨e.src, σ, γ⟩ l s' := by
+    Step G env N ⟨e.src, σ, γ⟩ l s' := by
   cases h with
   | comp hev hg => exact .comp he hev hg
   | send hev hg hq hlt => exact .send he hev hg hq hlt
   | loss hev hg hq hfull => exact .loss he hev hg hq hfull
   | recv hev hg hq => exact .recv he hev hg hq
   | eps hev hg hnext => exact .eps he hev hg hnext
-
-/-- A looping step is a run-once step, or a silent path to an exit and then a
-    run-once step from the head: re-entries change nothing, so any number of
-    them collapses to one. -/
-theorem step_loop_decomp {ℓ σ γ l s'} (h : Step G true env N ⟨ℓ, σ, γ⟩ l s') :
-    Step G false env N ⟨ℓ, σ, γ⟩ l s' ∨
-      (AtExit G ℓ σ γ ∧ Step G false env N ⟨G.init, σ, γ⟩ l s') := by
-  generalize hs : (⟨ℓ, σ, γ⟩ : CcfgState) = s at h
-  induction h generalizing ℓ σ γ with
-  | comp he hev hg => cases hs; exact Or.inl (.comp he hev hg)
-  | send he hev hg hq hlt => cases hs; exact Or.inl (.send he hev hg hq hlt)
-  | loss he hev hg hq hfull => cases hs; exact Or.inl (.loss he hev hg hq hfull)
-  | recv he hev hg hq => cases hs; exact Or.inl (.recv he hev hg hq)
-  | eps he hev hg _ ih =>
-    cases hs
-    rcases ih rfl with h | ⟨hex, h⟩
-    · exact Or.inl (.eps he hev hg h)
-    · exact Or.inr ⟨.eps he hev hg hex, h⟩
-  | reenter _ hex _ ih =>
-    cases hs
-    rcases ih rfl with h | ⟨_, h⟩ <;> exact Or.inr ⟨.here hex, h⟩
 
 theorem Silent.via {ℓ ℓ' σ γ} (h : Silent G ℓ ℓ' σ γ) :
     ℓ = ℓ' ∨ ∃ e ∈ G.edges, e.src = ℓ ∧ e.evt = none ∧ guardHolds σ γ e.guard ∧
@@ -577,7 +552,7 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
       guardHolds σ γ g ∧
         ((∃ ρ' l, LocalTr envF N ⟨ρ, σ, γ⟩ l ⟨ρ', σ', γ'⟩ ∧ l.base = l'.base ∧
             Residual G env ρ' ℓ' ℓₒ L) ∨
-          (terminated N σ γ ρ ∧ Ccfg.Step G false envF N ⟨ℓₒ, σ, γ⟩ l' ⟨ℓ', σ', γ'⟩)) := by
+          (terminated N σ γ ρ ∧ Ccfg.Step G envF N ⟨ℓₒ, σ, γ⟩ l' ⟨ℓ', σ', γ'⟩)) := by
   intro env ρ ℓᵢ ℓₒ g E L h
   induction h with
   | skip hne he hL =>
