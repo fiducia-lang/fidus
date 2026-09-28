@@ -1,4 +1,4 @@
-import CoreFi.LoweringCorrect
+import CoreFi.LoweringBwd
 
 /-!
 # Determinism of the graph
@@ -48,7 +48,6 @@ theorem edgeExcl_symm : Symmetric edgeExcl := by
 
 /-- Wf3 on the graph. -/
 structure Ccfg.Det (G : Ccfg) : Prop where
-  exits_closed : ∀ e ∈ G.edges, e.src ∉ G.exits
   excl : ∀ ℓ, (G.edges.filter (fun e => e.src = ℓ)).Pairwise edgeExcl
 
 theorem Ccfg.Det.of_edges {G : Ccfg} (h : G.Det) {e₁ e₂ : Edge} (h₁ : e₁ ∈ G.edges) (h₂ : e₂ ∈ G.edges)
@@ -69,40 +68,38 @@ theorem Edge.head_of_evt {e : Edge} {ev : Evt} (h : e.evt = some ev) : e.head = 
   simp [Edge.head, h]
 
 /-- A step whose first edge is `e`, continuing (after a silent edge) with a
-    step of the given mode. -/
-inductive Ccfg.StepViaL (G : Ccfg) (loop : Bool) (env : FnEnv) (N : ChanId → ℕ) (e : Edge) :
+    step. -/
+inductive Ccfg.StepViaL (G : Ccfg) (env : FnEnv) (N : ChanId → ℕ) (e : Edge) :
     LocalStore → ChanView → LocalLabel → CcfgState → Prop
   | comp {a blk σ γ} (hev : e.evt = some (.comp a blk)) (hg : guardHolds σ γ e.guard) :
-      Ccfg.StepViaL G loop env N e σ γ (edgeLabel e.guard (.comp a))
+      Ccfg.StepViaL G env N e σ γ (edgeLabel e.guard (.comp a))
         ⟨e.target, Block.effect env blk σ γ, γ⟩
   | send {c ex σ γ q} (hev : e.evt = some (.send c ex)) (hg : guardHolds σ γ e.guard)
       (hq : γ.lookup c = some q) (hlt : q.length < N c) :
-      Ccfg.StepViaL G loop env N e σ γ (edgeLabel e.guard (.send c (ex.eval σ γ)))
+      Ccfg.StepViaL G env N e σ γ (edgeLabel e.guard (.send c (ex.eval σ γ)))
         ⟨e.target, σ, γ.insert c (q ++ [ex.eval σ γ])⟩
   | loss {c ex σ γ q} (hev : e.evt = some (.send c ex)) (hg : guardHolds σ γ e.guard)
       (hq : γ.lookup c = some q) (hfull : q.length = N c) :
-      Ccfg.StepViaL G loop env N e σ γ (edgeLabel e.guard (.send c (ex.eval σ γ))) ⟨e.target, σ, γ⟩
+      Ccfg.StepViaL G env N e σ γ (edgeLabel e.guard (.send c (ex.eval σ γ))) ⟨e.target, σ, γ⟩
   | recv {c x σ γ v q'} (hev : e.evt = some (.recv c x)) (hg : guardHolds σ γ e.guard)
       (hq : γ.lookup c = some (v :: q')) :
-      Ccfg.StepViaL G loop env N e σ γ (edgeLabel e.guard (.recv c v))
+      Ccfg.StepViaL G env N e σ γ (edgeLabel e.guard (.recv c v))
         ⟨e.target, storeUpdate σ x v, γ.insert c q'⟩
   | eps {σ γ l s'} (hev : e.evt = none) (hg : guardHolds σ γ e.guard)
-      (hnext : Ccfg.Step G loop env N ⟨e.target, σ, γ⟩ l s') :
-      Ccfg.StepViaL G loop env N e σ γ l s'
+      (hnext : Ccfg.Step G env N ⟨e.target, σ, γ⟩ l s') :
+      Ccfg.StepViaL G env N e σ γ l s'
 
 /-- A step starts with an edge of its location, or is a re-entry. -/
-theorem Ccfg.Step.first {G : Ccfg} {loop : Bool} {env : FnEnv} {N : ChanId → ℕ} {ℓ σ γ l s'}
-    (h : Ccfg.Step G loop env N ⟨ℓ, σ, γ⟩ l s') :
-    (∃ e ∈ G.edges, e.src = ℓ ∧ Ccfg.StepViaL G loop env N e σ γ l s') ∨
-      (ℓ ∈ G.exits ∧ Ccfg.Step G loop env N ⟨G.init, σ, γ⟩ l s') := by
+theorem Ccfg.Step.first {G : Ccfg} {env : FnEnv} {N : ChanId → ℕ} {ℓ σ γ l s'}
+    (h : Ccfg.Step G env N ⟨ℓ, σ, γ⟩ l s') :
+    ∃ e ∈ G.edges, e.src = ℓ ∧ Ccfg.StepViaL G env N e σ γ l s' := by
   generalize hs : (⟨ℓ, σ, γ⟩ : CcfgState) = c at h
   cases h with
-  | comp he hev hg => cases hs; exact Or.inl ⟨_, he, rfl, .comp hev hg⟩
-  | send he hev hg hq hlt => cases hs; exact Or.inl ⟨_, he, rfl, .send hev hg hq hlt⟩
-  | loss he hev hg hq hfull => cases hs; exact Or.inl ⟨_, he, rfl, .loss hev hg hq hfull⟩
-  | recv he hev hg hq => cases hs; exact Or.inl ⟨_, he, rfl, .recv hev hg hq⟩
-  | eps he hev hg hnext => cases hs; exact Or.inl ⟨_, he, rfl, .eps hev hg hnext⟩
-  | reenter _ hex hnext => cases hs; exact Or.inr ⟨hex, hnext⟩
+  | comp he hev hg => cases hs; exact ⟨_, he, rfl, .comp hev hg⟩
+  | send he hev hg hq hlt => cases hs; exact ⟨_, he, rfl, .send hev hg hq hlt⟩
+  | loss he hev hg hq hfull => cases hs; exact ⟨_, he, rfl, .loss hev hg hq hfull⟩
+  | recv he hev hg hq => cases hs; exact ⟨_, he, rfl, .recv hev hg hq⟩
+  | eps he hev hg hnext => cases hs; exact ⟨_, he, rfl, .eps hev hg hnext⟩
 
 /-- Two distinct edges enabled together at one location contradict `Det`
     when one is silent or both have the same event. -/
@@ -116,150 +113,140 @@ theorem Ccfg.Det.same_edge {G : Ccfg} (hdet : G.Det) {e e' : Edge} {σ γ}
 
 /-- **The interpretation is deterministic per event** under `Ccfg.Det`: two
     steps from one state with the same event have the same label and target. -/
-theorem Ccfg.det {G : Ccfg} (hdet : G.Det) {loop : Bool} {env : FnEnv} {N : ChanId → ℕ}
+theorem Ccfg.det {G : Ccfg} (hdet : G.Det) {env : FnEnv} {N : ChanId → ℕ}
     {c c₁ c₂ : CcfgState} {l₁ l₂ : LocalLabel}
-    (h₁ : Ccfg.Step G loop env N c l₁ c₁) (h₂ : Ccfg.Step G loop env N c l₂ c₂)
+    (h₁ : Ccfg.Step G env N c l₁ c₁) (h₂ : Ccfg.Step G env N c l₂ c₂)
     (hb : l₁.base = l₂.base) : l₁ = l₂ ∧ c₁ = c₂ := by
   induction h₁ generalizing l₂ c₂ with
   | @comp e a blk σ γ he hev hg =>
-    rcases h₂.first with ⟨e', he', hsrc, hvia⟩ | ⟨hex, _⟩
-    · cases hvia with
-      | @comp a' blk' _ _ hev' hg' =>
-        have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-          rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
-          have := base_head_eq hb
-          simp [PrimEvent.head, Evt.head] at this hh hh'
-          rw [← hh, ← hh', this])
-        subst heq
-        rw [hev] at hev'
-        simp only [Option.some.injEq, Evt.comp.injEq] at hev'
-        obtain ⟨rfl, rfl⟩ := hev'
-        exact ⟨rfl, rfl⟩
-      | send hev' hg' hq hlt => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-      | loss hev' hg' hq hfull => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-      | recv hev' hg' hq => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-      | eps hev' hg' _ =>
-        have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-          simp [Edge.head, hev'] at hh')
-        subst heq; rw [hev] at hev'; cases hev'
-    · exact absurd hex (hdet.exits_closed _ he)
-  | @send e c ex σ γ q he hev hg hq hlt =>
-    rcases h₂.first with ⟨e', he', hsrc, hvia⟩ | ⟨hex, _⟩
-    · cases hvia with
-      | comp hev' hg' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-      | @send c' ex' _ _ q' hev' hg' hq' hlt' =>
-        have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-          rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
-          have := base_head_eq hb
-          simp [PrimEvent.head, Evt.head] at this hh hh'
-          rw [← hh, ← hh', this])
-        subst heq
-        rw [hev] at hev'
-        simp only [Option.some.injEq, Evt.send.injEq] at hev'
-        obtain ⟨rfl, rfl⟩ := hev'
-        rw [hq] at hq'; cases hq'
-        exact ⟨rfl, rfl⟩
-      | @loss c' ex' _ _ q' hev' hg' hq' hfull' =>
-        exfalso
-        have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-          rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
-          have := base_head_eq hb
-          simp [PrimEvent.head, Evt.head] at this hh hh'
-          rw [← hh, ← hh', this])
-        subst heq
-        rw [hev] at hev'
-        simp only [Option.some.injEq, Evt.send.injEq] at hev'
-        obtain ⟨rfl, rfl⟩ := hev'
-        rw [hq] at hq'; cases hq'
-        omega
-      | recv hev' hg' hq' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-      | eps hev' hg' _ =>
-        have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-          simp [Edge.head, hev'] at hh')
-        subst heq; rw [hev] at hev'; cases hev'
-    · exact absurd hex (hdet.exits_closed _ he)
-  | @loss e c ex σ γ q he hev hg hq hfull =>
-    rcases h₂.first with ⟨e', he', hsrc, hvia⟩ | ⟨hex, _⟩
-    · cases hvia with
-      | comp hev' hg' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-      | @send c' ex' _ _ q' hev' hg' hq' hlt' =>
-        exfalso
-        have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-          rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
-          have := base_head_eq hb
-          simp [PrimEvent.head, Evt.head] at this hh hh'
-          rw [← hh, ← hh', this])
-        subst heq
-        rw [hev] at hev'
-        simp only [Option.some.injEq, Evt.send.injEq] at hev'
-        obtain ⟨rfl, rfl⟩ := hev'
-        rw [hq] at hq'; cases hq'
-        omega
-      | @loss c' ex' _ _ q' hev' hg' hq' hfull' =>
-        have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-          rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
-          have := base_head_eq hb
-          simp [PrimEvent.head, Evt.head] at this hh hh'
-          rw [← hh, ← hh', this])
-        subst heq
-        rw [hev] at hev'
-        simp only [Option.some.injEq, Evt.send.injEq] at hev'
-        obtain ⟨rfl, rfl⟩ := hev'
-        exact ⟨rfl, rfl⟩
-      | recv hev' hg' hq' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-      | eps hev' hg' _ =>
-        have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-          simp [Edge.head, hev'] at hh')
-        subst heq; rw [hev] at hev'; cases hev'
-    · exact absurd hex (hdet.exits_closed _ he)
-  | @recv e c x σ γ v q' he hev hg hq =>
-    rcases h₂.first with ⟨e', he', hsrc, hvia⟩ | ⟨hex, _⟩
-    · cases hvia with
-      | comp hev' hg' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-      | send hev' hg' hq' hlt' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-      | loss hev' hg' hq' hfull' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-      | @recv c' x' _ _ v' q'' hev' hg' hq' =>
-        have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-          rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
-          have := base_head_eq hb
-          simp [PrimEvent.head, Evt.head] at this hh hh'
-          rw [← hh, ← hh', this])
-        subst heq
-        rw [hev] at hev'
-        simp only [Option.some.injEq, Evt.recv.injEq] at hev'
-        obtain ⟨rfl, rfl⟩ := hev'
-        rw [hq] at hq'
-        simp only [Option.some.injEq, List.cons.injEq] at hq'
-        obtain ⟨rfl, rfl⟩ := hq'
-        exact ⟨rfl, rfl⟩
-      | eps hev' hg' _ =>
-        have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-          simp [Edge.head, hev'] at hh')
-        subst heq; rw [hev] at hev'; cases hev'
-    · exact absurd hex (hdet.exits_closed _ he)
-  | @eps e σ γ l s' he hev hg _ ih =>
-    rcases h₂.first with ⟨e', he', hsrc, hvia⟩ | ⟨hex, _⟩
-    · have heq : e = e' := hdet.same_edge he he' hsrc hg (by
-          cases hvia with
-          | comp _ hg' => exact hg'
-          | send _ hg' _ _ => exact hg'
-          | loss _ hg' _ _ => exact hg'
-          | recv _ hg' _ => exact hg'
-          | eps _ hg' _ => exact hg') (fun h h' hh hh' => by simp [Edge.head, hev] at hh)
+    obtain ⟨e', he', hsrc, hvia⟩ := h₂.first
+    cases hvia with
+    | @comp a' blk' _ _ hev' hg' =>
+      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
+        rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
+        have := base_head_eq hb
+        simp [PrimEvent.head, Evt.head] at this hh hh'
+        rw [← hh, ← hh', this])
       subst heq
-      cases hvia with
-      | comp hev' _ => rw [hev] at hev'; cases hev'
-      | send hev' _ _ _ => rw [hev] at hev'; cases hev'
-      | loss hev' _ _ _ => rw [hev] at hev'; cases hev'
-      | recv hev' _ _ => rw [hev] at hev'; cases hev'
-      | eps _ _ hnext' => exact ih hnext' hb
-    · exact absurd hex (hdet.exits_closed _ he)
-  | @reenter ℓ σ γ l s' hloop hex _ ih =>
-    rcases h₂.first with ⟨e', he', hsrc, _⟩ | ⟨_, hnext'⟩
-    · exact absurd (hsrc ▸ hex) (hdet.exits_closed _ he')
-    · exact ih hnext' hb
+      rw [hev] at hev'
+      simp only [Option.some.injEq, Evt.comp.injEq] at hev'
+      obtain ⟨rfl, rfl⟩ := hev'
+      exact ⟨rfl, rfl⟩
+    | send hev' hg' hq hlt => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
+    | loss hev' hg' hq hfull => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
+    | recv hev' hg' hq => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
+    | eps hev' hg' _ =>
+      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
+        simp [Edge.head, hev'] at hh')
+      subst heq; rw [hev] at hev'; cases hev'
+  | @send e c ex σ γ q he hev hg hq hlt =>
+    obtain ⟨e', he', hsrc, hvia⟩ := h₂.first
+    cases hvia with
+    | comp hev' hg' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
+    | @send c' ex' _ _ q' hev' hg' hq' hlt' =>
+      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
+        rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
+        have := base_head_eq hb
+        simp [PrimEvent.head, Evt.head] at this hh hh'
+        rw [← hh, ← hh', this])
+      subst heq
+      rw [hev] at hev'
+      simp only [Option.some.injEq, Evt.send.injEq] at hev'
+      obtain ⟨rfl, rfl⟩ := hev'
+      rw [hq] at hq'; cases hq'
+      exact ⟨rfl, rfl⟩
+    | @loss c' ex' _ _ q' hev' hg' hq' hfull' =>
+      exfalso
+      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
+        rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
+        have := base_head_eq hb
+        simp [PrimEvent.head, Evt.head] at this hh hh'
+        rw [← hh, ← hh', this])
+      subst heq
+      rw [hev] at hev'
+      simp only [Option.some.injEq, Evt.send.injEq] at hev'
+      obtain ⟨rfl, rfl⟩ := hev'
+      rw [hq] at hq'; cases hq'
+      omega
+    | recv hev' hg' hq' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
+    | eps hev' hg' _ =>
+      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
+        simp [Edge.head, hev'] at hh')
+      subst heq; rw [hev] at hev'; cases hev'
+  | @loss e c ex σ γ q he hev hg hq hfull =>
+    obtain ⟨e', he', hsrc, hvia⟩ := h₂.first
+    cases hvia with
+    | comp hev' hg' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
+    | @send c' ex' _ _ q' hev' hg' hq' hlt' =>
+      exfalso
+      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
+        rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
+        have := base_head_eq hb
+        simp [PrimEvent.head, Evt.head] at this hh hh'
+        rw [← hh, ← hh', this])
+      subst heq
+      rw [hev] at hev'
+      simp only [Option.some.injEq, Evt.send.injEq] at hev'
+      obtain ⟨rfl, rfl⟩ := hev'
+      rw [hq] at hq'; cases hq'
+      omega
+    | @loss c' ex' _ _ q' hev' hg' hq' hfull' =>
+      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
+        rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
+        have := base_head_eq hb
+        simp [PrimEvent.head, Evt.head] at this hh hh'
+        rw [← hh, ← hh', this])
+      subst heq
+      rw [hev] at hev'
+      simp only [Option.some.injEq, Evt.send.injEq] at hev'
+      obtain ⟨rfl, rfl⟩ := hev'
+      exact ⟨rfl, rfl⟩
+    | recv hev' hg' hq' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
+    | eps hev' hg' _ =>
+      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
+        simp [Edge.head, hev'] at hh')
+      subst heq; rw [hev] at hev'; cases hev'
+  | @recv e c x σ γ v q' he hev hg hq =>
+    obtain ⟨e', he', hsrc, hvia⟩ := h₂.first
+    cases hvia with
+    | comp hev' hg' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
+    | send hev' hg' hq' hlt' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
+    | loss hev' hg' hq' hfull' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
+    | @recv c' x' _ _ v' q'' hev' hg' hq' =>
+      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
+        rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
+        have := base_head_eq hb
+        simp [PrimEvent.head, Evt.head] at this hh hh'
+        rw [← hh, ← hh', this])
+      subst heq
+      rw [hev] at hev'
+      simp only [Option.some.injEq, Evt.recv.injEq] at hev'
+      obtain ⟨rfl, rfl⟩ := hev'
+      rw [hq] at hq'
+      simp only [Option.some.injEq, List.cons.injEq] at hq'
+      obtain ⟨rfl, rfl⟩ := hq'
+      exact ⟨rfl, rfl⟩
+    | eps hev' hg' _ =>
+      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
+        simp [Edge.head, hev'] at hh')
+      subst heq; rw [hev] at hev'; cases hev'
+  | @eps e σ γ l s' he hev hg _ ih =>
+    obtain ⟨e', he', hsrc, hvia⟩ := h₂.first
+    have heq : e = e' := hdet.same_edge he he' hsrc hg (by
+        cases hvia with
+        | comp _ hg' => exact hg'
+        | send _ hg' _ _ => exact hg'
+        | loss _ hg' _ _ => exact hg'
+        | recv _ hg' _ => exact hg'
+        | eps _ hg' _ => exact hg') (fun h h' hh hh' => by simp [Edge.head, hev] at hh)
+    subst heq
+    cases hvia with
+    | comp hev' _ => rw [hev] at hev'; cases hev'
+    | send hev' _ _ _ => rw [hev] at hev'; cases hev'
+    | loss hev' _ _ _ => rw [hev] at hev'; cases hev'
+    | recv hev' _ _ => rw [hev] at hev'; cases hev'
+    | eps _ _ hnext' => exact ih hnext' hb
 
--- ───────────────────────────────────────────────────────────────────
 -- List helpers
 -- ───────────────────────────────────────────────────────────────────
 
@@ -566,19 +553,16 @@ theorem Proc.lower_det (ρ : Proc) :
 
 /-- **The graph of a Wf3 body is deterministic.** -/
 theorem Proc.toCcfg_det (body : Proc) (hwf : choicesWf body) : body.toCcfg.Det where
-  exits_closed := fun e he hex => by
-    rw [toCcfg_exits, Finset.mem_singleton] at hex
-    exact absurd (Proc.toCcfg_exit_owns_nil body e he hex) (by simp)
   excl := fun ℓ => Proc.lower_det body (fun _ => none) 0 1 none 2 (by decide) (by decide)
     (fun _ _ h => absurd h (by simp)) (Or.inl hwf) ℓ (fun _ => hwf)
 
 /-- **Determinism of the notified graph** (paper thm:determinism on the Ccfg):
-    under Wf3, two looping steps from one state with the same event are the
-    same step. -/
+    under Wf3, two steps from one state with the same event are the same
+    step. -/
 theorem PDDecl.notifiedCcfg_det (d : PDDecl) (hwf : choicesWf d.notifiedBody)
     {envF : FnEnv} {N : ChanId → ℕ} {c c₁ c₂ : CcfgState} {l₁ l₂ : LocalLabel}
-    (h₁ : Ccfg.Step d.notifiedCcfg true envF N c l₁ c₁)
-    (h₂ : Ccfg.Step d.notifiedCcfg true envF N c l₂ c₂) (hb : l₁.base = l₂.base) :
+    (h₁ : Ccfg.Step d.notifiedCcfg envF N c l₁ c₁)
+    (h₂ : Ccfg.Step d.notifiedCcfg envF N c l₂ c₂) (hb : l₁.base = l₂.base) :
     l₁ = l₂ ∧ c₁ = c₂ :=
   Ccfg.det (Proc.toCcfg_det _ hwf) h₁ h₂ hb
 
@@ -586,8 +570,8 @@ theorem PDDecl.notifiedCcfg_det (d : PDDecl) (hwf : choicesWf d.notifiedBody)
 theorem notifiedCcfg_det_of_wf3 {prog : Program} (hwf3 : Wf3 prog) {p : PDId} {d : PDDecl}
     (hd : prog.pdDecl.lookup p = some d)
     {envF : FnEnv} {N : ChanId → ℕ} {c c₁ c₂ : CcfgState} {l₁ l₂ : LocalLabel}
-    (h₁ : Ccfg.Step d.notifiedCcfg true envF N c l₁ c₁)
-    (h₂ : Ccfg.Step d.notifiedCcfg true envF N c l₂ c₂) (hb : l₁.base = l₂.base) :
+    (h₁ : Ccfg.Step d.notifiedCcfg envF N c l₁ c₁)
+    (h₂ : Ccfg.Step d.notifiedCcfg envF N c l₂ c₂) (hb : l₁.base = l₂.base) :
     l₁ = l₂ ∧ c₁ = c₂ :=
   d.notifiedCcfg_det (hwf3 p d hd) h₁ h₂ hb
 
