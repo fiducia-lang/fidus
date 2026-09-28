@@ -217,10 +217,10 @@ end Proc
 -- Silent edges carry a guard
 -- ───────────────────────────────────────────────────────────────────
 
-/-- `eventful gd ρ`: lowering `ρ` with a pending guard iff `gd` emits no
-    silent edge without a guard. A bare `Skip` or variable needs a pending
-    guard unless it is joined, as the continuation of a prefix or an operand
-    of `;`. -/
+/-- `eventful gd ρ`, with `gd` saying whether a guard is pending: the
+    lowering of `ρ` emits no unguarded silent edge. A bare `Skip` or variable
+    needs a pending guard unless a join absorbs it, as the continuation of a
+    prefix or an operand of `;`. -/
 def Proc.eventful : Bool → Proc → Prop
   | gd, .skip                      => gd = true
   | gd, .rvar _                    => gd = true
@@ -257,13 +257,9 @@ theorem Proc.lower_silent_guarded (env : LoopEnv) :
       · simp only [lower, List.mem_singleton] at he; subst he; simp at hnone
       · simp only [lower] at he
         split at he <;> simp only [List.mem_singleton] at he <;> subst he <;> simp at hnone
-      · by_cases hs : k = .skip
-        · subst hs; simp only [lower, List.mem_singleton] at he; subst he; simp at hnone
-        by_cases hr : ∃ y, k = .rvar y
-        · obtain ⟨y, rfl⟩ := hr
-          simp only [lower] at he
-          split at he <;> simp only [List.mem_singleton] at he <;> subst he <;> simp at hnone
-        rw [Proc.lower_evtPfx_gen env hs (fun y h => hr ⟨y, h⟩)] at he
+      · have hs : k ≠ .skip := fun h => by subst h; simp [eventful] at hk
+        have hr : ∀ y, k ≠ .rvar y := fun y h => by subst h; simp [eventful] at hk
+        rw [Proc.lower_evtPfx_gen env hs hr] at he
         simp only [List.mem_cons] at he
         rcases he with rfl | he
         · simp at hnone
