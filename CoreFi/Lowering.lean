@@ -4,44 +4,18 @@ import CoreFi.WellFormed
 /-!
 # Lowering process terms to the Ccfg
 
-The paper's Table "The Ccfg and the lowering of process terms into it", as a
-function `Proc.lower`, and the fragment it is exact for.
+`Proc.lower` lowers a process term to Ccfg edges, one edge per SOS rule
+instance. Guards and structure emit no edge of their own: a guard pends
+(`pendGuard`) and is written onto the next edge that fires an event, a
+`default` arm runs under the negated branch guards (`defaultGuard`), a tail
+variable is a back-edge to its loop head, and `;` joins a skip-like operand
+(`Proc.isSkip`). Silent edges, with no event, arise only for a `Skip`, a
+variable or a guarded loop entry; under `Proc.eventful` each carries a guard
+(`Proc.lower_silent_guarded`). The equation lemmas restate one case of the
+function each, with its side conditions as hypotheses.
 
-## The fragment
-
-The lowering is exact for well-formed bodies (`WellFormed.lean`): tail
-recursion (`Proc.tailRec`, part of the grammar fact `Proc.grammatical`) and
-no receive directly under a `default` (`Proc.defaultRecvFree`, a consequence
-of Wf3's default clause `DefaultsLocal`). Nothing here assumes them.
-
-## The lowering
-
-`lower env ρ ℓᵢ ℓₒ g n` lowers `ρ` from location `ℓᵢ` under pending guard `g`
-so that termination of `ρ` reaches `ℓₒ`; `env` maps the enclosing loop
-variables to their heads and `n` is the next fresh location. It returns the
-edges and the new counter.
-
-| Term | Edges |
-|------|-------|
-| `evt → P` | `(g, evt, ℓ')`, `ℓ'` = `ℓₒ` if `P = Skip`, the head of `X` if `P = X`, fresh otherwise; then `P` from `ℓ'` |
-| `[b] P` | `P` under pending `g ∧ b` |
-| `P □ Q` | both from `ℓᵢ` under `g` |
-| `(P □ Q) default R` | the branches, then `R` from `ℓᵢ` under `g ∧ ¬(b_P ∨ b_Q)` |
-| `P ; Q` | `Skip ; Q` is `Q` from `ℓᵢ`; `P ; Skip` is `P` to `ℓₒ`; `P ; X` is `P` to the head of `X`; otherwise `P` to a fresh `ℓₘ` and `Q` from `ℓₘ` |
-| `μX. P` | `P` with `X ↦ ℓᵢ`; under a pending guard, `(g, ⊥, ℓ_h)` to a fresh head `ℓ_h` first and `X ↦ ℓ_h` |
-| `X` | `(g, ⊥, head of X)` |
-| `Skip` | `(g, ⊥, ℓₒ)` |
-| `Ω` | `(g, hang, ℓ_h)` to a fresh `ℓ_h` with a `hang` self-loop |
-
-A pending guard is conjoined outermost-first (`pendGuard`, as `gmerge`). An
-event-less edge consumes it; the llts folds the same guard into the step of
-the next event (Seq-Term, Ext-Default) without writing it into the label, so
-labels agree with the llts by event (`LocalLabel.base`). `Proc.isSkip` is the
-skip-like predicate the `;` joins test. `Proc.lower_silent_guarded`: every
-silent edge of a lowering carries a guard, under `Proc.eventful`.
-
-`Proc.toCcfg` is the graph of one invocation of an entry point;
-`PDDecl.notifiedCcfg` and `PDDecl.initCcfg` are the two entry points.
+`Proc.toCcfg` is the graph of one invocation; `PDDecl.notifiedCcfg` and
+`PDDecl.initCcfg` are the two entry points.
 -/
 
 namespace CoreFi
@@ -66,7 +40,7 @@ theorem guardHolds_pendGuard {σ : LocalStore} {γ : ChanView} (g : Option BExpr
 def defaultGuard (bs : List (BExpr × Proc)) : BExpr :=
   .not (bs.foldr (fun p acc => .or p.1 acc) .ff)
 
-/-- The `hang` event of Ω (rule Div): an empty block. -/
+/-- The `hang` event of Ω, with an empty block. -/
 def hangEvt : Evt := .comp "hang" []
 
 -- ───────────────────────────────────────────────────────────────────
@@ -128,13 +102,9 @@ def LoopEnv.bind (env : LoopEnv) (x : Var) (ℓ : ℕ) : LoopEnv :=
   fun y => if y = x then some ℓ else env y
 
 /-- Lower `ρ` from `ℓᵢ` under pending guard `g`, terminating at `ℓₒ`; `n` is
-    the next fresh location. Returns the edges and the new counter.
-
-    A variable with no head in `env` is free. It lowers to a stuck location
-    that is not an exit: no edge for a bare `X`, an edge into a fresh dead
-    end for `evt → X` and `P ; X`. The llts has no rule for a free variable
-    and does not terminate it, so the three agree with it; a well-formed
-    body is closed, so none is reachable from `toCcfg`. -/
+    the next fresh location. Returns the edges and the new counter. A
+    variable with no head in `env` is free and lowers to a stuck non-exit
+    location, as in the llts; a well-formed body is closed. -/
 def Proc.lower (env : LoopEnv) : Proc → ℕ → ℕ → Option BExpr → ℕ → List Edge × ℕ
   | .skip, ℓᵢ, ℓₒ, g, n => ([⟨ℓᵢ, g, none, ℓₒ⟩], n)
   | .div, ℓᵢ, _, g, n => ([⟨ℓᵢ, g, some hangEvt, n⟩, ⟨n, none, some hangEvt, n⟩], n + 1)
@@ -378,9 +348,8 @@ example :
       [⟨0, none, some (.comp "a" []), 2⟩, ⟨2, none, some (.comp "b" []), 0⟩] := by
   decide
 
-/-- The shape of the paper's diode body: a receive into a drain loop whose
-    guarded branches forward or drop, with a `default Skip` exit; events
-    `fwd`, `drop`, `next` and guards `hm`, `full` stand for the paper's. -/
+/-- The diode body: a receive into a drain loop whose guarded branches
+    forward or drop, with a `default Skip` exit. -/
 example :
     let o2d : ChanId := ⟨0⟩
     let d2i : ChanId := ⟨1⟩
