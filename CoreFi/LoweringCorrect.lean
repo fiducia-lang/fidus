@@ -81,8 +81,8 @@ theorem HRel.fwd {body : Proc} {envF : FnEnv} {N : ChanId → ℕ} {s s' : Local
     · simp only [hdlOf, Proc.mu.injEq] at hp
       obtain ⟨rfl, rfl⟩ := hp
       have hcl : body.closed := hwfb.closed
-      have hloc₀ := (Proc.toCcfg_located body hcl).1
-      have hown₀ := (Proc.toCcfg_located body hcl).2
+      have hloc₀ := (Proc.toCcfg_located body hcl hwfb.guarded).1
+      have hown₀ := (Proc.toCcfg_located body hcl hwfb.guarded).2
       have hR' : HRel body N ⟨substProc notifiedVar (hdlOf body) (.seq body (.rvar notifiedVar)), σ, γ⟩
           ⟨0, σ, γ⟩ := by
         refine ⟨rfl, rfl, hwfb, hcap, Or.inr ⟨body, _, _, ?_, hloc₀, hown₀, hwfb⟩⟩
@@ -150,8 +150,8 @@ theorem HRel.bwd_seq {body : Proc} {envF : FnEnv} {N : ChanId → ℕ} {ρ : Pro
     ∃ s' l, LocalTr envF N ⟨.seq ρ (hdlOf body), σ, γ⟩ l s' ∧ l.base = l'.base ∧
       HRel body N s' ⟨ℓ', σ', γ'⟩ := by
   have hcl : body.closed := hwfb.closed
-  have hloc₀ := (Proc.toCcfg_located body hcl).1
-  have hown₀ := (Proc.toCcfg_located body hcl).2
+  have hloc₀ := (Proc.toCcfg_located body hcl hwfb.guarded).1
+  have hown₀ := (Proc.toCcfg_located body hcl hwfb.guarded).2
   -- a run-once step from a located term, closed: a step of the term
   have run_once : ∀ {ρ ℓ E L}, Located body.toCcfg (fun _ => none) ρ ℓ 1 none E L →
       body.toCcfg.Owns ℓ E → LowerWf (fun c => γ.lookup c = none) ρ →
@@ -206,8 +206,8 @@ theorem HRel.bwd {body : Proc} {envF : FnEnv} {N : ChanId → ℕ} {s : LocalSta
   have hcl : body.closed := hwfb.closed
   rcases hshape with ⟨hp, hℓ⟩ | ⟨ρ, E, L, hp, hloc, hown, hwfρ⟩
   · subst hp hℓ
-    have hloc₀ := (Proc.toCcfg_located body hcl).1
-    have hown₀ := (Proc.toCcfg_located body hcl).2
+    have hloc₀ := (Proc.toCcfg_located body hcl hwfb.guarded).1
+    have hown₀ := (Proc.toCcfg_located body hcl hwfb.guarded).2
     obtain ⟨s', l, hstep, hb, hR'⟩ := HRel.bwd_seq hst hloc₀ hown₀ hwfb hwfb hcap
     refine ⟨s', l, .muUnfold ?_, hb, hR'⟩
     rw [hdlOf_unfold' hcl]; exact hstep
