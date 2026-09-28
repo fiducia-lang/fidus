@@ -80,6 +80,7 @@ Item 1 is a blocker for 2 and 4. Items 3 and 4 cross-cite via the llts-label fra
 | What is CoreFi's syntax? | `CoreFi/Syntax.lean` |
 | What does a local PD step look like? | `CoreFi/Llts.lean` |
 | How are channels and PDs composed? | `CoreFi/Glts.lean` |
+| What is the Ccfg and how is it interpreted? | `CoreFi/Ccfg.lean` |
 | What does "well-formed" mean? | `CoreFi/WellFormed.lean`, `CoreFi/Declaration.lean` |
 | Existing metatheory | `CoreFi/Preservation.lean`, `CoreFi/DeadlockFree.lean`, `CoreFi/DeterminismWf.lean` + `SyncDeterminismWf.lean` + `DeterminismGlobal.lean` (`determinism`), `CoreFi/SubjectReduction.lean` |
 | Paper | `the paper` |
