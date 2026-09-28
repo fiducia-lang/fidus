@@ -400,7 +400,7 @@ theorem Located.silent_terminated_via {G : Ccfg} {N : ChanId → ℕ} {σ : Loca
   | skip_here _ => intro _ _ e he; simp at he
   | div _ _ _ _ _ _ => intro _ _ e he hev; simp only [List.mem_singleton] at he; subst he; simp at hev
   | rvar => intro hwf; exact (show False from hwf.recG).elim
-  | evtPfx_skip _ _ _ => intro _ _ e he hev; simp only [List.mem_singleton] at he; subst he; simp at hev
+  | evtPfx_skip _ _ _ _ => intro _ _ e he hev; simp only [List.mem_singleton] at he; subst he; simp at hev
   | evtPfx_rvar _ _ _ _ => intro _ _ e he hev; simp only [List.mem_singleton] at he; subst he; simp at hev
   | evtPfx _ _ _ _ _ => intro _ _ e he hev; simp only [List.mem_singleton] at he; subst he; simp at hev
   | eps hne he hk hown hL ih =>
@@ -541,12 +541,12 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     | recv hev => simp [hangEvt] at hev
     | eps hev => simp at hev
   | rvar => intro _ hwf; exact (show False from hwf.recG).elim
-  | evtPfx_skip hne he hL =>
+  | @evtPfx_skip _ _ k _ _ _ _ hs hne he hL =>
     intro _ _ _ e he hst
     simp only [List.mem_singleton] at he; subst he
-    obtain ⟨hg, rfl, l, hstep, hb⟩ := hst.evt (k := .skip) rfl
-    exact ⟨hg, Or.inl ⟨.skip, l, hstep, hb, Or.inl
-      ⟨[], fun _ => False, .skip_here (fun _ h => h), fun _ h => h.elim, Or.inr ⟨rfl, rfl, rfl⟩⟩⟩⟩
+    obtain ⟨hg, rfl, l, hstep, hb⟩ := hst.evt (k := k) rfl
+    exact ⟨hg, Or.inl ⟨k, l, hstep, hb, Or.inl
+      ⟨[], fun _ => False, Located.of_isSkip hs, fun _ h => h.elim, Or.inr ⟨rfl, hs, rfl⟩⟩⟩⟩
   | @evtPfx_rvar _ _ y _ _ _ _ _ hne hy he hL =>
     intro _ _ _ e he hst
     simp only [List.mem_singleton] at he; subst he

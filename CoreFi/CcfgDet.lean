@@ -182,17 +182,17 @@ theorem Proc.lower_heads (env : LoopEnv) :
         ⟨⟨e, rfl, (evtHead_evtPfx e k).symm⟩, fun σ γ => by simp [BExpr.eval]⟩
       have hhead' : ∀ t, HeadOf g ⟨ℓᵢ, g, some e, t⟩ (.tt, .evtPfx e k) :=
         fun t => ⟨⟨e, rfl, (evtHead_evtPfx e k).symm⟩, fun σ γ => by simp [BExpr.eval]⟩
-      by_cases hs : k = .skip
-      · subst hs
-        simp only [Proc.lower, branchesOf]
-        simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
+      rcases Proc.evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr⟩
+      · rw [Proc.lower_evtPfx_skip env hs]
+        simp only [branchesOf, List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
         exact .cons (hhead' _) .nil
-      by_cases hr : ∃ y, k = .rvar y
-      · obtain ⟨y, rfl⟩ := hr
-        simp only [Proc.lower, branchesOf]
-        split <;> simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true] <;>
-          exact .cons (hhead' _) .nil
-      rw [Proc.lower_evtPfx_gen env hs (fun y h => hr ⟨y, h⟩)]
+      · rw [Proc.lower_evtPfx_rvar env hy]
+        simp only [branchesOf, List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
+        exact .cons (hhead' _) .nil
+      · rw [Proc.lower_evtPfx_rvar_none env hy]
+        simp only [branchesOf, List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
+        exact .cons (hhead' _) .nil
+      rw [Proc.lower_evtPfx_gen env hs hr]
       simp only [List.filter_cons, decide_eq_true_eq, if_true, branchesOf]
       rw [Proc.lower_filter_src_eq_nil env k (by omega) (by omega)]
       exact .cons (hhead' _) .nil
@@ -277,13 +277,11 @@ theorem Proc.lower_det (ρ : Proc) :
     · exact List.Pairwise.nil
   | evtPfx e k ih =>
     intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
-    by_cases hs : k = .skip
-    · subst hs; exact (List.pairwise_singleton _ _).filter _
-    by_cases hr : ∃ y, k = .rvar y
-    · obtain ⟨y, rfl⟩ := hr
-      simp only [Proc.lower]
-      split <;> exact (List.pairwise_singleton _ _).filter _
-    rw [Proc.lower_evtPfx_gen env hs (fun y h => hr ⟨y, h⟩)]
+    rcases Proc.evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr⟩
+    · rw [Proc.lower_evtPfx_skip env hs]; exact (List.pairwise_singleton _ _).filter _
+    · rw [Proc.lower_evtPfx_rvar env hy]; exact (List.pairwise_singleton _ _).filter _
+    · rw [Proc.lower_evtPfx_rvar_none env hy]; exact (List.pairwise_singleton _ _).filter _
+    rw [Proc.lower_evtPfx_gen env hs hr]
     simp only [List.filter_cons]
     have hwfk : choicesWf k := hwf.elim id id
     by_cases hℓi : ℓ = ℓᵢ
