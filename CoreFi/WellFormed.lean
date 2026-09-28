@@ -93,12 +93,21 @@ inductive EvtHead : Type where
   | recv (c : ChanId) : EvtHead
   deriving DecidableEq, Repr
 
+/-- The head of an event, its payload erased. -/
+def Evt.head : Evt → EvtHead
+  | .comp a _ => .comp a
+  | .send c _ => .send c
+  | .recv c _ => .recv c
+
 def evtHead : Proc → Option EvtHead
   | .evtPfx (.comp a _) _ => some (.comp a)
   | .evtPfx (.send c _) _ => some (.send c)
   | .evtPfx (.recv c _) _ => some (.recv c)
   | .div                  => some (.comp "hang")
   | _                     => none
+
+theorem evtHead_evtPfx (e : Evt) (k : Proc) : evtHead (.evtPfx e k) = some e.head := by
+  cases e <;> rfl
 
 /-- Two branches with the same head event have mutually exclusive firing
     conditions. Symmetric, so `Pairwise` suffices. -/
