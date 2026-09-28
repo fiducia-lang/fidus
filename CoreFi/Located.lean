@@ -48,9 +48,10 @@ inductive Located (G : Ccfg) :
   | rvar {env y ℓᵢ ℓₒ g ℓ_h L} (hne : ℓᵢ ≠ ℓₒ) (hy : env y = some ℓ_h)
       (he : ⟨ℓᵢ, g, none, ℓ_h⟩ ∈ G.edges) (hL : ∀ ℓ, L ℓ ↔ ℓ = ℓᵢ) :
       Located G env (.rvar y) ℓᵢ ℓₒ g [⟨ℓᵢ, g, none, ℓ_h⟩] L
-  | evtPfx_skip {env e ℓᵢ ℓₒ g L} (hne : ℓᵢ ≠ ℓₒ) (he : ⟨ℓᵢ, g, some e, ℓₒ⟩ ∈ G.edges)
-      (hL : ∀ ℓ, L ℓ ↔ ℓ = ℓᵢ) :
-      Located G env (.evtPfx e .skip) ℓᵢ ℓₒ g [⟨ℓᵢ, g, some e, ℓₒ⟩] L
+  /-- A skip-like continuation is joined: the event edge goes to the exit. -/
+  | evtPfx_skip {env e k ℓᵢ ℓₒ g L} (hs : k.isSkip = true) (hne : ℓᵢ ≠ ℓₒ)
+      (he : ⟨ℓᵢ, g, some e, ℓₒ⟩ ∈ G.edges) (hL : ∀ ℓ, L ℓ ↔ ℓ = ℓᵢ) :
+      Located G env (.evtPfx e k) ℓᵢ ℓₒ g [⟨ℓᵢ, g, some e, ℓₒ⟩] L
   | evtPfx_rvar {env e y ℓᵢ ℓₒ g ℓ_h L} (hne : ℓᵢ ≠ ℓₒ) (hy : env y = some ℓ_h)
       (he : ⟨ℓᵢ, g, some e, ℓ_h⟩ ∈ G.edges) (hL : ∀ ℓ, L ℓ ↔ ℓ = ℓᵢ) :
       Located G env (.evtPfx e (.rvar y)) ℓᵢ ℓₒ g [⟨ℓᵢ, g, some e, ℓ_h⟩] L
@@ -140,12 +141,12 @@ theorem lower_le (env : LoopEnv) (ρ : Proc) :
   | rvar y => intro ℓᵢ ℓₒ g n; simp only [lower]; split <;> simp
   | evtPfx e k ih =>
     intro ℓᵢ ℓₒ g n
-    by_cases hs : k = .skip
-    · subst hs; exact le_rfl
-    by_cases hr : ∃ y, k = .rvar y
-    · obtain ⟨y, rfl⟩ := hr; simp only [lower]; split <;> simp
-    rw [lower_evtPfx_gen env hs (fun y h => hr ⟨y, h⟩)]
-    exact le_trans (Nat.le_succ n) (ih env n ℓₒ none (n + 1))
+    rcases evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr⟩
+    · simp [lower_evtPfx_skip env hs]
+    · simp [lower_evtPfx_rvar env hy]
+    · simp [lower_evtPfx_rvar_none env hy]
+    · rw [lower_evtPfx_gen env hs hr]
+      exact le_trans (Nat.le_succ n) (ih env n ℓₒ none (n + 1))
   | guard b ρ ih => intro ℓᵢ ℓₒ g n; exact ih env ℓᵢ ℓₒ (pendGuard g b) n
   | extChoice ρ₁ ρ₂ ih₁ ih₂ =>
     intro ℓᵢ ℓₒ g n
@@ -190,13 +191,11 @@ theorem lower_src (env : LoopEnv) (ρ : Proc) :
     · simp at he
   | evtPfx e' k ih =>
     intro ℓᵢ ℓₒ g n e he
-    by_cases hs : k = .skip
-    · subst hs; simp [lower] at he; subst he; exact Or.inl rfl
-    by_cases hr : ∃ y, k = .rvar y
-    · obtain ⟨y, rfl⟩ := hr
-      simp only [lower] at he
-      split at he <;> simp at he <;> subst he <;> exact Or.inl rfl
-    rw [lower_evtPfx_gen env hs (fun y h => hr ⟨y, h⟩)] at he ⊢
+    rcases evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr⟩
+    · rw [lower_evtPfx_skip env hs] at he; simp at he; subst he; exact Or.inl rfl
+    · rw [lower_evtPfx_rvar env hy] at he; simp at he; subst he; exact Or.inl rfl
+    · rw [lower_evtPfx_rvar_none env hy] at he; simp at he; subst he; exact Or.inl rfl
+    rw [lower_evtPfx_gen env hs hr] at he ⊢
     simp only [List.mem_cons] at he
     rcases he with rfl | he
     · exact Or.inl rfl
@@ -295,13 +294,14 @@ theorem lower_head_guard (env : LoopEnv) :
       · exact fun _ _ h => h
       · simp at hsrc; omega
   | .evtPfx ev k, ℓᵢ, ℓₒ, g, n, hi, e, he, hsrc => by
-      by_cases hs : k = .skip
-      · subst hs; simp only [lower, List.mem_singleton] at he; subst he; exact fun _ _ h => h
-      by_cases hr : ∃ y, k = .rvar y
-      · obtain ⟨y, rfl⟩ := hr
-        simp only [lower] at he
-        split at he <;> simp only [List.mem_singleton] at he <;> subst he <;> exact fun _ _ h => h
-      rw [lower_evtPfx_gen env hs (fun y h => hr ⟨y, h⟩)] at he
+      rcases evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr⟩
+      · rw [lower_evtPfx_skip env hs] at he
+        simp only [List.mem_singleton] at he; subst he; exact fun _ _ h => h
+      · rw [lower_evtPfx_rvar env hy] at he
+        simp only [List.mem_singleton] at he; subst he; exact fun _ _ h => h
+      · rw [lower_evtPfx_rvar_none env hy] at he
+        simp only [List.mem_singleton] at he; subst he; exact fun _ _ h => h
+      rw [lower_evtPfx_gen env hs hr] at he
       simp only [List.mem_cons] at he
       rcases he with rfl | he
       · exact fun _ _ h => h
@@ -427,21 +427,16 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
     exact .rvar hne hy (hsub (List.mem_singleton_self _)) (by intro ℓ; simp only [rangeL]; omega)
   | evtPfx e k ih =>
     intro env ℓᵢ ℓₒ g n hi ho hne henv hfr hcl hsub hstray
-    by_cases hs : k = .skip
-    · subst hs
-      simp only [lower]
+    rcases evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr'⟩
+    · rw [lower_evtPfx_skip env hs] at hsub ⊢
       simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
-      exact .evtPfx_skip hne (hsub (List.mem_singleton_self _))
+      exact .evtPfx_skip hs hne (hsub (List.mem_singleton_self _))
         (by intro ℓ; simp only [rangeL]; omega)
-    by_cases hr : ∃ y, k = .rvar y
-    · obtain ⟨y, rfl⟩ := hr
-      simp only [Proc.closedIn] at hcl
-      obtain ⟨ℓ_h, hy⟩ := Option.isSome_iff_exists.mp hcl
-      simp only [lower, hy] at hsub ⊢
+    · rw [lower_evtPfx_rvar env hy] at hsub ⊢
       simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
       exact .evtPfx_rvar hne hy (hsub (List.mem_singleton_self _))
         (by intro ℓ; simp only [rangeL]; omega)
-    have hr' : ∀ y, k ≠ .rvar y := fun y h => hr ⟨y, h⟩
+    · simp [Proc.closedIn, hy] at hcl
     rw [lower_evtPfx_gen env hs hr'] at hsub hstray ⊢
     simp only at hsub hstray
     have hle := lower_le env k n ℓₒ none (n + 1)
@@ -661,6 +656,16 @@ end Proc
 -- Structural lemmas on the relation
 -- ───────────────────────────────────────────────────────────────────
 
+/-- A skip-like term sits at its exit, with no edges and no footprint. -/
+theorem Located.of_isSkip {G : Ccfg} {env : LoopEnv} {ℓₒ : ℕ} :
+    ∀ {ρ : Proc}, ρ.isSkip = true → Located G env ρ ℓₒ ℓₒ none [] (fun _ => False)
+  | .skip, _ => .skip_here (fun _ h => h)
+  | .seq ρ₁ ρ₂, hs => by
+      simp only [Proc.isSkip, Bool.and_eq_true] at hs
+      exact .seq_skipL hs.1 (Located.of_isSkip hs.2)
+  | .div, h | .rvar _, h | .evtPfx _ _, h | .guard _ _, h | .extChoice _ _, h
+  | .extChoiceDefault _ _ _, h | .mu _ _, h => by simp [Proc.isSkip] at h
+
 theorem LoopEnv.bind_bind_same (env : LoopEnv) (y : Var) (ℓ ℓ' : ℕ) :
     (env.bind y ℓ).bind y ℓ' = env.bind y ℓ' := by
   funext z; simp only [LoopEnv.bind]; split <;> rfl
@@ -681,7 +686,7 @@ theorem Located.env_congr {G : Ccfg} {env env' : LoopEnv} {ρ : Proc} {ℓᵢ �
   | skip_here hL => exact .skip_here hL
   | div hne hne' he hl hown hL => exact .div hne hne' he hl hown hL
   | rvar hne hy he hL => exact .rvar hne (by rw [← hagree]; exact hy) he hL
-  | evtPfx_skip hne he hL => exact .evtPfx_skip hne he hL
+  | evtPfx_skip hs hne he hL => exact .evtPfx_skip hs hne he hL
   | evtPfx_rvar hne hy he hL => exact .evtPfx_rvar hne (by rw [← hagree]; exact hy) he hL
   | evtPfx hne he _ hown hL ih => exact .evtPfx hne he (ih hagree) hown hL
   | eps hne he _ hown hL ih => exact .eps hne he (ih hagree) hown hL
@@ -780,7 +785,9 @@ theorem Located.subst {G : Ccfg} {y : Var} {ρ₀ : Proc} {ℓ_h ℓₒ : ℕ} {
       simp only [substProc, hz']
       simp only [LoopEnv.bind, if_neg (Ne.symm hz)] at hy
       exact ⟨_, .rvar hne hy he hL, fun _ h => h, fun _ h => Or.inl h⟩
-  | evtPfx_skip hne he hL => exact ⟨_, .evtPfx_skip hne he hL, fun _ h => h, fun _ h => Or.inl h⟩
+  | evtPfx_skip hs hne he hL =>
+    rw [substProc, substProc_closed_id (Proc.isSkip_closed _ hs)]
+    exact ⟨_, .evtPfx_skip hs hne he hL, fun _ h => h, fun _ h => Or.inl h⟩
   | @evtPfx_rvar _ e z ℓᵢ ℓₒ g ℓ' L hne hy he hL =>
     subst henv
     by_cases hz : y = z
@@ -924,7 +931,7 @@ theorem Located.exit_not_mem {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L}
   | skip_here hL => exact hL _
   | div hne hne' _ _ _ hL => rw [hL]; rintro (h | h) <;> [exact hne h.symm; exact hne' h.symm]
   | rvar hne _ _ hL => rw [hL]; exact Ne.symm hne
-  | evtPfx_skip hne _ hL => rw [hL]; exact Ne.symm hne
+  | evtPfx_skip _ hne _ hL => rw [hL]; exact Ne.symm hne
   | evtPfx_rvar hne _ _ hL => rw [hL]; exact Ne.symm hne
   | evtPfx hne _ _ _ hL ih => rw [hL]; rintro (h | h) <;> [exact hne h.symm; exact ih h]
   | eps hne _ _ _ hL ih => rw [hL]; rintro (h | h) <;> [exact hne h.symm; exact ih h]
@@ -947,7 +954,7 @@ theorem Located.start_mem {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L}
   | skip_here _ => exact Or.inr ⟨rfl, rfl, rfl, rfl⟩
   | div _ _ _ _ _ hL => exact Or.inl ((hL _).mpr (Or.inl rfl))
   | rvar _ _ _ hL => exact Or.inl ((hL _).mpr rfl)
-  | evtPfx_skip _ _ hL => exact Or.inl ((hL _).mpr rfl)
+  | evtPfx_skip _ _ _ hL => exact Or.inl ((hL _).mpr rfl)
   | evtPfx_rvar _ _ _ hL => exact Or.inl ((hL _).mpr rfl)
   | evtPfx _ _ _ _ hL _ => exact Or.inl ((hL _).mpr (Or.inl rfl))
   | eps _ _ _ _ hL _ => exact Or.inl ((hL _).mpr (Or.inl rfl))
