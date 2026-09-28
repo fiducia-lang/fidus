@@ -82,6 +82,7 @@ Item 1 is a blocker for 2 and 4. Items 3 and 4 cross-cite via the llts-label fra
 | How are channels and PDs composed? | `CoreFi/Glts.lean` |
 | What is the Ccfg and how is it interpreted? | `CoreFi/Ccfg.lean` |
 | How is a term flattened to a Ccfg, and why is that correct? | `CoreFi/Ccfg/Flatten.lean`; `Located.lean`, `FlattenFwd.lean`, `FlattenBwd.lean`, `Det.lean` in the same folder |
+| How does the system boot, and where does G₀ come from? | `CoreFi/Boot.lean` (MK-Init: the constructors run in priority order from empty buffers) |
 | What does "well-formed" mean? | `CoreFi/WellFormed.lean`, `CoreFi/Declaration.lean`; MicroKit platform facts in `CoreFi/Microkit.lean` |
 | Existing metatheory | `CoreFi/Metatheory/Preservation.lean`, `CoreFi/Metatheory/DeadlockFree.lean`, `CoreFi/Metatheory/DeterminismWf.lean` + `Metatheory/SyncDeterminismWf.lean` + `Metatheory/DeterminismGlobal.lean` (`determinism`), `CoreFi/Metatheory/SubjectReduction.lean` |
 | Paper | `corefi.pdf` |
