@@ -459,71 +459,48 @@ theorem Proc.lower_det (ρ : Proc) :
     obtain ⟨hb₁, hb₂, hdisj, hwd⟩ := hwf'
     have h12 := Proc.lower_le env ρ₁ ℓᵢ ℓₒ g n
     have h23 := Proc.lower_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2
+    have h3d := Proc.lower_le env ρ_d ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂))) (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2
     have hheads := forall₂_append' (Proc.lower_heads env ρ₁ hb₁ ℓᵢ ℓₒ g n hi)
       (Proc.lower_heads env ρ₂ hb₂ ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2 (by omega))
     -- the branches, at the start location
     have hbr : ((ρ₁.lower env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓᵢ) ++
         (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1.filter (fun e => e.src = ℓᵢ)).Pairwise
           edgeExcl := heads_excl hheads hdisj
-    -- the fallthrough is exclusive with every branch
-    have hfall : ∀ (g' : Option BExpr), (∀ σ γ, guardHolds σ γ g' →
-        (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)).eval σ γ = true) → ∀ ev t,
-        ∀ e ∈ (ρ₁.lower env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓᵢ) ++
+    -- the arm's edges from the start carry the negated guards: exclusive with every branch
+    have hfall : ∀ e ∈ (ρ₁.lower env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓᵢ) ++
           (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1.filter (fun e => e.src = ℓᵢ),
-          edgeExcl e ⟨ℓᵢ, g', ev, t⟩ := by
-      intro g' hg' ev t e he
+        ∀ e' ∈ (ρ_d.lower env ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂))) (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2).1.filter (fun e => e.src = ℓᵢ),
+          edgeExcl e e' := by
+      intro e he e' he'
       obtain ⟨p, hp, hr⟩ := forall₂_mem_left' hheads e he
-      exact head_excl_default hr hp hg'
-    by_cases hd : ρ_d = .skip
-    · subst hd
-      simp only [Proc.lower, List.filter_append]
-      by_cases hℓi : ℓ = ℓᵢ
-      · subst hℓi
-        simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
-        rw [List.pairwise_append]
-        refine ⟨hbr, List.pairwise_singleton _ _, fun e he e' he' => ?_⟩
-        simp only [List.mem_singleton] at he'; subst he'
-        exact hfall _ (fun σ γ h => ((guardHolds_pendGuard g _).mp h).2) _ _ e he
-      · have : ¬ ((⟨ℓᵢ, pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)), none, ℓₒ⟩ : Edge).src
-            = ℓ) := by simp; exact Ne.symm hℓi
-        simp only [List.filter_cons, List.filter_nil, this, decide_false, Bool.false_eq_true,
-          if_false, List.append_nil]
-        by_cases hlt : ℓ < (ρ₁.lower env ℓᵢ ℓₒ g n).2
-        · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₂ _ _ _ _) hℓi (Or.inl hlt),
-            List.append_nil]
-          exact ih₁ env ℓᵢ ℓₒ g n hi ho henv (Or.inr hb₁) ℓ (fun h => (hℓi h).elim)
-        · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₁ _ _ _ _) hℓi (Or.inr (by omega)),
-            List.nil_append]
-          exact ih₂ env ℓᵢ ℓₒ g _ (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inr hb₂) ℓ (fun h => (hℓi h).elim)
-    rw [Proc.lower_default_gen env hd]
-    simp only [List.filter_append]
-    set n₂ := (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 with hn₂
-    have h3d := Proc.lower_le env ρ_d n₂ ℓₒ g (n₂ + 1)
+      obtain ⟨he'', hsrc⟩ := List.mem_filter.mp he'
+      have hg' := Proc.lower_head_guard env ρ_d ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂))) (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 (by omega) e' he''
+        (by simpa using hsrc)
+      obtain ⟨src, g', ev, t⟩ := e'
+      exact head_excl_default hr hp (fun σ γ h => ((guardHolds_pendGuard g _).mp (hg' σ γ h)).2)
+    simp only [Proc.lower, List.filter_append]
     by_cases hℓi : ℓ = ℓᵢ
     · subst hℓi
-      simp only [List.filter_cons, decide_eq_true_eq, if_true]
-      rw [Proc.lower_filter_src_eq_nil env ρ_d (by omega) (by omega)]
       rw [List.pairwise_append]
-      refine ⟨hbr, List.pairwise_singleton _ _, fun e he e' he' => ?_⟩
-      simp only [List.mem_singleton] at he'; subst he'
-      exact hfall (some (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂))) (fun σ γ h => h) _ _ e he
-    · have : ¬ ((⟨ℓᵢ, some (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)), none, n₂⟩ : Edge).src
-          = ℓ) := by simp; exact Ne.symm hℓi
-      simp only [List.filter_cons, this, decide_false, Bool.false_eq_true, if_false]
-      by_cases hlt : ℓ < (ρ₁.lower env ℓᵢ ℓₒ g n).2
+      exact ⟨hbr, ih_d env ℓ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
+        (ρ₂.lower env ℓ ℓₒ g (ρ₁.lower env ℓ ℓₒ g n).2).2 (by omega) (by omega)
+        (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwd) ℓ (fun _ => hwd), hfall⟩
+    · by_cases hlt : ℓ < (ρ₁.lower env ℓᵢ ℓₒ g n).2
       · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₂ _ _ _ _) hℓi (Or.inl hlt),
-          Proc.lower_filter_src_eq_nil env ρ_d (by omega) (by omega), List.append_nil,
-          List.append_nil]
+          filter_src_eq_nil_of_range (Proc.lower_src env ρ_d _ _ _ _) hℓi (Or.inl (by omega)),
+          List.append_nil, List.append_nil]
         exact ih₁ env ℓᵢ ℓₒ g n hi ho henv (Or.inr hb₁) ℓ (fun h => (hℓi h).elim)
-      · by_cases hlt₂ : ℓ < n₂
+      · by_cases hlt₂ : ℓ < (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2
         · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₁ _ _ _ _) hℓi (Or.inr (by omega)),
-            Proc.lower_filter_src_eq_nil env ρ_d (by omega) (by omega), List.nil_append,
-            List.append_nil]
-          exact ih₂ env ℓᵢ ℓₒ g _ (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inr hb₂) ℓ (fun h => (hℓi h).elim)
+            filter_src_eq_nil_of_range (Proc.lower_src env ρ_d _ _ _ _) hℓi (Or.inl hlt₂),
+            List.nil_append, List.append_nil]
+          exact ih₂ env ℓᵢ ℓₒ g _ (by omega) (by omega)
+            (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inr hb₂) ℓ (fun h => (hℓi h).elim)
         · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₁ _ _ _ _) hℓi (Or.inr (by omega)),
             filter_src_eq_nil_of_range (Proc.lower_src env ρ₂ _ _ _ _) hℓi (Or.inr (by omega)),
             List.nil_append, List.nil_append]
-          exact ih_d env n₂ ℓₒ g (n₂ + 1) (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwd) ℓ (fun _ => hwd)
+          exact ih_d env ℓᵢ ℓₒ _ _ (by omega) (by omega)
+            (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwd) ℓ (fun h => (hℓi h).elim)
   | seq ρ₁ ρ₂ ih₁ ih₂ =>
     intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
     have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
