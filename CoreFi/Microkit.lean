@@ -4,11 +4,15 @@ import CoreFi.Syntax
 # MicroKit platform structure
 
 What the seL4 MicroKit contract fixes about a protection domain beyond the
-language: its two entry points and the environment's channels. `WellFormed`
-(`WellFormed.lean`) carries these as by-construction fields, not checked
-conditions.
+language: its two entry points and the environment's channels. The facts
+about `notified` and the channels are fields of `WellFormed`
+(`WellFormed.lean`), by construction, not checked conditions; the facts about
+`init` stay with the boot (`InitWf`, `Boot.lean`), which alone concerns them.
 
-* `init` runs once at boot, before any notification, so it never receives.
+* `init` runs once at boot, before any notification, so it never receives;
+  no PD is in `notified` to meet it, so it never synchronises; and it
+  returns, so it is straight-line (`Proc.straight`): no recursion, no Ω.
+  The constructors define the initial configuration (`Boot.lean`).
 * `notified` is the kernel's dispatch: its body is receive-headed, and the
   kernel re-invokes it once an invocation has ended (MK-Restart,
   `GlobalState.invocation` in `Glts.lean`).
@@ -27,6 +31,19 @@ def Program.envChan (prog : Program) (c : ChanId) : Prop :=
 def ChanEndpointsWf (prog : Program) : Prop :=
   ∀ c : ChanId, ∀ ch : Chan, prog.channels.lookup c = some ch →
     ch.receiver ∈ prog.pds
+
+/-- Straight-line: no recursion and no Ω — a constructor runs once to
+    completion, every run bounded by the term's size (`straight_mtr_length`). -/
+def Proc.straight : Proc → Prop
+  | .skip                       => True
+  | .div                        => False
+  | .rvar _                     => False
+  | .evtPfx _ k                 => k.straight
+  | .guard _ ρ                  => ρ.straight
+  | .extChoice ρ₁ ρ₂            => ρ₁.straight ∧ ρ₂.straight
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d => ρ₁.straight ∧ ρ₂.straight ∧ ρ_d.straight
+  | .seq ρ₁ ρ₂                  => ρ₁.straight ∧ ρ₂.straight
+  | .mu _ _                     => False
 
 /-- Receive-headed: the top level, through `;`-left and μ, is an external
     choice of receive prefixes, one per channel dispatched on. An invocation

@@ -262,8 +262,6 @@ structure WellFormed (prog : Program) : Prop where
   chanUsage : ChanUsageWf prog
   -- ── MicroKit (`Microkit.lean`) ──
   recvHeadedBodies : prog.allPDs fun pd => recvHeaded pd.notifiedBody
-  /-- `init` never receives. -/
-  initRecvFree : prog.allPDs fun pd => ∀ c, ¬ mentionsRecv c pd.init
   chanEp : ChanEndpointsWf prog
 
 namespace WellFormed
