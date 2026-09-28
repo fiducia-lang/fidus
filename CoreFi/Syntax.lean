@@ -466,4 +466,34 @@ theorem Proc.closed_implies_closedUnder {x : Var} {ρ : Proc} (h : ρ.closed) :
     have h' := (Proc.closedUnder_iff_closedIn y _).mp h
     exact Proc.closedIn_mono (fun z hz => Or.inr hz) _ h'
 
+-- ───────────────────────────────────────────────────────────────────
+-- Event mentions
+-- ───────────────────────────────────────────────────────────────────
+
+/-- `e` is a send on channel `c`. -/
+def Evt.sendsOn (c : ChanId) : Evt → Prop
+  | .send c' _ => c' = c
+  | _          => False
+
+/-- `e` is a receive on channel `c`. -/
+def Evt.recvsOn (c : ChanId) : Evt → Prop
+  | .recv c' _ => c' = c
+  | _          => False
+
+/-- Some event of `ρ` satisfies `P`, through every constructor. -/
+def mentions (P : Evt → Prop) : Proc → Prop
+  | .skip | .div | .rvar _       => False
+  | .seq ρ₁ ρ₂                   => mentions P ρ₁ ∨ mentions P ρ₂
+  | .evtPfx e k                  => P e ∨ mentions P k
+  | .guard _ ρ                   => mentions P ρ
+  | .extChoice ρ₁ ρ₂             => mentions P ρ₁ ∨ mentions P ρ₂
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => mentions P ρ₁ ∨ mentions P ρ₂ ∨ mentions P ρ_d
+  | .mu _ ρ                      => mentions P ρ
+
+/-- `ρ` mentions a send on `c`. -/
+abbrev mentionsSend (c : ChanId) : Proc → Prop := mentions (Evt.sendsOn c)
+
+/-- `ρ` mentions a receive on `c`. -/
+abbrev mentionsRecv (c : ChanId) : Proc → Prop := mentions (Evt.recvsOn c)
+
 end CoreFi

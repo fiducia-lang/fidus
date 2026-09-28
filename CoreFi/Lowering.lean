@@ -1,0 +1,375 @@
+import CoreFi.Ccfg
+import CoreFi.WellFormed
+
+/-!
+# Lowering process terms to the Ccfg
+
+`Proc.lower` lowers a process term to Ccfg edges, one edge per SOS rule
+instance. Guards and structure emit no edge of their own: a guard pends
+(`pendGuard`) and is written onto the next edge that fires an event, a
+`default` arm runs under the negated branch guards (`defaultGuard`), a tail
+variable is a back-edge to its loop head, and `;` joins a skip-like operand
+(`Proc.isSkip`). Silent edges, with no event, arise only for a `Skip`, a
+variable or a guarded loop entry; under `Proc.eventful` each carries a guard
+(`Proc.lower_silent_guarded`). The equation lemmas restate one case of the
+function each, with its side conditions as hypotheses.
+
+`Proc.toCcfg` is the graph of one invocation; `PDDecl.notifiedCcfg` and
+`PDDecl.initCcfg` are MicroKit's two entry points, composed by the glts.
+-/
+
+namespace CoreFi
+
+-- ───────────────────────────────────────────────────────────────────
+-- Guards and events
+-- ───────────────────────────────────────────────────────────────────
+
+/-- Conjoin a guard onto the pending guard, enclosing guard on the left, as
+    `gmerge` does; `none` stays absent so an unguarded edge has the plain
+    label. -/
+def pendGuard : Option BExpr → BExpr → Option BExpr
+  | none,   b => some b
+  | some g, b => some (.and g b)
+
+theorem guardHolds_pendGuard {σ : LocalStore} {γ : ChanView} (g : Option BExpr) (b : BExpr) :
+    guardHolds σ γ (pendGuard g b) ↔ guardHolds σ γ g ∧ b.eval σ γ = true := by
+  cases g <;> simp [pendGuard, guardHolds, BExpr.eval]
+
+/-- The negated branch guards of a default choice, `¬(b₁ ∨ … ∨ bₙ)`, over
+    the ⊤-convention branch guards (`branchesOf`). -/
+def defaultGuard (bs : List (BExpr × Proc)) : BExpr :=
+  .not (bs.foldr (fun p acc => .or p.1 acc) .ff)
+
+/-- The `hang` event of Ω, with an empty block. -/
+def hangEvt : Evt := .comp "hang" []
+
+-- ───────────────────────────────────────────────────────────────────
+-- Skip-like terms
+-- ───────────────────────────────────────────────────────────────────
+
+/-- Skip-like: `Skip`, or `;` of skip-likes. Closed, terminated in every
+    state, with no step and never a branch; as an operand of `;` it lowers
+    to nothing. -/
+def Proc.isSkip : Proc → Bool
+  | .skip      => true
+  | .seq ρ₁ ρ₂ => ρ₁.isSkip && ρ₂.isSkip
+  | _          => false
+
+theorem Proc.isSkip_closed : ∀ ρ : Proc, ρ.isSkip = true → ρ.closed
+  | .skip, _ => trivial
+  | .seq ρ₁ ρ₂, h => by
+      simp only [isSkip, Bool.and_eq_true] at h
+      exact ⟨isSkip_closed ρ₁ h.1, isSkip_closed ρ₂ h.2⟩
+  | .div, h | .rvar _, h | .evtPfx _ _, h | .guard _ _, h | .extChoice _ _, h
+  | .extChoiceDefault _ _ _, h | .mu _ _, h => by simp [isSkip] at h
+
+theorem Proc.isSkip_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
+    ∀ ρ : Proc, ρ.isSkip = true → terminated N σ γ ρ
+  | .skip, _ => trivial
+  | .seq ρ₁ ρ₂, h => by
+      simp only [isSkip, Bool.and_eq_true] at h
+      exact ⟨isSkip_terminated ρ₁ h.1, isSkip_terminated ρ₂ h.2⟩
+  | .div, h | .rvar _, h | .evtPfx _ _, h | .guard _ _, h | .extChoice _ _, h
+  | .extChoiceDefault _ _ _, h | .mu _ _, h => by simp [isSkip] at h
+
+/-- A skip-like term has no step. -/
+theorem Proc.isSkip_not_step {env : FnEnv} {N : ChanId → ℕ} :
+    ∀ {ρ : Proc}, ρ.isSkip = true → ∀ {σ γ l s'}, ¬ LocalTr env N ⟨ρ, σ, γ⟩ l s'
+  | .skip, _, _, _, _, _, h => by cases h
+  | .seq ρ₁ ρ₂, hs, _, _, _, _, h => by
+      simp only [isSkip, Bool.and_eq_true] at hs
+      cases h with
+      | seqStep h₁ => exact isSkip_not_step hs.1 h₁
+      | seqTerm _ h₂ => exact isSkip_not_step hs.2 h₂
+  | .div, h, _, _, _, _, _ | .rvar _, h, _, _, _, _, _ | .evtPfx _ _, h, _, _, _, _, _
+  | .guard _ _, h, _, _, _, _, _ | .extChoice _ _, h, _, _, _, _, _
+  | .extChoiceDefault _ _ _, h, _, _, _, _, _ | .mu _ _, h, _, _, _, _, _ => by simp [isSkip] at h
+
+theorem Proc.isSkip_not_branchWf : ∀ ρ : Proc, ρ.isSkip = true → ¬ branchWf ρ
+  | .skip, _, h => h
+  | .seq _ _, _, h => h
+  | .div, h, _ | .rvar _, h, _ | .evtPfx _ _, h, _ | .guard _ _, h, _ | .extChoice _ _, h, _
+  | .extChoiceDefault _ _ _, h, _ | .mu _ _, h, _ => by simp [isSkip] at h
+
+-- ───────────────────────────────────────────────────────────────────
+-- The lowering
+-- ───────────────────────────────────────────────────────────────────
+
+/-- Loop heads of the enclosing μ-binders. -/
+abbrev LoopEnv := Var → Option ℕ
+
+def LoopEnv.bind (env : LoopEnv) (x : Var) (ℓ : ℕ) : LoopEnv :=
+  fun y => if y = x then some ℓ else env y
+
+/-- Lower `ρ` from `ℓᵢ` under pending guard `g`, terminating at `ℓₒ`; `n` is
+    the next fresh location. Returns the edges and the new counter. A
+    variable with no head in `env` is free and lowers to a stuck non-exit
+    location, as in the llts; a well-formed body is closed. -/
+def Proc.lower (env : LoopEnv) : Proc → ℕ → ℕ → Option BExpr → ℕ → List Edge × ℕ
+  | .skip, ℓᵢ, ℓₒ, g, n => ([⟨ℓᵢ, g, none, ℓₒ⟩], n)
+  | .div, ℓᵢ, _, g, n => ([⟨ℓᵢ, g, some hangEvt, n⟩, ⟨n, none, some hangEvt, n⟩], n + 1)
+  | .rvar y, ℓᵢ, _, g, n =>
+      match env y with
+      | some ℓ_h => ([⟨ℓᵢ, g, none, ℓ_h⟩], n)
+      | none     => ([], n)
+  | .evtPfx e .skip, ℓᵢ, ℓₒ, g, n => ([⟨ℓᵢ, g, some e, ℓₒ⟩], n)
+  | .evtPfx e (.rvar y), ℓᵢ, _, g, n =>
+      match env y with
+      | some ℓ_h => ([⟨ℓᵢ, g, some e, ℓ_h⟩], n)
+      | none     => ([⟨ℓᵢ, g, some e, n⟩], n + 1)
+  | .evtPfx e k, ℓᵢ, ℓₒ, g, n =>
+      let r := k.lower env n ℓₒ none (n + 1)
+      (⟨ℓᵢ, g, some e, n⟩ :: r.1, r.2)
+  | .guard b ρ, ℓᵢ, ℓₒ, g, n => ρ.lower env ℓᵢ ℓₒ (pendGuard g b) n
+  | .extChoice ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n =>
+      let r₁ := ρ₁.lower env ℓᵢ ℓₒ g n
+      let r₂ := ρ₂.lower env ℓᵢ ℓₒ g r₁.2
+      (r₁.1 ++ r₂.1, r₂.2)
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d, ℓᵢ, ℓₒ, g, n =>
+      let r₁ := ρ₁.lower env ℓᵢ ℓₒ g n
+      let r₂ := ρ₂.lower env ℓᵢ ℓₒ g r₁.2
+      let r_d := ρ_d.lower env ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂))) r₂.2
+      (r₁.1 ++ r₂.1 ++ r_d.1, r_d.2)
+  | .seq ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n =>
+      if ρ₁.isSkip then ρ₂.lower env ℓᵢ ℓₒ g n
+      else if ρ₂.isSkip then ρ₁.lower env ℓᵢ ℓₒ g n
+      else match ρ₂ with
+        | .rvar y =>
+            match env y with
+            | some ℓ_h => ρ₁.lower env ℓᵢ ℓ_h g n
+            | none     => ρ₁.lower env ℓᵢ n g (n + 1)
+        | _ =>
+            let r₁ := ρ₁.lower env ℓᵢ n g (n + 1)
+            let r₂ := ρ₂.lower env n ℓₒ none r₁.2
+            (r₁.1 ++ r₂.1, r₂.2)
+  | .mu y ρ, ℓᵢ, ℓₒ, g, n =>
+      match g with
+      | none   => ρ.lower (env.bind y ℓᵢ) ℓᵢ ℓₒ none n
+      | some _ =>
+          let r := ρ.lower (env.bind y n) n ℓₒ none (n + 1)
+          (⟨ℓᵢ, g, none, n⟩ :: r.1, r.2)
+
+-- ───────────────────────────────────────────────────────────────────
+-- Equations of the lowering for the generic cases
+-- ───────────────────────────────────────────────────────────────────
+
+namespace Proc
+
+/-- `evt → k` for a continuation that is neither `Skip` nor a variable. -/
+theorem lower_evtPfx_gen (env : LoopEnv) {e : Evt} {k : Proc} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
+    {n : ℕ} (hs : k ≠ .skip) (hr : ∀ y, k ≠ .rvar y) :
+    (Proc.evtPfx e k).lower env ℓᵢ ℓₒ g n =
+      (⟨ℓᵢ, g, some e, n⟩ :: (k.lower env n ℓₒ none (n + 1)).1,
+        (k.lower env n ℓₒ none (n + 1)).2) := by
+  cases k <;> first | exact absurd rfl hs | exact absurd rfl (hr _) | rfl
+
+/-- The five shapes of `P ; Q`, in the order the lowering tests them. -/
+theorem seq_cases (env : LoopEnv) (ρ₁ ρ₂ : Proc) :
+    ρ₁.isSkip = true ∨ (ρ₁.isSkip = false ∧ ρ₂.isSkip = true) ∨
+    (ρ₁.isSkip = false ∧ ρ₂.isSkip = false ∧ ∃ y ℓ_h, ρ₂ = .rvar y ∧ env y = some ℓ_h) ∨
+    (ρ₁.isSkip = false ∧ ρ₂.isSkip = false ∧ ∃ y, ρ₂ = .rvar y ∧ env y = none) ∨
+    (ρ₁.isSkip = false ∧ ρ₂.isSkip = false ∧ ∀ y, ρ₂ ≠ .rvar y) := by
+  by_cases hs₁ : ρ₁.isSkip = true
+  · exact Or.inl hs₁
+  rw [Bool.not_eq_true] at hs₁
+  by_cases hs₂ : ρ₂.isSkip = true
+  · exact Or.inr (Or.inl ⟨hs₁, hs₂⟩)
+  rw [Bool.not_eq_true] at hs₂
+  by_cases hr : ∃ y, ρ₂ = .rvar y
+  · obtain ⟨y, rfl⟩ := hr
+    cases hy : env y with
+    | some ℓ_h => exact Or.inr (Or.inr (Or.inl ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩))
+    | none => exact Or.inr (Or.inr (Or.inr (Or.inl ⟨hs₁, hs₂, y, rfl, hy⟩)))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨hs₁, hs₂, fun y h => hr ⟨y, h⟩⟩)))
+
+theorem lower_seq_skipL (env : LoopEnv) {ρ₁ ρ₂ : Proc} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {n : ℕ}
+    (hs : ρ₁.isSkip = true) :
+    (Proc.seq ρ₁ ρ₂).lower env ℓᵢ ℓₒ g n = ρ₂.lower env ℓᵢ ℓₒ g n := by
+  simp [lower, hs]
+
+theorem lower_seq_skipR (env : LoopEnv) {ρ₁ ρ₂ : Proc} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {n : ℕ}
+    (hs₁ : ρ₁.isSkip = false) (hs₂ : ρ₂.isSkip = true) :
+    (Proc.seq ρ₁ ρ₂).lower env ℓᵢ ℓₒ g n = ρ₁.lower env ℓᵢ ℓₒ g n := by
+  simp [lower, hs₁, hs₂]
+
+theorem lower_seq_rvar (env : LoopEnv) {ρ₁ : Proc} {y : Var} {ℓᵢ ℓₒ ℓ_h : ℕ} {g : Option BExpr}
+    {n : ℕ} (hs₁ : ρ₁.isSkip = false) (hy : env y = some ℓ_h) :
+    (Proc.seq ρ₁ (.rvar y)).lower env ℓᵢ ℓₒ g n = ρ₁.lower env ℓᵢ ℓ_h g n := by
+  simp [lower, Proc.isSkip, hs₁, hy]
+
+theorem lower_seq_rvar_none (env : LoopEnv) {ρ₁ : Proc} {y : Var} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
+    {n : ℕ} (hs₁ : ρ₁.isSkip = false) (hy : env y = none) :
+    (Proc.seq ρ₁ (.rvar y)).lower env ℓᵢ ℓₒ g n = ρ₁.lower env ℓᵢ n g (n + 1) := by
+  simp [lower, Proc.isSkip, hs₁, hy]
+
+/-- `P ; Q` with neither operand skip-like and `Q` not a variable. -/
+theorem lower_seq_gen (env : LoopEnv) {ρ₁ ρ₂ : Proc} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {n : ℕ}
+    (hs₁ : ρ₁.isSkip = false) (hs₂ : ρ₂.isSkip = false) (hr : ∀ y, ρ₂ ≠ .rvar y) :
+    (Proc.seq ρ₁ ρ₂).lower env ℓᵢ ℓₒ g n =
+      ((ρ₁.lower env ℓᵢ n g (n + 1)).1 ++
+          (ρ₂.lower env n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2).1,
+        (ρ₂.lower env n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2).2) := by
+  cases ρ₂ <;> first | exact absurd rfl (hr _) | simp [lower, hs₁, hs₂]
+
+end Proc
+
+-- ───────────────────────────────────────────────────────────────────
+-- Silent edges carry a guard
+-- ───────────────────────────────────────────────────────────────────
+
+/-- `eventful gd ρ`, with `gd` saying whether a guard is pending: the
+    lowering of `ρ` emits no unguarded silent edge. A bare `Skip` or variable
+    needs a pending guard unless a join absorbs it, as the continuation of a
+    prefix or an operand of `;`. -/
+def Proc.eventful : Bool → Proc → Prop
+  | gd, .skip                      => gd = true
+  | gd, .rvar _                    => gd = true
+  | _,  .div                       => True
+  | _,  .evtPfx _ k                => k = .skip ∨ (∃ y, k = .rvar y) ∨ k.eventful false
+  | _,  .guard _ ρ                 => ρ.eventful true
+  | gd, .extChoice ρ₁ ρ₂           => ρ₁.eventful gd ∧ ρ₂.eventful gd
+  | gd, .extChoiceDefault ρ₁ ρ₂ ρ_d => ρ₁.eventful gd ∧ ρ₂.eventful gd ∧ ρ_d.eventful true
+  | gd, .seq ρ₁ ρ₂                 =>
+      if ρ₁.isSkip then ρ₂.eventful gd
+      else if ρ₂.isSkip then ρ₁.eventful gd
+      else ρ₁.eventful gd ∧ ((∃ y, ρ₂ = .rvar y) ∨ ρ₂.eventful false)
+  | _,  .mu _ ρ                    => ρ.eventful false
+
+/-- **Every silent edge carries a guard**: a `Skip` under a guard, the
+    fallthrough of a `default Skip`, or the entry of a guarded loop. -/
+theorem Proc.lower_silent_guarded (env : LoopEnv) :
+    ∀ (ρ : Proc) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ρ.eventful g.isSome →
+      ∀ e ∈ (ρ.lower env ℓᵢ ℓₒ g n).1, e.evt = none → e.guard ≠ none
+  | .skip, ℓᵢ, ℓₒ, g, n, hev, e, he, _ => by
+      simp only [lower, List.mem_singleton] at he; subst he
+      cases g <;> simp_all [eventful]
+  | .rvar y, ℓᵢ, ℓₒ, g, n, hev, e, he, _ => by
+      simp only [lower] at he
+      split at he
+      · simp only [List.mem_singleton] at he; subst he
+        cases g <;> simp_all [eventful]
+      · simp at he
+  | .div, ℓᵢ, ℓₒ, g, n, _, e, he, hev => by
+      simp only [lower, List.mem_cons, List.not_mem_nil, or_false] at he
+      rcases he with rfl | rfl <;> simp at hev
+  | .evtPfx ev k, ℓᵢ, ℓₒ, g, n, hev, e, he, hnone => by
+      rcases hev with rfl | ⟨y, rfl⟩ | hk
+      · simp only [lower, List.mem_singleton] at he; subst he; simp at hnone
+      · simp only [lower] at he
+        split at he <;> simp only [List.mem_singleton] at he <;> subst he <;> simp at hnone
+      · have hs : k ≠ .skip := fun h => by subst h; simp [eventful] at hk
+        have hr : ∀ y, k ≠ .rvar y := fun y h => by subst h; simp [eventful] at hk
+        rw [Proc.lower_evtPfx_gen env hs hr] at he
+        simp only [List.mem_cons] at he
+        rcases he with rfl | he
+        · simp at hnone
+        · exact Proc.lower_silent_guarded env k n ℓₒ none (n + 1) hk e he hnone
+  | .guard b ρ, ℓᵢ, ℓₒ, g, n, hev, e, he, hnone =>
+      Proc.lower_silent_guarded env ρ ℓᵢ ℓₒ (pendGuard g b) n (by cases g <;> exact hev) e he hnone
+  | .extChoice ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n, hev, e, he, hnone => by
+      simp only [lower, List.mem_append] at he
+      rcases he with he | he
+      · exact Proc.lower_silent_guarded env ρ₁ ℓᵢ ℓₒ g n hev.1 e he hnone
+      · exact Proc.lower_silent_guarded env ρ₂ ℓᵢ ℓₒ g _ hev.2 e he hnone
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d, ℓᵢ, ℓₒ, g, n, hev, e, he, hnone => by
+      obtain ⟨h₁, h₂, hd⟩ := hev
+      simp only [lower, List.mem_append] at he
+      rcases he with (he | he) | he
+      · exact Proc.lower_silent_guarded env ρ₁ ℓᵢ ℓₒ g n h₁ e he hnone
+      · exact Proc.lower_silent_guarded env ρ₂ ℓᵢ ℓₒ g _ h₂ e he hnone
+      · exact Proc.lower_silent_guarded env ρ_d ℓᵢ ℓₒ _ _ (by cases g <;> exact hd) e he hnone
+  | .seq ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n, hev, e, he, hnone => by
+      rcases Proc.seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
+        | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
+      · rw [Proc.lower_seq_skipL env hs₁] at he
+        simp only [eventful, hs₁, if_true] at hev
+        exact Proc.lower_silent_guarded env ρ₂ ℓᵢ ℓₒ g n hev e he hnone
+      · rw [Proc.lower_seq_skipR env hs₁ hs₂] at he
+        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false, if_true] at hev
+        exact Proc.lower_silent_guarded env ρ₁ ℓᵢ ℓₒ g n hev e he hnone
+      · rw [Proc.lower_seq_rvar env hs₁ hy] at he
+        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false] at hev
+        exact Proc.lower_silent_guarded env ρ₁ ℓᵢ ℓ_h g n hev.1 e he hnone
+      · rw [Proc.lower_seq_rvar_none env hs₁ hy] at he
+        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false] at hev
+        exact Proc.lower_silent_guarded env ρ₁ ℓᵢ n g (n + 1) hev.1 e he hnone
+      · rw [Proc.lower_seq_gen env hs₁ hs₂ hr] at he
+        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false] at hev
+        simp only [List.mem_append] at he
+        rcases he with he | he
+        · exact Proc.lower_silent_guarded env ρ₁ ℓᵢ n g (n + 1) hev.1 e he hnone
+        · exact Proc.lower_silent_guarded env ρ₂ n ℓₒ none _
+            (hev.2.resolve_left (fun ⟨y, h⟩ => hr y h)) e he hnone
+  | .mu y ρ, ℓᵢ, ℓₒ, g, n, hev, e, he, hnone => by
+      cases g with
+      | none => exact Proc.lower_silent_guarded _ ρ ℓᵢ ℓₒ none n hev e he hnone
+      | some g =>
+        simp only [lower, List.mem_cons] at he
+        rcases he with rfl | he
+        · simp
+        · exact Proc.lower_silent_guarded _ ρ n ℓₒ none (n + 1) hev e he hnone
+
+-- ───────────────────────────────────────────────────────────────────
+-- Entry points (MicroKit)
+-- ───────────────────────────────────────────────────────────────────
+
+/-- The graph of one invocation of a term: head `0`, exit `1`, fresh
+    from `2`. -/
+def Proc.toCcfg (ρ : Proc) : Ccfg :=
+  let r := ρ.lower (fun _ => none) 0 1 none 2
+  { init := 0, exits := {1}, edges := r.1 }
+
+/-- MicroKit's two entry points as graphs, one invocation each. The handler
+    loop around `notified`, and running `init` once before it, are the
+    scheduler's: the glts composes the two graphs. -/
+def PDDecl.notifiedCcfg (d : PDDecl) : Ccfg := d.notifiedBody.toCcfg
+
+def PDDecl.initCcfg (d : PDDecl) : Ccfg := d.init.toCcfg
+
+-- ───────────────────────────────────────────────────────────────────
+-- Examples
+-- ───────────────────────────────────────────────────────────────────
+
+section Examples
+
+/-- `μX. c?x → a → X`: two locations, a two-edge cycle. -/
+example :
+    (Proc.mu "X" (.evtPfx (.recv ⟨0⟩ 0) (.evtPfx (.comp "a" []) (.rvar "X")))).toCcfg.edges =
+      [⟨0, none, some (.recv ⟨0⟩ 0), 2⟩, ⟨2, none, some (.comp "a" []), 0⟩] := by
+  decide
+
+/-- `μX. a → (b → Skip ; X)`: the tail `X` joins the exit of `b → Skip` to
+    the head; the graph is that of `μX. a → b → X`. -/
+example :
+    (Proc.mu "X" (.evtPfx (.comp "a" [])
+      (.seq (.evtPfx (.comp "b" []) .skip) (.rvar "X")))).toCcfg.edges =
+      [⟨0, none, some (.comp "a" []), 2⟩, ⟨2, none, some (.comp "b" []), 0⟩] := by
+  decide
+
+/-- The diode body: a receive into a drain loop whose guarded branches
+    forward or drop, with a `default Skip` exit. -/
+example :
+    let o2d : ChanId := ⟨0⟩
+    let d2i : ChanId := ⟨1⟩
+    let hm  : BExpr := .not (.eq (.bufNth o2d 0) (.const ""))
+    let full : BExpr := .not (.eq (.bufNth d2i 0) (.const ""))
+    let drain : Proc := .mu "D" (.extChoiceDefault
+        (.guard (.and hm (.not full))
+          (.evtPfx (.comp "fwd" []) (.evtPfx (.send d2i (.var 0))
+            (.evtPfx (.comp "next" []) (.rvar "D")))))
+        (.guard (.and hm full) (.evtPfx (.comp "drop" []) .skip))
+        .skip)
+    let body : Proc := .evtPfx (.recv o2d 0) drain
+    body.toCcfg.edges =
+      [⟨0, none, some (.recv o2d 0), 2⟩,
+       ⟨2, some (.and hm (.not full)), some (.comp "fwd" []), 3⟩,
+       ⟨3, none, some (.send d2i (.var 0)), 4⟩,
+       ⟨4, none, some (.comp "next" []), 2⟩,
+       ⟨2, some (.and hm full), some (.comp "drop" []), 1⟩,
+       ⟨2, some (.not (.or (.and (.and hm (.not full)) .tt) (.or (.and (.and hm full) .tt) .ff))),
+          none, 1⟩] := by
+  decide
+
+end Examples
+
+end CoreFi
