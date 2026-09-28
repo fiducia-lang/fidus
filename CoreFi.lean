@@ -7,6 +7,7 @@ import CoreFi.SyncOffers
 import CoreFi.Glts
 import CoreFi.Ccfg
 import CoreFi.Lowering
+import CoreFi.Microkit
 import CoreFi.WellFormed
 import CoreFi.Invariants
 import CoreFi.Preservation
@@ -49,7 +50,8 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Lowering` | §Unification (Ccfg table) | `Proc.lower` per the table (guards pend onto the next edge, default as an event-less edge, tail `X` as a back-edge, `;` joins a skip-like operand or a tail variable); `Proc.lower_silent_guarded` (every silent edge carries a guard); `PDDecl.notifiedCcfg`/`initCcfg` |
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
-| `CoreFi/WellFormed` | def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)); platform-structure and by-construction facts, incl. tail recursion (`NotifiedTailRec`) and the `default` receive clause (`DefaultsRecvFree`) |
+| `CoreFi/Microkit` | §4 Entry Points | MicroKit platform structure: `recvHeaded` notified bodies, receive-free `init`, environment-sourced channels (`Program.envChan`, `ChanEndpointsWf`) |
+| `CoreFi/WellFormed` | def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)) with the `default` clause (`DefaultsLocal`: local heads under `default`, giving `defaultSyncFree` and `Proc.defaultRecvFree`); grammar (`Proc.grammatical`: closed, guarded, tail-recursive); `WellFormed` bundle |
 | `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
 | `CoreFi/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every `GlobalTr` rule (`preservation`, `invariants_reachable`) |
 | `CoreFi/DeterminismWf` | thm:determinism (local) | `branchWf_step`, `branchTree_det`, `local_det_wf` from `LocalWf`; `shaped_det` for handler-shaped terms |
