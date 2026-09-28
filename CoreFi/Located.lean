@@ -6,9 +6,10 @@ import CoreFi.Lowering
 The relation between a process term and the location it occupies in a graph,
 `Located G env ρ ℓᵢ ℓₒ g E`: from `ℓᵢ`, under pending guard `g`, the edges of
 `G` realise `ρ` towards `ℓₒ`, and `E` are the edges of `ℓᵢ` that belong to `ρ`.
-One rule per equation of `Proc.lower`, plus `skip_here` and `seq_done` for
-a term whose event has just fired (the residual `Skip` sits at the exit), and
-`eps`, which the μ-unfolding produces from a back-edge. Where the lowering allocates a location, the rule records that the
+One rule per equation of `Proc.lower`, plus `skip_here` for a term whose
+event has just fired (the residual `Skip` sits at the exit; `seq_skipL` then
+covers `Skip ; Q`), and `eps`, which the μ-unfolding produces from a
+back-edge. Where the lowering allocates a location, the rule records that the
 location's out-edges are exactly the ones the sub-term owns (`Owns`); the
 location `ℓᵢ` itself is shared with the context (the branches of a choice
 start from one location), so exactness at `ℓᵢ` is the context's to supply.
@@ -91,10 +92,19 @@ inductive Located (G : Ccfg) :
       (hown : G.Owns ℓₘ E₂) (hexit : ¬ L₁ ℓₒ)
       (hL : ∀ ℓ, L ℓ ↔ L₁ ℓ ∨ L₂ ℓ) :
       Located G env (.seq ρ₁ ρ₂) ℓᵢ ℓₒ g E₁ L
-  /-- The left operand has finished: control is at `ρ₂`'s head. -/
-  | seq_done {env ρ₂ ℓₘ ℓₒ E₂ L₂} (hne : ℓₘ ≠ ℓₒ)
-      (h₂ : Located G env ρ₂ ℓₘ ℓₒ none E₂ L₂) (hown : G.Owns ℓₘ E₂) :
-      Located G env (.seq .skip ρ₂) ℓₘ ℓₒ none E₂ L₂
+  /-- A skip-like left operand lowers to nothing: control is at `ρ₂`'s head.
+      Also the residual of `seq` once the left operand has finished. -/
+  | seq_skipL {env ρ₁ ρ₂ ℓᵢ ℓₒ g E₂ L₂} (hs : ρ₁.isSkip = true)
+      (h₂ : Located G env ρ₂ ℓᵢ ℓₒ g E₂ L₂) :
+      Located G env (.seq ρ₁ ρ₂) ℓᵢ ℓₒ g E₂ L₂
+  /-- A skip-like right operand: `ρ₁` runs to the exit itself. -/
+  | seq_skipR {env ρ₁ ρ₂ ℓᵢ ℓₒ g E₁ L₁} (hs : ρ₂.isSkip = true)
+      (h₁ : Located G env ρ₁ ℓᵢ ℓₒ g E₁ L₁) :
+      Located G env (.seq ρ₁ ρ₂) ℓᵢ ℓₒ g E₁ L₁
+  /-- A tail loop variable: `ρ₁` runs to the loop head. -/
+  | seq_rvar {env ρ₁ y ℓᵢ ℓₒ g ℓ_h E₁ L₁} (hne : ℓᵢ ≠ ℓ_h) (hy : env y = some ℓ_h)
+      (h₁ : Located G env ρ₁ ℓᵢ ℓ_h g E₁ L₁) (hexit : ¬ L₁ ℓₒ) :
+      Located G env (.seq ρ₁ (.rvar y)) ℓᵢ ℓₒ g E₁ L₁
   /-- A loop head: the body from the same location, `y` bound to it. -/
   | mu {env y ρ ℓᵢ ℓₒ E L} (hne : ℓᵢ ≠ ℓₒ)
       (h : Located G (env.bind y ℓᵢ) ρ ℓᵢ ℓₒ none E L) :
@@ -139,32 +149,7 @@ theorem Step.of_silent {G : Ccfg} {loop env N ℓ ℓ' σ γ l s'} (hs : Silent 
 
 end Ccfg
 
--- ───────────────────────────────────────────────────────────────────
--- Equations of the lowering for the generic cases
--- ───────────────────────────────────────────────────────────────────
-
 namespace Proc
-
-/-- `evt → k` for a continuation that is neither `Skip` nor a variable. -/
-theorem lower_evtPfx_gen (env : LoopEnv) {e : Evt} {k : Proc} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
-    {n : ℕ} (hs : k ≠ .skip) (hr : ∀ y, k ≠ .rvar y) :
-    (Proc.evtPfx e k).lower env ℓᵢ ℓₒ g n =
-      (⟨ℓᵢ, g, some e, n⟩ :: (k.lower env n ℓₒ none (n + 1)).1,
-        (k.lower env n ℓₒ none (n + 1)).2) := by
-  cases k <;> first | exact absurd rfl hs | exact absurd rfl (hr _) | rfl
-
-/-- A default choice whose arm is not `Skip`. -/
-theorem lower_default_gen (env : LoopEnv) {ρ₁ ρ₂ ρ_d : Proc} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
-    {n : ℕ} (hd : ρ_d ≠ .skip) :
-    (Proc.extChoiceDefault ρ₁ ρ₂ ρ_d).lower env ℓᵢ ℓₒ g n =
-      ((ρ₁.lower env ℓᵢ ℓₒ g n).1 ++ (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1 ++
-        ⟨ℓᵢ, some (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)), none,
-          (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2⟩ ::
-        (ρ_d.lower env (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 ℓₒ g
-          ((ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 + 1)).1,
-       (ρ_d.lower env (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 ℓₒ g
-          ((ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 + 1)).2) := by
-  cases ρ_d <;> first | exact absurd rfl hd | rfl
 
 -- ───────────────────────────────────────────────────────────────────
 -- Shape of the lowering: fresh locations
@@ -198,7 +183,15 @@ theorem lower_le (env : LoopEnv) (ρ : Proc) :
       (le_trans (Nat.le_succ _) (ih_d env _ ℓₒ g _)))
   | seq ρ₁ ρ₂ ih₁ ih₂ =>
     intro ℓᵢ ℓₒ g n
-    exact le_trans (Nat.le_succ n) (le_trans (ih₁ env ℓᵢ n g (n + 1)) (ih₂ env n ℓₒ none _))
+    rcases seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
+      | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
+    · rw [lower_seq_skipL env hs₁]; exact ih₂ env ℓᵢ ℓₒ g n
+    · rw [lower_seq_skipR env hs₁ hs₂]; exact ih₁ env ℓᵢ ℓₒ g n
+    · rw [lower_seq_rvar env hs₁ hy]; exact ih₁ env ℓᵢ ℓ_h g n
+    · rw [lower_seq_rvar_none env hs₁ hy]
+      exact le_trans (Nat.le_succ n) (ih₁ env ℓᵢ n g (n + 1))
+    · rw [lower_seq_gen env hs₁ hs₂ hr]
+      exact le_trans (Nat.le_succ n) (le_trans (ih₁ env ℓᵢ n g (n + 1)) (ih₂ env n ℓₒ none _))
   | mu y ρ ih =>
     intro ℓᵢ ℓₒ g n
     cases g with
@@ -282,7 +275,17 @@ theorem lower_src (env : LoopEnv) (ρ : Proc) :
       · exact Or.inr ⟨by omega, h₂⟩
   | seq ρ₁ ρ₂ ih₁ ih₂ =>
     intro ℓᵢ ℓₒ g n e he
-    simp only [lower, List.mem_append] at he ⊢
+    rcases seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
+      | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
+    · rw [lower_seq_skipL env hs₁] at he ⊢; exact ih₂ env ℓᵢ ℓₒ g n e he
+    · rw [lower_seq_skipR env hs₁ hs₂] at he ⊢; exact ih₁ env ℓᵢ ℓₒ g n e he
+    · rw [lower_seq_rvar env hs₁ hy] at he ⊢; exact ih₁ env ℓᵢ ℓ_h g n e he
+    · rw [lower_seq_rvar_none env hs₁ hy] at he ⊢
+      rcases ih₁ env ℓᵢ n g (n + 1) e he with h | ⟨h₁, h₂⟩
+      · exact Or.inl h
+      · exact Or.inr ⟨by omega, h₂⟩
+    rw [lower_seq_gen env hs₁ hs₂ hr] at he ⊢
+    simp only [List.mem_append] at he ⊢
     have h1 := lower_le env ρ₁ ℓᵢ n g (n + 1)
     have h2 := lower_le env ρ₂ n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2
     rcases he with he | he
@@ -339,11 +342,14 @@ def rangeL (ℓᵢ n n' : ℕ) : ℕ → Prop := fun ℓ => ℓ = ℓᵢ ∨ (n 
 /-- **The lowering is located.** The edges `lower` produces, inside a
     graph that has no other edges from the locations it allocates,
     locate `ρ` at `ℓᵢ` owning exactly its edges from `ℓᵢ`, with footprint
-    `ℓᵢ` plus the allocated range. -/
+    `ℓᵢ` plus the allocated range. The loop heads are below the counter, and
+    `ℓᵢ` is not one of them unless the term is guarded (a loop body starts at
+    its own head; a tail `P ; X` never does). -/
 theorem lower_located (G : Ccfg) (ρ : Proc) :
     ∀ (env : LoopEnv) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ),
       ℓᵢ < n → ℓₒ < n → ℓᵢ ≠ ℓₒ →
-      (∀ y ℓ, env y = some ℓ → ℓ < n ∧ ℓ ≠ ℓₒ) →
+      (∀ y ℓ, env y = some ℓ → ℓ < n) →
+      ρ.allMuGuarded ∧ (ρ.recGuarded ∨ ∀ y ℓ, env y = some ℓ → ℓ ≠ ℓᵢ) →
       ρ.closedIn (fun y => (env y).isSome) →
       (ρ.lower env ℓᵢ ℓₒ g n).1 ⊆ G.edges →
       (∀ e ∈ G.edges, n ≤ e.src → e.src < (ρ.lower env ℓᵢ ℓₒ g n).2 →
@@ -352,12 +358,12 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
         (rangeL ℓᵢ n (ρ.lower env ℓᵢ ℓₒ g n).2) := by
   induction ρ generalizing G with
   | skip =>
-    intro env ℓᵢ ℓₒ g n _ _ hne _ _ hsub _
+    intro env ℓᵢ ℓₒ g n _ _ hne _ _ _ hsub _
     simp only [lower]
     simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
     exact .skip hne (hsub (List.mem_singleton_self _)) (by intro ℓ; simp only [rangeL]; omega)
   | div =>
-    intro env ℓᵢ ℓₒ g n hi ho hne _ _ hsub hstray
+    intro env ℓᵢ ℓₒ g n hi ho hne _ _ _ hsub hstray
     simp only [lower] at hsub hstray ⊢
     have hneg : ¬ (n = ℓᵢ) := by omega
     simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, hneg, if_true, if_false]
@@ -370,14 +376,14 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
     · exact absurd hsrc (by simp; omega)
     · simp
   | rvar y =>
-    intro env ℓᵢ ℓₒ g n _ _ hne _ hcl hsub _
+    intro env ℓᵢ ℓₒ g n _ _ hne _ _ hcl hsub _
     simp only [Proc.closedIn] at hcl
     obtain ⟨ℓ_h, hy⟩ := Option.isSome_iff_exists.mp hcl
     simp only [lower, hy] at hsub ⊢
     simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
     exact .rvar hne hy (hsub (List.mem_singleton_self _)) (by intro ℓ; simp only [rangeL]; omega)
   | evtPfx e k ih =>
-    intro env ℓᵢ ℓₒ g n hi ho hne henv hcl hsub hstray
+    intro env ℓᵢ ℓₒ g n hi ho hne henv hfr hcl hsub hstray
     by_cases hs : k = .skip
     · subst hs
       simp only [lower]
@@ -409,7 +415,8 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
       · exact absurd h₁ (by simp; omega)
       · exact h
     refine .evtPfx hne (hsub (List.mem_cons_self)) (ih G env n ℓₒ none (n + 1) (by omega) (by omega)
-      (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega) hcl hsub' hstray') ?_
+      (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega)
+      ⟨hfr.1, Or.inr (fun y ℓ hy => by have := henv y ℓ hy; omega)⟩ hcl hsub' hstray') ?_
       (by intro ℓ; simp only [rangeL]; omega)
     intro e' he' hsrc
     have := hstray e' he' (by omega) (by omega)
@@ -418,10 +425,10 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
     · exact absurd hsrc (by simp; omega)
     · exact List.mem_filter.mpr ⟨h, by simp [hsrc]⟩
   | guard b ρ ih =>
-    intro env ℓᵢ ℓₒ g n hi ho hne henv hcl hsub hstray
-    exact .guard (ih G env ℓᵢ ℓₒ (pendGuard g b) n hi ho hne henv hcl hsub hstray)
+    intro env ℓᵢ ℓₒ g n hi ho hne henv hfr hcl hsub hstray
+    exact .guard (ih G env ℓᵢ ℓₒ (pendGuard g b) n hi ho hne henv ⟨hfr.1, hfr.2⟩ hcl hsub hstray)
   | extChoice ρ₁ ρ₂ ih₁ ih₂ =>
-    intro env ℓᵢ ℓₒ g n hi ho hne henv hcl hsub hstray
+    intro env ℓᵢ ℓₒ g n hi ho hne henv hfr hcl hsub hstray
     simp only [lower] at hsub hstray ⊢
     have h12 := lower_le env ρ₁ ℓᵢ ℓₒ g n
     have h23 := lower_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2
@@ -447,12 +454,14 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
         · omega
         · omega
       · exact h
-    exact .extChoice (ih₁ G env ℓᵢ ℓₒ g n hi ho hne henv hcl.1 hsub₁ hstray₁)
+    exact .extChoice (ih₁ G env ℓᵢ ℓₒ g n hi ho hne henv ⟨hfr.1.1, hfr.2.imp (·.1) id⟩
+        hcl.1 hsub₁ hstray₁)
       (ih₂ G env ℓᵢ ℓₒ g _ (by omega) (by omega) hne
-        (fun y ℓ hy => by have := henv y ℓ hy; omega) hcl.2 hsub₂ hstray₂)
+        (fun y ℓ hy => by have := henv y ℓ hy; omega) ⟨hfr.1.2, hfr.2.imp (·.2) id⟩
+        hcl.2 hsub₂ hstray₂)
       (by intro ℓ; simp only [rangeL]; omega)
   | extChoiceDefault ρ₁ ρ₂ ρ_d ih₁ ih₂ ih_d =>
-    intro env ℓᵢ ℓₒ g n hi ho hne henv hcl hsub hstray
+    intro env ℓᵢ ℓₒ g n hi ho hne henv hfr hcl hsub hstray
     have h12 := lower_le env ρ₁ ℓᵢ ℓₒ g n
     have h23 := lower_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2
     -- the two branches, shared by both shapes
@@ -491,9 +500,11 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
           · rcases lower_src env ρ₁ _ _ _ _ e h with h' | ⟨_, h'⟩ <;> omega
           · exact h
         · rcases hrest e h with h' | h' <;> omega
-      exact ⟨ih₁ G env ℓᵢ ℓₒ g n hi ho hne henv hcl.1 hsub₁ hstray₁,
+      exact ⟨ih₁ G env ℓᵢ ℓₒ g n hi ho hne henv ⟨hfr.1.1, hfr.2.imp (·.1) id⟩
+          hcl.1 hsub₁ hstray₁,
         ih₂ G env ℓᵢ ℓₒ g _ (by omega) (by omega) hne
-          (fun y ℓ hy => by have := henv y ℓ hy; omega) hcl.2.1 hsub₂ hstray₂⟩
+          (fun y ℓ hy => by have := henv y ℓ hy; omega) ⟨hfr.1.2.1, hfr.2.imp (·.2.1) id⟩
+          hcl.2.1 hsub₂ hstray₂⟩
     by_cases hd : ρ_d = .skip
     · subst hd
       simp only [lower] at hsub hstray ⊢
@@ -529,7 +540,8 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
         · exact h
     refine .default hne h₁ h₂ (hsub (List.mem_append_right _ List.mem_cons_self))
       (ih_d G env n₂ ℓₒ g (n₂ + 1) (by omega) (by omega) (by omega)
-        (fun y ℓ hy => by have := henv y ℓ hy; omega) hcl.2.2 hsub_d hstray_d) ?_
+        (fun y ℓ hy => by have := henv y ℓ hy; omega)
+        ⟨hfr.1.2.2, Or.inr (fun y ℓ hy => by have := henv y ℓ hy; omega)⟩ hcl.2.2 hsub_d hstray_d) ?_
       (by intro ℓ; simp only [rangeL]; omega)
     intro e he hsrc
     rcases List.mem_append.mp (hstray e he (by omega) (by omega)) with h | h
@@ -541,8 +553,26 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
       · exact absurd hsrc (by simp; omega)
       · exact List.mem_filter.mpr ⟨h, by simp [hsrc]⟩
   | seq ρ₁ ρ₂ ih₁ ih₂ =>
-    intro env ℓᵢ ℓₒ g n hi ho hne henv hcl hsub hstray
-    simp only [lower] at hsub hstray ⊢
+    intro env ℓᵢ ℓₒ g n hi ho hne henv hfr hcl hsub hstray
+    rcases seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
+      | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
+    · rw [lower_seq_skipL env hs₁] at hsub hstray ⊢
+      exact .seq_skipL hs₁ (ih₂ G env ℓᵢ ℓₒ g n hi ho hne henv ⟨hfr.1.2, hfr.2.imp (·.2) id⟩
+        hcl.2 hsub hstray)
+    · rw [lower_seq_skipR env hs₁ hs₂] at hsub hstray ⊢
+      exact .seq_skipR hs₂ (ih₁ G env ℓᵢ ℓₒ g n hi ho hne henv ⟨hfr.1.1, hfr.2.imp (·.1) id⟩
+        hcl.1 hsub hstray)
+    · rw [lower_seq_rvar env hs₁ hy] at hsub hstray ⊢
+      have hh := henv y ℓ_h hy
+      have hne_h : ℓᵢ ≠ ℓ_h := by
+        rcases hfr.2 with h | h
+        · exact h.2.elim
+        · exact fun heq => h y ℓ_h hy heq.symm
+      exact .seq_rvar hne_h hy (ih₁ G env ℓᵢ ℓ_h g n hi hh hne_h henv
+        ⟨hfr.1.1, hfr.2.imp (·.1) id⟩ hcl.1 hsub hstray) (by simp only [rangeL]; omega)
+    · exact absurd hcl.2 (by simp [Proc.closedIn, hy])
+    rw [lower_seq_gen env hs₁ hs₂ hr] at hsub hstray ⊢
+    simp only at hsub hstray ⊢
     have h1 := lower_le env ρ₁ ℓᵢ n g (n + 1)
     have h2 := lower_le env ρ₂ n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2
     rw [List.filter_append, lower_filter_src_eq_nil env ρ₂ (by omega) (by omega)]
@@ -572,12 +602,14 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
     rw [List.append_nil]
     exact Located.seq (by omega : ℓᵢ ≠ n) (by omega : n ≠ ℓₒ)
       (ih₁ G env ℓᵢ n g (n + 1) (by omega) (by omega) (by omega)
-        (fun y ℓ hy => by have := henv y ℓ hy; omega) hcl.1 hsub₁ hstray₁)
+        (fun y ℓ hy => by have := henv y ℓ hy; omega) ⟨hfr.1.1, hfr.2.imp (·.1) id⟩
+        hcl.1 hsub₁ hstray₁)
       (ih₂ G env n ℓₒ none _ (by omega) (by omega) (by omega)
-        (fun y ℓ hy => by have := henv y ℓ hy; omega) hcl.2 hsub₂ hstray₂) hown
+        (fun y ℓ hy => by have := henv y ℓ hy; omega)
+        ⟨hfr.1.2, Or.inr (fun y ℓ hy => by have := henv y ℓ hy; omega)⟩ hcl.2 hsub₂ hstray₂) hown
       (by simp only [rangeL]; omega) (by intro ℓ; simp only [rangeL]; omega)
   | mu y ρ ih =>
-    intro env ℓᵢ ℓₒ g n hi ho hne henv hcl hsub hstray
+    intro env ℓᵢ ℓₒ g n hi ho hne henv hfr hcl hsub hstray
     simp only [Proc.closedIn] at hcl
     cases g with
     | none =>
@@ -586,8 +618,8 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
           intro z ℓ hz
           simp only [LoopEnv.bind] at hz
           split at hz
-          · cases hz; exact ⟨hi, hne⟩
-          · exact henv z ℓ hz) (closedIn_bind hcl) hsub hstray)
+          · cases hz; exact hi
+          · exact henv z ℓ hz) ⟨hfr.1.2, Or.inl hfr.1.1⟩ (closedIn_bind hcl) hsub hstray)
     | some g =>
       simp only [lower] at hsub hstray ⊢
       have hle := lower_le (env.bind y n) ρ n ℓₒ none (n + 1)
@@ -610,7 +642,8 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
           simp only [LoopEnv.bind] at hz
           split at hz
           · cases hz; omega
-          · have := henv z ℓ hz; omega) (closedIn_bind hcl) hsub' hstray')) ?_
+          · have := henv z ℓ hz; omega) ⟨hfr.1.2, Or.inl hfr.1.1⟩ (closedIn_bind hcl)
+          hsub' hstray')) ?_
         (by intro ℓ; simp only [rangeL]; omega)
       intro e he hsrc
       have := hstray e he (by omega) (by omega)
@@ -628,14 +661,14 @@ theorem toCcfg_exit_owns_nil (ρ : Proc) : ρ.toCcfg.Owns 1 [] := by
 
 /-- **The body of an entry point is located at its head**, exactly, in its
     own graph. -/
-theorem toCcfg_located (ρ : Proc) (hcl : ρ.closed) :
+theorem toCcfg_located (ρ : Proc) (hcl : ρ.closed) (hg : ρ.allMuGuarded) :
     Located ρ.toCcfg (fun _ => none) ρ 0 1 none
       (ρ.toCcfg.edges.filter (fun e => e.src = 0))
       (rangeL 0 2 (ρ.lower (fun _ => none) 0 1 none 2).2) ∧
     ρ.toCcfg.Owns 0 (ρ.toCcfg.edges.filter (fun e => e.src = 0)) := by
   refine ⟨?_, fun e he hsrc => List.mem_filter.mpr ⟨he, by simp [hsrc]⟩⟩
   exact lower_located ρ.toCcfg ρ (fun _ => none) 0 1 none 2 (by decide) (by decide) (by decide)
-    (fun _ _ h => absurd h (by simp))
+    (fun _ _ h => absurd h (by simp)) ⟨hg, Or.inr (fun _ _ h => absurd h (by simp))⟩
     (Proc.closedIn_mono (fun _ h => h.elim) ρ ((Proc.closed_iff_closedIn ρ).mp hcl))
     (fun _ h => h) (fun e he _ _ => he)
 
@@ -677,7 +710,10 @@ theorem Located.env_congr {G : Ccfg} {env env' : LoopEnv} {ρ : Proc} {ℓᵢ �
     exact .default hne (ih₁ hagree.1) (ih₂ hagree.2.1) he (ih_d hagree.2.2) hown hL
   | seq hne hne' _ _ hown hexit hL ih₁ ih₂ =>
     exact .seq hne hne' (ih₁ hagree.1) (ih₂ hagree.2) hown hexit hL
-  | seq_done hne _ hown ih₂ => exact .seq_done hne (ih₂ hagree.2) hown
+  | seq_skipL hs _ ih₂ => exact .seq_skipL hs (ih₂ hagree.2)
+  | seq_skipR hs _ ih₁ => exact .seq_skipR hs (ih₁ hagree.1)
+  | seq_rvar hne hy _ hexit ih₁ =>
+    exact .seq_rvar hne (by rw [← hagree.2]; exact hy) (ih₁ hagree.1) hexit
   | @mu env y ρ ℓᵢ ℓₒ E L hne _ ih =>
     refine .mu hne (ih ?_)
     refine Proc.closedIn_mono (fun z hz => ?_) ρ hagree
@@ -877,10 +913,33 @@ theorem Located.subst {G : Ccfg} {y : Var} {ρ₀ : Proc} {ℓ_h ℓₒ : ℕ} {
       · rcases hdown₂ ℓ h with h | h
         · exact Or.inl ((hL ℓ).mpr (Or.inr h))
         · exact Or.inr h
-  | seq_done hne _ hown ih₂ =>
+  | @seq_skipL _ ρ₁ ρ₂ _ _ _ _ _ hs _ ih₂ =>
     obtain ⟨L₂', h₂', hup₂, hdown₂⟩ := ih₂ hmu htail.2.2 henv
-    rw [substProc, substProc_closed_id (by trivial)]
-    exact ⟨L₂', .seq_done hne h₂' hown, hup₂, hdown₂⟩
+    rw [substProc, substProc_closed_id (Proc.isSkip_closed ρ₁ hs)]
+    exact ⟨L₂', .seq_skipL hs h₂', hup₂, hdown₂⟩
+  | @seq_skipR _ ρ₁ ρ₂ _ _ _ _ _ hs h₁ _ =>
+    subst henv
+    rw [substProc, substProc_closed_id htail.1, substProc_closed_id (Proc.isSkip_closed ρ₂ hs)]
+    exact ⟨_, .seq_skipR hs (h₁.env_any htail.1), fun _ h => h, fun _ h => Or.inl h⟩
+  | @seq_rvar _ ρ₁ z ℓᵢ ℓₒ g ℓ' E₁ L₁ hne hy h₁ hexit _ =>
+    subst henv
+    obtain ⟨hcl, -, -⟩ := htail
+    rw [substProc, substProc_closed_id hcl]
+    by_cases hz : y = z
+    · subst hz
+      simp only [LoopEnv.bind, if_true, Option.some.injEq] at hy
+      subst hy
+      simp only [substProc, beq_self_eq_true, if_true]
+      have hne' : ℓ_h ≠ ℓₒ := by
+        cases hmu env with
+        | mu hne _ => exact hne
+        | eps hne _ _ _ _ => exact hne
+      refine ⟨fun ℓ => L₁ ℓ ∨ L_h ℓ, .seq hne hne' (h₁.env_any hcl) (hmu env) hown_h hexit
+        (fun _ => Iff.rfl), fun _ h => Or.inl h, fun _ h => h⟩
+    · have hz' : ¬ (y == z) := by simpa [beq_iff_eq] using hz
+      simp only [substProc, hz']
+      simp only [LoopEnv.bind, if_neg (Ne.symm hz)] at hy
+      exact ⟨_, .seq_rvar hne hy (h₁.env_any hcl) hexit, fun _ h => h, fun _ h => Or.inl h⟩
   | @mu env₁ z ρ ℓᵢ ℓₒ E L hne hbody ih =>
     subst henv
     by_cases hz : y = z
@@ -917,13 +976,15 @@ theorem Located.exit_not_mem {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L}
   | default hne _ _ _ _ _ hL ih₁ ih₂ ih_d =>
     rw [hL]; rintro (h | h | h | h) <;> [exact hne h.symm; exact ih₁ h; exact ih₂ h; exact ih_d h]
   | seq _ _ _ _ _ hexit hL _ ih₂ => rw [hL]; rintro (h | h) <;> [exact hexit h; exact ih₂ h]
-  | seq_done _ _ _ ih₂ => exact ih₂
+  | seq_skipL _ _ ih₂ => exact ih₂
+  | seq_skipR _ _ ih₁ => exact ih₁
+  | seq_rvar _ _ _ hexit => exact hexit
   | mu _ _ ih => exact ih
 
-/-- The start is in the footprint, unless the term is a `Skip` at its exit. -/
+/-- The start is in the footprint, unless the term is skip-like at its exit. -/
 theorem Located.start_mem {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L}
     (h : Located G env ρ ℓᵢ ℓₒ g E L) (hwf : choicesWf ρ ∨ branchWf ρ) :
-    L ℓᵢ ∨ (ρ = .skip ∧ ℓᵢ = ℓₒ ∧ g = none ∧ E = []) := by
+    L ℓᵢ ∨ (ρ.isSkip = true ∧ ℓᵢ = ℓₒ ∧ g = none ∧ E = []) := by
   induction h with
   | skip _ _ hL => exact Or.inl ((hL _).mpr rfl)
   | skip_here _ => exact Or.inr ⟨rfl, rfl, rfl, rfl⟩
@@ -940,9 +1001,9 @@ theorem Located.start_mem {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L}
     · cases g <;> simp [pendGuard] at hg
   | @extChoice _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ hL ih₁ _ =>
     have hb : branchWf ρ₁ ∧ branchWf ρ₂ := hwf.elim (fun h => ⟨h.1, h.2.1⟩) id
-    rcases ih₁ (Or.inr hb.1) with h | ⟨rfl, -⟩
+    rcases ih₁ (Or.inr hb.1) with h | ⟨hs, -⟩
     · exact Or.inl ((hL _).mpr (Or.inl h))
-    · exact absurd hb.1 (by simp [branchWf])
+    · exact absurd hb.1 (Proc.isSkip_not_branchWf _ hs)
   | default_skip _ _ _ _ hL _ _ => exact Or.inl ((hL _).mpr (Or.inl rfl))
   | default _ _ _ _ _ _ hL _ _ _ => exact Or.inl ((hL _).mpr (Or.inl rfl))
   | @seq _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ hne _ _ _ _ _ hL ih₁ _ =>
@@ -950,9 +1011,19 @@ theorem Located.start_mem {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L}
     rcases ih₁ (Or.inl hwf'.1) with h | ⟨-, h, -⟩
     · exact Or.inl ((hL _).mpr (Or.inl h))
     · exact absurd h hne
-  | @seq_done _ ρ₂ _ _ _ _ hne _ _ ih₂ =>
-    have hwf' : choicesWf (.seq .skip ρ₂) := hwf.elim id (fun h => h.elim)
-    rcases ih₂ (Or.inl hwf'.2) with h | ⟨-, h, -⟩
+  | @seq_skipL _ ρ₁ ρ₂ _ _ _ _ _ hs _ ih₂ =>
+    have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
+    rcases ih₂ (Or.inl hwf'.2) with h | ⟨hs₂, h, hg, hE⟩
+    · exact Or.inl h
+    · exact Or.inr ⟨by simp [Proc.isSkip, hs, hs₂], h, hg, hE⟩
+  | @seq_skipR _ ρ₁ ρ₂ _ _ _ _ _ hs _ ih₁ =>
+    have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
+    rcases ih₁ (Or.inl hwf'.1) with h | ⟨hs₁, h, hg, hE⟩
+    · exact Or.inl h
+    · exact Or.inr ⟨by simp [Proc.isSkip, hs, hs₁], h, hg, hE⟩
+  | @seq_rvar _ ρ₁ _ _ _ _ _ _ _ hne _ _ _ ih₁ =>
+    have hwf' : choicesWf (.seq ρ₁ (.rvar _)) := hwf.elim id (fun h => h.elim)
+    rcases ih₁ (Or.inl hwf'.1) with h | ⟨-, h, -⟩
     · exact Or.inl h
     · exact absurd h hne
   | @mu _ y ρ _ _ _ _ hne _ ih =>
@@ -961,10 +1032,11 @@ theorem Located.start_mem {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L}
     · exact Or.inl h
     · exact absurd h hne
 
-/-- A term located at its own exit is a `Skip` that has just fired. -/
+/-- A term located at its own exit is skip-like: a `Skip` that has just fired,
+    possibly under a `;` whose other operand is skip-like too. -/
 theorem Located.at_exit_skip {G : Ccfg} {env ρ ℓ g E L}
     (h : Located G env ρ ℓ ℓ g E L) (hwf : choicesWf ρ ∨ branchWf ρ) :
-    ρ = .skip ∧ g = none ∧ E = [] := by
+    ρ.isSkip = true ∧ g = none ∧ E = [] := by
   rcases h.start_mem hwf with hs | ⟨h₁, -, h₃, h₄⟩
   · exact absurd hs h.exit_not_mem
   · exact ⟨h₁, h₃, h₄⟩
