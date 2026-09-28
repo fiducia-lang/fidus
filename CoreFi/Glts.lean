@@ -12,12 +12,20 @@ Composition, Table tab:sos-compose).
 
 `⟨ (ρ_p, σ_p)_p , Γ ⟩` — each PD contributes a process term and local store;
 the channel-buffer view `γ_p` is **not stored**: it is `Γ` at the moment a
-step runs (`localStateOf`), and the step's result view is written back as the
+step runs (`invocationState`), and the step's result view is written back as the
 new `Γ` (`setLocalFrom`). (G-Coh) therefore holds by construction.
+
+## Invocations (MK-Restart)
+
+A PD's process is the residual of its current invocation of `notified`. When
+that residual is `terminated` the PD has returned to the kernel, and its next
+step is the first step of a fresh run of its body (`GlobalState.invocation`):
+the kernel's re-invocation, folded into the next event as Σ_g has no silent
+label. Initially every PD is parked this way, its residual `Skip`.
 
 ## Rules
 
-* **Ileave** — lift *any* local step of one PD: a computation event, or an
+* **Ileave** — lift *any* local step of one PD's invocation: a computation event, or an
   asynchronous Send/Loss/Recv (the buffer logic is already discharged in the
   local rule over the view `Γ`). The global label erases the guard and
   qualifies a computation event by its PD (`liftLabel`), so the per-PD
@@ -59,6 +67,61 @@ structure GlobalState where
 /-- The local state of PD `p`, synthesised with `Γ` as its channel view. -/
 def GlobalState.localStateOf (gs : GlobalState) (p : PDId) : LocalState :=
   ⟨gs.proc p, gs.store p, gs.chan⟩
+
+/-- The notified body of PD `p`, or `Skip` if undeclared. -/
+def bodyOf (prog : Program) (p : PDId) : Proc :=
+  (prog.orchestrations.lookup p).map (·.notifiedBody) |>.getD .skip
+
+open Classical in
+/-- **MK-Restart.** The invocation PD `p` is in: its residual, or — when that
+    has terminated, the PD having returned to the kernel — a fresh run of its
+    notified body. The restart is no step of its own (Σ_g has no silent
+    label): it is folded into the next step of the fresh body, as the kernel
+    folds the re-invocation into the next notification. -/
+noncomputable def GlobalState.invocation (prog : Program) (gs : GlobalState) (p : PDId) : Proc :=
+  if terminated prog.capacity (gs.store p) gs.chan (gs.proc p) then bodyOf prog p
+  else gs.proc p
+
+/-- The local state of `p`'s invocation, with `Γ` as its channel view. -/
+noncomputable def GlobalState.invocationState (prog : Program) (gs : GlobalState) (p : PDId) :
+    LocalState :=
+  ⟨gs.invocation prog p, gs.store p, gs.chan⟩
+
+theorem GlobalState.invocation_of_terminated {prog : Program} {gs : GlobalState} {p : PDId}
+    (ht : terminated prog.capacity (gs.store p) gs.chan (gs.proc p)) :
+    gs.invocation prog p = bodyOf prog p := by
+  simp [GlobalState.invocation, ht]
+
+theorem GlobalState.invocation_of_not_terminated {prog : Program} {gs : GlobalState} {p : PDId}
+    (ht : ¬ terminated prog.capacity (gs.store p) gs.chan (gs.proc p)) :
+    gs.invocation prog p = gs.proc p := by
+  simp [GlobalState.invocation, ht]
+
+/-- The two shapes of an invocation. -/
+theorem GlobalState.invocation_cases (prog : Program) (gs : GlobalState) (p : PDId) :
+    (terminated prog.capacity (gs.store p) gs.chan (gs.proc p) ∧
+      gs.invocation prog p = bodyOf prog p) ∨
+    (¬ terminated prog.capacity (gs.store p) gs.chan (gs.proc p) ∧
+      gs.invocation prog p = gs.proc p) := by
+  by_cases ht : terminated prog.capacity (gs.store p) gs.chan (gs.proc p)
+  · exact Or.inl ⟨ht, gs.invocation_of_terminated ht⟩
+  · exact Or.inr ⟨ht, gs.invocation_of_not_terminated ht⟩
+
+/-- An invocation is never terminated once the body is not: a terminated
+    residual restarts. -/
+theorem GlobalState.invocation_not_terminated {prog : Program} {gs : GlobalState} {p : PDId}
+    (hbody : ¬ terminated prog.capacity (gs.store p) gs.chan (bodyOf prog p)) :
+    ¬ terminated prog.capacity (gs.store p) gs.chan (gs.invocation prog p) := by
+  rcases gs.invocation_cases prog p with ⟨_, h⟩ | ⟨ht, h⟩ <;> rw [h]
+  · exact hbody
+  · exact ht
+
+@[simp] theorem GlobalState.invocationState_proc (prog : Program) (gs : GlobalState) (p : PDId) :
+    (gs.invocationState prog p).proc = gs.invocation prog p := rfl
+@[simp] theorem GlobalState.invocationState_store (prog : Program) (gs : GlobalState) (p : PDId) :
+    (gs.invocationState prog p).store = gs.store p := rfl
+@[simp] theorem GlobalState.invocationState_view (prog : Program) (gs : GlobalState) (p : PDId) :
+    (gs.invocationState prog p).view = gs.chan := rfl
 
 /-- Write back a local step's result `sp' = ⟨ρ', σ', Γ'⟩`: update `p`'s process
     and store, and set the global `Γ` to the step's result view (`Γ ⊕ γ'^p` in
@@ -182,25 +245,28 @@ theorem liftLabel_eq_recv {p : PDId} {l : LocalLabel} {c : ChanId} {v : Val}
 inductive GlobalTr (prog : Program) (env : FnEnv) :
     GlobalState → GlobalLabel → GlobalState → Prop where
 
-  /-- **Ileave**: lift any local step of one PD, read against the current `Γ`;
-      the result view is written back, the guard is erased from the label and
-      a computation event is qualified by its PD. -/
+  /-- **Ileave**: lift any local step of one PD's invocation, read against the
+      current `Γ`; the result view is written back, the guard is erased from
+      the label and a computation event is qualified by its PD. With the
+      invocation of a terminated residual being a fresh body, this is also
+      MK-Restart. -/
   | ileave {p : PDId} {l : LocalLabel} {sp' : LocalState} {gs : GlobalState}
-      (h : LocalTr env prog.capacity (gs.localStateOf p) l sp') :
+      (h : LocalTr env prog.capacity (gs.invocationState prog p) l sp') :
       GlobalTr prog env gs (liftLabel p l) (gs.setLocalFrom p sp')
 
   /-- **G-Sync**: synchronous rendezvous. Both endpoints of a declared sync
       channel simultaneously offer the send and the receive — readiness is
       matched on the *terms* (`SendOffer`/`RecvOffer`), since sync channels
       have no buffer (`c ∉ dom Γ`). The label is the rendezvous event `c.v`;
-      `Γ` is unchanged (offers preserve the view). -/
+      `Γ` is unchanged (offers preserve the view). A parked PD offers what
+      its fresh body offers (its invocation). -/
   | gSync {c : ChanId} {ch : Chan} {v : Val} {ss' sr' : LocalState}
       {gs : GlobalState}
       (hch : prog.channels.lookup c = some ch) (hkind : ch.kind = .sync)
       (hΓ : gs.chan.lookup c = none)
       (hne : ch.sender ≠ ch.receiver)
-      (hs : SendOffer env prog.capacity (gs.localStateOf ch.sender) c v ss')
-      (hr : RecvOffer env prog.capacity (gs.localStateOf ch.receiver) c v sr') :
+      (hs : SendOffer env prog.capacity (gs.invocationState prog ch.sender) c v ss')
+      (hr : RecvOffer env prog.capacity (gs.invocationState prog ch.receiver) c v sr') :
       GlobalTr prog env gs (.sync c v)
         ((gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr')
 
@@ -209,10 +275,10 @@ open Cslib in
 def globalLTS (prog : Program) (env : FnEnv) : LTS GlobalState GlobalLabel :=
   ⟨GlobalTr prog env⟩
 
-/-- A local step of any PD is a global transition. -/
+/-- A local step of any PD's invocation is a global transition. -/
 theorem globalTr_of_localTr {prog : Program} {env : FnEnv} {gs : GlobalState}
     {p : PDId} {l : LocalLabel} {sp' : LocalState}
-    (h : LocalTr env prog.capacity (gs.localStateOf p) l sp') :
+    (h : LocalTr env prog.capacity (gs.invocationState prog p) l sp') :
     GlobalTr prog env gs (liftLabel p l) (gs.setLocalFrom p sp') :=
   .ileave h
 
@@ -223,14 +289,12 @@ theorem globalTr_of_localTr {prog : Program} {env : FnEnv} {gs : GlobalState}
 /-- Post-constructor local stores, one per PD (the store after `init` runs). -/
 abbrev InitStoreFn := PDId → LocalStore
 
-/-- Initial global configuration: each PD runs its grammar-derived handler
-    `pd.handler = μX.(ρ_notified; X)` over its post-constructor store; channel
-    buffers start at `Γ₀` (possibly non-empty if constructors enqueue). -/
-def initGlobalState (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) :
-    GlobalState where
-  proc  := fun p => match prog.orchestrations.lookup p with
-                    | some pd => pd.handler
-                    | none    => .skip
+/-- Initial global configuration: every PD is parked, its residual `Skip`,
+    so its first step is its body's (MK-Restart); the stores are the
+    post-constructor ones and channel buffers start at `Γ₀` (possibly
+    non-empty if constructors enqueue). -/
+def initGlobalState (initStore : InitStoreFn) (Γ₀ : ChanState) : GlobalState where
+  proc  := fun _ => .skip
   store := initStore
   chan  := Γ₀
 

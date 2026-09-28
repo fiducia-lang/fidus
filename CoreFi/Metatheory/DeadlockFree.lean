@@ -27,11 +27,11 @@ PDs.
    on an entry-less channel (`waitsOnSend`, a blocked rendezvous sender).
    Buffered sends never block; the blocking primitives are an empty-buffer
    receive and a bufferless send.
-2. **Handler shape** (`HandlerShaped`): at every reachable state a declared
-   PD's process is `handler` or `k ; handler` with `LocalWf k`. The wrapper
-   `μX.(body; X)` is exempt from `recGuarded`, so its shape is tracked
-   explicitly; a handler PD is never `terminated`, and at the loop head the
-   fresh body is receive-headed.
+2. **The invocation** (`DFInv`, `GlobalState.invocation`): at every reachable
+   state a declared PD's residual satisfies the `LocalWf` bundle
+   (`SubjectReduction`), and so does its invocation — the residual, or the
+   fresh body once the residual has terminated (MK-Restart). An invocation is
+   never `terminated`: a fresh body is receive-headed.
 3. **Channel-mention invariant** (`MentionsBounded`): runtime processes
    mention only channels their declared body mentions, so a wait certifies
    declaredness (`ChanUsageWf`) and the channel's kind is read off the buffer
@@ -464,7 +464,7 @@ theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView
       · exact Or.inr (Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact hw', hn⟩))
 
 -- ───────────────────────────────────────────────────────────────────
--- The handler wrapper: shape, non-termination, steps, offers
+-- The invocation: bundle, mentions, non-termination, steps, waits
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The body's `LocalWf` bundle, from the `WellFormed` by-construction facts. -/
@@ -474,155 +474,81 @@ theorem WellFormed.bodyWf {prog : Program} (hwf : WellFormed prog) {p : PDId}
   ⟨hwf.notifiedClosed p pd hpd, hwf.notifiedGuarded p pd hpd,
    hwf.notifiedMusClosed p pd hpd, hwf.wf3 p pd hpd⟩
 
-/-- Unfolding the handler wrapper substitutes the loop back for its variable;
-    the (closed) body is untouched. -/
-theorem wrapper_unfold {B : Proc} (hc : B.closed) (x : Var) :
-    substProc x (.mu x (.seq B (.rvar x))) (.seq B (.rvar x))
-      = .seq B (.mu x (.seq B (.rvar x))) := by
-  simp [substProc, substProc_closed_id hc]
+theorem bodyOf_eq {prog : Program} {p : PDId} {pd : Orchestration}
+    (hpd : prog.orchestrations.lookup p = some pd) :
+    bodyOf prog p = pd.notifiedBody := by
+  simp [bodyOf, hpd]
 
-/-- A handler is never `terminated`: its `rvar` tail never terminates — a
-    declared PD never retires, it loops. -/
-theorem handler_not_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
-    {pd : Orchestration} : ¬ terminated N σ γ pd.handler := by
-  simp [Orchestration.handler, terminated]
+theorem exists_orchestration_of_mem_pds {prog : Program} {p : PDId} (hp : p ∈ prog.pds) :
+    ∃ pd, prog.orchestrations.lookup p = some pd :=
+  Finmap.mem_iff.mp (Finmap.mem_keys.mp hp)
 
-/-- The handler's enabled transitions are its (fresh) body's: the `rvar` tail
-    contributes none. -/
-theorem canStep_handler {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
-    {pd : Orchestration} : canStep N σ γ pd.handler ↔ canStep N σ γ pd.notifiedBody := by
-  simp [Orchestration.handler, canStep]
+/-- Runtime channel usage is bounded by the declared body's. -/
+def MentionsBounded (prog : Program) (p : PDId) (ρ : Proc) : Prop :=
+  (∀ c, mentionsSend c ρ → mentionsSend c (bodyOf prog p)) ∧
+  (∀ c, mentionsRecv c ρ → mentionsRecv c (bodyOf prog p))
 
-/-- A ready receive-offer of the fresh body is one of the handler. -/
-theorem waitsOn_handler {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
-    {pd : Orchestration} {c : ChanId} (h : waitsOn N σ γ pd.notifiedBody c) :
-    waitsOn N σ γ pd.handler c := by
-  simpa [Orchestration.handler, waitsOn] using h
+/-- The deadlock-freedom runtime invariant: every declared PD's residual
+    satisfies the `LocalWf` bundle, with body-bounded channel mentions. -/
+def DFInv (prog : Program) (gs : GlobalState) : Prop :=
+  ∀ p ∈ prog.pds, LocalWf (gs.proc p) ∧ MentionsBounded prog p (gs.proc p)
 
-/-- Every step of a handler enters its body: the target is `k' ; handler` with
-    `LocalWf k'` (the fresh body is receive-headed, hence not terminated, so
-    the step cannot skip it into the `rvar` tail). -/
-theorem handler_step {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore}
-    {γ : ChanView} {l : LocalLabel} {s' : LocalState} {pd : Orchestration}
-    (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
-    (h : LocalTr env N ⟨pd.handler, σ, γ⟩ l s') :
-    ∃ k', s'.proc = .seq k' pd.handler ∧ LocalWf k' := by
-  rw [Orchestration.handler] at h
-  cases h with
-  | muUnfold hst =>
-      rw [wrapper_unfold hbwf.1] at hst
-      cases hst with
-      | seqStep hb =>
-          exact ⟨_, rfl, localWf_step hb hbwf⟩
-      | seqTerm ht _ =>
-          exact absurd ht (recvHeaded_not_terminated _ hrh)
+/-- The bundle of a declared PD's invocation: the residual's, or the body's. -/
+theorem DFInv.invocation_localWf {prog : Program} {gs : GlobalState}
+    (hwf : WellFormed prog) (hdf : DFInv prog gs) {p : PDId} (hp : p ∈ prog.pds) :
+    LocalWf (gs.invocation prog p) := by
+  obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
+  rcases gs.invocation_cases prog p with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [h]
+  · rw [bodyOf_eq hpd]; exact hwf.bodyWf hpd
+  · exact (hdf p hp).1
 
-/-- An enabled body yields a handler step (unfold, then run the body). -/
-theorem handler_localTr_of_canStep {env : FnEnv} {N : ChanId → ℕ}
-    {σ : LocalStore} {γ : ChanView} {pd : Orchestration}
-    (hbwf : LocalWf pd.notifiedBody)
-    (hc : canStep N σ γ pd.notifiedBody) :
-    ∃ l s', LocalTr env N ⟨pd.handler, σ, γ⟩ l s' := by
-  have hg := recGuarded_of_closed_allMuGuarded _ hbwf.1 hbwf.2.1
-  obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ :=
-    localTr_of_canStep (env := env) _ hg hbwf.2.2.1 hc
-  refine ⟨l, ⟨.seq ρ' pd.handler, σ', γ'⟩, ?_⟩
-  rw [Orchestration.handler]
-  exact .muUnfold (by rw [wrapper_unfold hbwf.1]; exact .seqStep hstep)
+/-- The mentions of an invocation are bounded by the body's. -/
+theorem DFInv.invocation_mentionsBounded {prog : Program} {gs : GlobalState}
+    (hdf : DFInv prog gs) {p : PDId} (hp : p ∈ prog.pds) :
+    MentionsBounded prog p (gs.invocation prog p) := by
+  rcases gs.invocation_cases prog p with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [h]
+  · exact ⟨fun _ h => h, fun _ h => h⟩
+  · exact (hdf p hp).2
 
--- ───────────────────────────────────────────────────────────────────
--- Handler-shaped runtime processes
--- ───────────────────────────────────────────────────────────────────
+/-- A declared PD's invocation is never `terminated`: a terminated residual
+    restarts, and the fresh body is receive-headed. -/
+theorem WellFormed.invocation_not_terminated {prog : Program} {gs : GlobalState}
+    (hwf : WellFormed prog) {p : PDId} (hp : p ∈ prog.pds) :
+    ¬ terminated prog.capacity (gs.store p) gs.chan (gs.invocation prog p) := by
+  obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
+  refine gs.invocation_not_terminated ?_
+  rw [bodyOf_eq hpd]
+  exact recvHeaded_not_terminated _ (hwf.recvHeadedBodies p pd hpd)
 
-/-- The runtime shape of a declared PD's process: the handler itself (loop
-    head) or a body remnant sequenced before it, with the remnant satisfying
-    the `LocalWf` bundle. The bundle cannot be stated of the whole term — the
-    wrapper's seq-right `rvar` is exempt from `recGuarded` — so the shape is
-    tracked explicitly and `SubjectReduction` supplies the remnant's bundle. -/
-def HandlerShaped (prog : Program) (p : PDId) (ρ : Proc) : Prop :=
-  ∃ pd, prog.orchestrations.lookup p = some pd ∧
-    (ρ = pd.handler ∨ ∃ k, ρ = .seq k pd.handler ∧ LocalWf k)
+/-- A `canStep`-enabled invocation has an actual local step (agreement,
+    `localTr_of_canStep`, which needs the bundle). -/
+theorem DFInv.invocation_localTr_of_canStep {prog : Program} {env : FnEnv} {gs : GlobalState}
+    (hwf : WellFormed prog) (hdf : DFInv prog gs) {p : PDId} (hp : p ∈ prog.pds)
+    (hc : canStep prog.capacity (gs.store p) gs.chan (gs.invocation prog p)) :
+    ∃ l s', LocalTr env prog.capacity (gs.invocationState prog p) l s' := by
+  have hk := hdf.invocation_localWf hwf hp
+  exact localTr_of_canStep _ (recGuarded_of_closed_allMuGuarded _ hk.1 hk.2.1) hk.2.2.1 hc
 
-/-- A handler-shaped process is never `terminated` (its handler tail isn't). -/
-theorem HandlerShaped.not_terminated {prog : Program} {p : PDId} {ρ : Proc}
-    {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
-    (hs : HandlerShaped prog p ρ) : ¬ terminated N σ γ ρ := by
-  obtain ⟨pd, _, hshape⟩ := hs
-  rcases hshape with rfl | ⟨k, rfl, _⟩
-  · exact handler_not_terminated
-  · intro ht
-    rw [terminated] at ht
-    exact handler_not_terminated ht.2
-
-/-- Handler shape is preserved by every local step. -/
-theorem handlerShaped_step {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
-    {p : PDId} {s s' : LocalState} {l : LocalLabel}
-    (hwf : WellFormed prog)
-    (h : LocalTr env N s l s')
-    (hs : HandlerShaped prog p s.proc) :
-    HandlerShaped prog p s'.proc := by
-  obtain ⟨ρ, σ, γ⟩ := s
-  obtain ⟨pd, hpd, hshape⟩ := hs
-  have hbwf := hwf.bodyWf hpd
-  have hrh := hwf.recvHeadedBodies p pd hpd
-  rcases hshape with heq | ⟨k, heq, hk⟩ <;> subst heq
-  · obtain ⟨k', hk', hwk'⟩ := handler_step hbwf hrh h
-    exact ⟨pd, hpd, Or.inr ⟨k', hk', hwk'⟩⟩
-  · cases h with
-    | seqStep hb =>
-        exact ⟨pd, hpd, Or.inr ⟨_, rfl, localWf_step hb hk⟩⟩
-    | seqTerm ht hb =>
-        obtain ⟨k', hk', hwk'⟩ := handler_step hbwf hrh hb
-        exact ⟨pd, hpd, Or.inr ⟨k', hk', hwk'⟩⟩
-
-/-- A `canStep`-enabled handler-shaped process has an actual local step: the
-    remnant's steps come from agreement (`localTr_of_canStep`, which needs the
-    bundle the shape carries); the loop-head's from unfolding into the body. -/
-theorem shaped_localTr_of_canStep {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
-    {p : PDId} {ρ : Proc} {σ : LocalStore} {γ : ChanView}
-    (hwf : WellFormed prog) (hs : HandlerShaped prog p ρ)
-    (hc : canStep N σ γ ρ) :
-    ∃ l s', LocalTr env N ⟨ρ, σ, γ⟩ l s' := by
-  obtain ⟨pd, hpd, hshape⟩ := hs
-  have hbwf := hwf.bodyWf hpd
-  rcases hshape with rfl | ⟨k, rfl, hk⟩
-  · exact handler_localTr_of_canStep hbwf (canStep_handler.mp hc)
-  · rw [canStep] at hc
-    rcases hc with hck | ⟨htk, hcH⟩
-    · obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep k
-        (recGuarded_of_closed_allMuGuarded k hk.1 hk.2.1) hk.2.2.1 hck
-      exact ⟨l, _, .seqStep hstep⟩
-    · obtain ⟨l, s', hstep⟩ := handler_localTr_of_canStep hbwf (canStep_handler.mp hcH)
-      exact ⟨l, s', .seqTerm htk hstep⟩
-
-/-- A quiet handler-shaped process waits on some channel — either a ready
-    receive-offer, or a ready send-offer on an entry-less (declared sync)
-    channel: the remnant's trichotomy cannot land on `canStep` (quiet) and its
-    `terminated` case falls through to the loop head, whose fresh body is
-    receive-headed. -/
-theorem shaped_waits {prog : Program} {N : ChanId → ℕ}
-    {p : PDId} {ρ : Proc} {σ : LocalStore} {γ : ChanView}
-    (hwf : WellFormed prog) (hs : HandlerShaped prog p ρ)
-    (hnc : ¬ canStep N σ γ ρ)
-    (hsb : ∀ c, mentionsSend c ρ →
-      (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none) :
-    (∃ c, waitsOn N σ γ ρ c) ∨
-      (∃ c, waitsOnSend N σ γ ρ c ∧ γ.lookup c = none) := by
-  obtain ⟨pd, hpd, hshape⟩ := hs
-  have hrh := hwf.recvHeadedBodies p pd hpd
-  rcases hshape with rfl | ⟨k, rfl, hk⟩
-  · obtain ⟨c, hw⟩ := recvHeaded_waits (N := N) (σ := σ) (γ := γ) _ hrh
-    exact Or.inl ⟨c, waitsOn_handler hw⟩
-  · have hsbk : ∀ c, mentionsSend c k →
-        (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
-      fun c hc => hsb c (Or.inl hc)
-    rcases blocked_trichotomy k (recGuarded_of_closed_allMuGuarded k hk.1 hk.2.1)
-        hk.2.2.2 hsbk with hck | htk | ⟨c, hw⟩ | ⟨c, hw, hn⟩
-    · exact absurd (by rw [canStep]; exact Or.inl hck) hnc
-    · obtain ⟨c, hw⟩ := recvHeaded_waits (N := N) (σ := σ) (γ := γ) _ hrh
-      exact Or.inl ⟨c, by rw [waitsOn]; exact Or.inr ⟨htk, waitsOn_handler hw⟩⟩
-    · exact Or.inl ⟨c, by rw [waitsOn]; exact Or.inl hw⟩
-    · exact Or.inr ⟨c, by rw [waitsOnSend]; exact Or.inl hw, hn⟩
+/-- A quiet invocation waits on some channel — a ready receive-offer, or a
+    ready send-offer on an entry-less (declared sync) channel: the trichotomy
+    cannot land on `canStep` (quiet) nor on `terminated` (an invocation never
+    is). -/
+theorem DFInv.invocation_waits {prog : Program} {gs : GlobalState}
+    (hwf : WellFormed prog) (hdf : DFInv prog gs) {p : PDId} (hp : p ∈ prog.pds)
+    (hnc : ¬ canStep prog.capacity (gs.store p) gs.chan (gs.invocation prog p))
+    (hsb : ∀ c, mentionsSend c (gs.invocation prog p) →
+      (∃ q, gs.chan.lookup c = some q ∧ q.length ≤ prog.capacity c) ∨
+        gs.chan.lookup c = none) :
+    (∃ c, waitsOn prog.capacity (gs.store p) gs.chan (gs.invocation prog p) c) ∨
+      (∃ c, waitsOnSend prog.capacity (gs.store p) gs.chan (gs.invocation prog p) c ∧
+        gs.chan.lookup c = none) := by
+  have hk := hdf.invocation_localWf hwf hp
+  rcases blocked_trichotomy _ (recGuarded_of_closed_allMuGuarded _ hk.1 hk.2.1) hk.2.2.2 hsb
+      with hc | ht | ⟨c, hw⟩ | ⟨c, hw, hn⟩
+  · exact absurd hc hnc
+  · exact absurd ht (hwf.invocation_not_terminated hp)
+  · exact Or.inl ⟨c, hw⟩
+  · exact Or.inr ⟨c, hw, hn⟩
 
 -- ───────────────────────────────────────────────────────────────────
 -- Channel mentions: substitution and backwards preservation
@@ -706,45 +632,6 @@ theorem localTr_mentions_back {env : FnEnv} {N : ChanId → ℕ} {P : Evt → Pr
       rcases mentions_substProc ρ (ih hc) with h | h
       · exact h
       · rw [mentions]; exact h
-
--- ───────────────────────────────────────────────────────────────────
--- The runtime invariant: shape + mentions, along global runs
--- ───────────────────────────────────────────────────────────────────
-
-/-- Runtime channel usage is bounded by the declared body's. -/
-def MentionsBounded (prog : Program) (p : PDId) (ρ : Proc) : Prop :=
-  (∀ c, mentionsSend c ρ → mentionsSend c (bodyOf prog p)) ∧
-  (∀ c, mentionsRecv c ρ → mentionsRecv c (bodyOf prog p))
-
-/-- The deadlock-freedom runtime invariant: every declared PD's process is
-    handler-shaped with body-bounded channel mentions. -/
-def DFInv (prog : Program) (gs : GlobalState) : Prop :=
-  ∀ p ∈ prog.pds, HandlerShaped prog p (gs.proc p) ∧ MentionsBounded prog p (gs.proc p)
-
-theorem bodyOf_eq {prog : Program} {p : PDId} {pd : Orchestration}
-    (hpd : prog.orchestrations.lookup p = some pd) :
-    bodyOf prog p = pd.notifiedBody := by
-  simp [bodyOf, hpd]
-
-/-- The handler's mentions are its body's (the `rvar` tail mentions nothing). -/
-theorem mentions_handler {P : Evt → Prop} {pd : Orchestration} :
-    mentions P pd.handler ↔ mentions P pd.notifiedBody := by
-  simp [Orchestration.handler, mentions]
-
-/-- Shape and mentions carried along an llts run. -/
-theorem shape_mentions_mtr {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
-    {p : PDId} {s s' : LocalState} {μs : List LocalLabel}
-    (hwf : WellFormed prog)
-    (h : (localLTS env N).MTr s μs s')
-    (hs : HandlerShaped prog p s.proc) (hmb : MentionsBounded prog p s.proc) :
-    HandlerShaped prog p s'.proc ∧ MentionsBounded prog p s'.proc := by
-  induction h with
-  | refl => exact ⟨hs, hmb⟩
-  | @stepL s₁ l s₂ μs' s₃ hstep _ ih =>
-      exact ih (handlerShaped_step hwf hstep hs)
-        ⟨fun c hc => hmb.1 c (localTr_mentions_back hstep hc),
-         fun c hc => hmb.2 c (localTr_mentions_back hstep hc)⟩
-
 
 -- ───────────────────────────────────────────────────────────────────
 -- Sync offers: the DF runtime invariant survives a rendezvous
@@ -907,131 +794,53 @@ theorem recvOffer_mentions_back {env : FnEnv} {N : ChanId → ℕ} {P : Evt → 
       · exact h
       · exact h
 
-/-- Every send offer of a handler enters its body (offer analogue of
-    `handler_step`): the target is `k' ; handler` with `LocalWf k'`. -/
-theorem handler_sendOffer {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore}
-    {γ : ChanView} {c : ChanId} {v : Val} {s' : LocalState} {pd : Orchestration}
-    (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
-    (h : SendOffer env N ⟨pd.handler, σ, γ⟩ c v s') :
-    ∃ k', s'.proc = .seq k' pd.handler ∧ LocalWf k' := by
-  rw [Orchestration.handler] at h
-  cases h with
-  | muUnfold hst =>
-      rw [wrapper_unfold hbwf.1] at hst
-      cases hst with
-      | seqStep hb => exact ⟨_, rfl, localWf_sendOffer' hb hbwf⟩
-      | seqTerm ht _ => exact absurd ht (recvHeaded_not_terminated _ hrh)
-
-theorem handler_recvOffer {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore}
-    {γ : ChanView} {c : ChanId} {v : Val} {s' : LocalState} {pd : Orchestration}
-    (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
-    (h : RecvOffer env N ⟨pd.handler, σ, γ⟩ c v s') :
-    ∃ k', s'.proc = .seq k' pd.handler ∧ LocalWf k' := by
-  rw [Orchestration.handler] at h
-  cases h with
-  | muUnfold hst =>
-      rw [wrapper_unfold hbwf.1] at hst
-      cases hst with
-      | seqStep hb => exact ⟨_, rfl, localWf_recvOffer' hb hbwf⟩
-      | seqTerm ht _ => exact absurd ht (recvHeaded_not_terminated _ hrh)
-
-/-- Handler shape is preserved by firing a send offer. -/
-theorem handlerShaped_sendOffer {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
-    {p : PDId} {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (hwf : WellFormed prog)
-    (h : SendOffer env N s c v s')
-    (hs : HandlerShaped prog p s.proc) :
-    HandlerShaped prog p s'.proc := by
-  obtain ⟨ρ, σ, γ⟩ := s
-  obtain ⟨pd, hpd, hshape⟩ := hs
-  have hbwf := hwf.bodyWf hpd
-  have hrh := hwf.recvHeadedBodies p pd hpd
-  rcases hshape with heq | ⟨k, heq, hk⟩ <;> subst heq
-  · obtain ⟨k', hk', hwk'⟩ := handler_sendOffer hbwf hrh h
-    exact ⟨pd, hpd, Or.inr ⟨k', hk', hwk'⟩⟩
-  · cases h with
-    | seqStep hb =>
-        exact ⟨pd, hpd, Or.inr ⟨_, rfl, localWf_sendOffer' hb hk⟩⟩
-    | seqTerm ht hb =>
-        obtain ⟨k', hk', hwk'⟩ := handler_sendOffer hbwf hrh hb
-        exact ⟨pd, hpd, Or.inr ⟨k', hk', hwk'⟩⟩
-
-theorem handlerShaped_recvOffer {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
-    {p : PDId} {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (hwf : WellFormed prog)
-    (h : RecvOffer env N s c v s')
-    (hs : HandlerShaped prog p s.proc) :
-    HandlerShaped prog p s'.proc := by
-  obtain ⟨ρ, σ, γ⟩ := s
-  obtain ⟨pd, hpd, hshape⟩ := hs
-  have hbwf := hwf.bodyWf hpd
-  have hrh := hwf.recvHeadedBodies p pd hpd
-  rcases hshape with heq | ⟨k, heq, hk⟩ <;> subst heq
-  · obtain ⟨k', hk', hwk'⟩ := handler_recvOffer hbwf hrh h
-    exact ⟨pd, hpd, Or.inr ⟨k', hk', hwk'⟩⟩
-  · cases h with
-    | seqStep hb =>
-        exact ⟨pd, hpd, Or.inr ⟨_, rfl, localWf_recvOffer' hb hk⟩⟩
-    | seqTerm ht hb =>
-        obtain ⟨k', hk', hwk'⟩ := handler_recvOffer hbwf hrh hb
-        exact ⟨pd, hpd, Or.inr ⟨k', hk', hwk'⟩⟩
-
 /-- `DFInv` is preserved by every global transition: `Ileave` moves exactly the
-    stepping PD by one local step, along which shape and mentions are carried;
-    `G-Sync` moves the two endpoints by one offer each. -/
+    stepping PD by one local step of its invocation, which carries the bundle
+    (`localWf_step`) and bounds the mentions (`localTr_mentions_back`); `G-Sync`
+    moves the two endpoints by one offer each. -/
 theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} (hwf : WellFormed prog)
     (h : GlobalTr prog env gs α gs') (hdf : DFInv prog gs) : DFInv prog gs' := by
   cases h with
   | @ileave p₀ l sp' gs hloc =>
-      -- `Ileave` updates exactly the stepping PD, by one local step.
       intro q hq
       by_cases hqp : q = p₀
       · subst hqp
-        obtain ⟨hshape, hmb⟩ := hdf q hq
+        have hmb := hdf.invocation_mentionsBounded hq
         rw [GlobalState.setLocalFrom_proc_self]
-        exact ⟨handlerShaped_step hwf hloc hshape,
+        exact ⟨localWf_step hloc (hdf.invocation_localWf hwf hq),
           fun c hc => hmb.1 c (localTr_mentions_back hloc hc),
           fun c hc => hmb.2 c (localTr_mentions_back hloc hc)⟩
       · rw [gs.setLocalFrom_proc_ne sp' hqp]
         exact hdf q hq
   | @gSync c ch v ss' sr' gs hch hkind hΓ hne hs hr =>
-      -- A rendezvous updates exactly the two endpoints, each via an offer.
       intro q hq
       by_cases hqr : q = ch.receiver
       · subst hqr
+        have hmb := hdf.invocation_mentionsBounded hq
         rw [GlobalState.setLocalFrom_proc_self]
-        obtain ⟨hshape, hmb⟩ := hdf _ hq
-        exact ⟨handlerShaped_recvOffer hwf hr hshape,
+        exact ⟨localWf_recvOffer' hr (hdf.invocation_localWf hwf hq),
           fun c' hc' => hmb.1 c' (recvOffer_mentions_back hr hc'),
           fun c' hc' => hmb.2 c' (recvOffer_mentions_back hr hc')⟩
       · rw [(gs.setLocalFrom ch.sender ss').setLocalFrom_proc_ne sr' hqr]
         by_cases hqs : q = ch.sender
         · subst hqs
+          have hmb := hdf.invocation_mentionsBounded hq
           rw [GlobalState.setLocalFrom_proc_self]
-          obtain ⟨hshape, hmb⟩ := hdf _ hq
-          exact ⟨handlerShaped_sendOffer hwf hs hshape,
+          exact ⟨localWf_sendOffer' hs (hdf.invocation_localWf hwf hq),
             fun c' hc' => hmb.1 c' (sendOffer_mentions_back hs hc'),
             fun c' hc' => hmb.2 c' (sendOffer_mentions_back hs hc')⟩
         · rw [gs.setLocalFrom_proc_ne ss' hqs]
           exact hdf q hq
 
-/-- `DFInv` holds at the initial configuration: every declared PD starts at
-    its handler, whose mentions are the body's. -/
+/-- `Skip` satisfies the bundle. -/
+theorem localWf_skip : LocalWf .skip := ⟨trivial, trivial, trivial, trivial⟩
+
+/-- `DFInv` holds at the initial configuration: every PD is parked at `Skip`,
+    which mentions nothing. -/
 theorem dfInv_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) :
-    DFInv prog (initGlobalState prog initStore Γ₀) := by
-  intro p hp
-  obtain ⟨pd, hpd⟩ : ∃ pd, prog.orchestrations.lookup p = some pd :=
-    Finmap.mem_iff.mp (Finmap.mem_keys.mp hp)
-  have hproc : (initGlobalState prog initStore Γ₀).proc p = pd.handler := by
-    simp [initGlobalState, hpd]
-  refine ⟨⟨pd, hpd, Or.inl hproc⟩, ?_, ?_⟩
-  · intro c hc
-    rw [bodyOf_eq hpd]
-    exact mentions_handler.mp (hproc ▸ hc)
-  · intro c hc
-    rw [bodyOf_eq hpd]
-    exact mentions_handler.mp (hproc ▸ hc)
+    DFInv prog (initGlobalState initStore Γ₀) :=
+  fun _ _ => ⟨localWf_skip, fun _ h => h.elim, fun _ h => h.elim⟩
 
 /-- `DFInv` holds at every reachable configuration. -/
 theorem dfInv_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
@@ -1081,20 +890,20 @@ theorem dag_has_sink {α : Type*} [DecidableEq α] {R : α → α → Prop}
 -- Deadlock freedom
 -- ───────────────────────────────────────────────────────────────────
 
-/-- PD `p` is parked on environment channel `c`: it has a ready receive-offer
-    on `c`, `c`'s sender is the (unmodelled) environment, and no message is
+/-- PD `p` is parked on environment channel `c`: its invocation has a ready
+    receive-offer on `c`, `c`'s sender is the (unmodelled) environment, and no message is
     available — the "idle awaiting an interrupt" configuration, distinguished
     from deadlock in thm:deadlock-freedom's conclusion. -/
 def WaitsOnEnv (prog : Program) (gs : GlobalState) (p : PDId) (c : ChanId) : Prop :=
-  waitsOn prog.capacity (gs.store p) gs.chan (gs.proc p) c ∧
+  waitsOn prog.capacity (gs.store p) gs.chan (gs.invocation prog p) c ∧
   prog.envChan c ∧
   ∀ v q', gs.chan.lookup c ≠ some (v :: q')
 
 /-- **Core of thm:deadlock-freedom, independent of the composition.** If every
-    declared PD is *quiet* — none has an enabled local step — then some PD is
-    parked on an environment channel. The argument: every quiet declared PD
-    waits, receive-side with no message available or sync-send-side with no
-    buffer entry (`shaped_waits`); if no receive-wait faces the environment,
+    declared PD is *quiet* — none of their invocations has an enabled local
+    step — then some PD is parked on an environment channel. The argument:
+    every quiet declared PD waits, receive-side with no message available or
+    sync-send-side with no buffer entry (`DFInv.invocation_waits`); if no receive-wait faces the environment,
     every wait yields a `dependsOn` edge inside `pds` — receive-waits point at
     the declared sender, sync send-waits at the declared receiver — and a
     finite edge-total set has a cycle, against Wf2.
@@ -1105,20 +914,20 @@ theorem waitsEnv_of_quiet {prog : Program} {gs : GlobalState}
     (hwf : WellFormed prog) (hne : prog.pds.Nonempty)
     (hinv : Invariants prog prog.capacity gs) (hdf : DFInv prog gs)
     (hquiet : ∀ p ∈ prog.pds,
-      ¬ canStep prog.capacity (gs.store p) gs.chan (gs.proc p)) :
+      ¬ canStep prog.capacity (gs.store p) gs.chan (gs.invocation prog p)) :
     ∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog gs p c := by
   classical
   -- Kind-split send bound: every mentioned send channel is declared
   -- (mention invariant → `ChanUsageWf`); by kind it is either buffered
   -- within capacity (async, ΓBufWf) or entry-less (sync, ΓBufWf's domain
   -- clause).
-  have hsb : ∀ p ∈ prog.pds, ∀ c, mentionsSend c (gs.proc p) →
+  have hsb : ∀ p ∈ prog.pds, ∀ c, mentionsSend c (gs.invocation prog p) →
       (∃ q, gs.chan.lookup c = some q ∧ q.length ≤ prog.capacity c) ∨
       gs.chan.lookup c = none := by
     intro p hp c hc
-    obtain ⟨⟨pd, hpd, _⟩, hmb⟩ := hdf p hp
+    obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
     have hcbody : mentionsSend c pd.notifiedBody := by
-      have := hmb.1 c hc
+      have := (hdf.invocation_mentionsBounded hp).1 c hc
       rwa [bodyOf_eq hpd] at this
     obtain ⟨ch, hch, -⟩ := (hwf.chanUsage p pd hpd).1 c hcbody
     cases hkind : ch.kind with
@@ -1137,19 +946,18 @@ theorem waitsEnv_of_quiet {prog : Program} {gs : GlobalState}
   -- phrasing covers), or on a sync send with no buffer entry — a blocked
   -- rendezvous sender.
   have hwaits : ∀ p ∈ prog.pds,
-      (∃ c, waitsOn prog.capacity (gs.store p) gs.chan (gs.proc p) c ∧
+      (∃ c, waitsOn prog.capacity (gs.store p) gs.chan (gs.invocation prog p) c ∧
         ∀ v q', gs.chan.lookup c ≠ some (v :: q')) ∨
-      (∃ c, waitsOnSend prog.capacity (gs.store p) gs.chan (gs.proc p) c ∧
+      (∃ c, waitsOnSend prog.capacity (gs.store p) gs.chan (gs.invocation prog p) c ∧
         gs.chan.lookup c = none) := by
     intro p hp
-    obtain ⟨hshape, _⟩ := hdf p hp
-    rcases shaped_waits hwf hshape (hquiet p hp) (hsb p hp)
+    rcases hdf.invocation_waits hwf hp (hquiet p hp) (hsb p hp)
         with ⟨c, hw⟩ | ⟨c, hw, hn⟩
     · refine Or.inl ⟨c, hw, fun v q' hlk => hquiet p hp ?_⟩
       exact canStep_of_waitsOn _ c hw ⟨v, q', hlk⟩
     · exact Or.inr ⟨c, hw, hn⟩
   by_cases henv : ∃ p ∈ prog.pds, ∃ c,
-      waitsOn prog.capacity (gs.store p) gs.chan (gs.proc p) c ∧ prog.envChan c
+      waitsOn prog.capacity (gs.store p) gs.chan (gs.invocation prog p) c ∧ prog.envChan c
   · -- Some PD is parked on an environment channel (receiver-side only:
     -- send-waiters never face the environment — `ChanEndpointsWf` puts
     -- every declared receiver inside pds).
@@ -1165,8 +973,8 @@ theorem waitsEnv_of_quiet {prog : Program} {gs : GlobalState}
     push_neg at henv
     have hedge : ∀ p ∈ prog.pds, ∃ q ∈ prog.pds, dependsOn prog p q := by
       intro p hp
-      obtain ⟨_, hmb⟩ := hdf p hp
-      obtain ⟨pd, hpd, _⟩ := (hdf p hp).1
+      have hmb := hdf.invocation_mentionsBounded hp
+      obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
       rcases hwaits p hp with ⟨c, hw, _⟩ | ⟨c, hw, hnone⟩
       · -- Receive-wait: edge p → sender(c).
         have hcbody : mentionsRecv c pd.notifiedBody := by
@@ -1217,9 +1025,7 @@ theorem deadlock_freedom {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
     -- to an `Ileave` step.
     refine Or.inr (waitsEnv_of_quiet hwf hne hinv hdf ?_)
     intro p hp hc
-    obtain ⟨hshape, _⟩ := hdf p hp
-    obtain ⟨l, sp', hstep'⟩ :=
-      shaped_localTr_of_canStep (env := env) hwf hshape hc
+    obtain ⟨l, sp', hstep'⟩ := hdf.invocation_localTr_of_canStep (env := env) hwf hp hc
     exact hstep ⟨_, _, GlobalTr.ileave (p := p) hstep'⟩
 
 /-- Deadlock freedom anchored at the initial configuration. -/
@@ -1227,7 +1033,7 @@ theorem deadlock_freedom_init {prog : Program} {env : FnEnv}
     {initStore : InitStoreFn} {Γ₀ : ChanState} {gs : GlobalState}
     (hwf : WellFormed prog) (hne : prog.pds.Nonempty)
     (hΓ₀ : GammaBufWf prog prog.capacity Γ₀)
-    (hreach : Reachable prog env (initGlobalState prog initStore Γ₀) gs) :
+    (hreach : Reachable prog env (initGlobalState initStore Γ₀) gs) :
     (∃ α gs', GlobalTr prog env gs α gs') ∨
     (∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog gs p c) :=
   deadlock_freedom hwf hne ⟨hΓ₀⟩ (dfInv_init prog initStore Γ₀) hreach
