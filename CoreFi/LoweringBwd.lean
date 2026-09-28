@@ -448,9 +448,9 @@ theorem Located.silent_terminated_via {G : Ccfg} {N : ChanId → ℕ} {σ : Loca
       guardHolds σ γ g ∧ terminated N σ γ ρ ∧ Ccfg.Silent G ℓₒ X σ γ := by
     intro env ρ ℓ ℓₒ g E L h hown hwf ih hs hX
     rcases hs.via with rfl | ⟨e, he, hsrc, hev, hg, hs'⟩
-    · rcases h.start_mem hwf with hst | ⟨rfl, rfl, rfl, -⟩
+    · rcases h.start_mem hwf with hst | ⟨hsk, rfl, rfl, -⟩
       · exact absurd hst hX
-      · exact ⟨trivial, trivial, .refl⟩
+      · exact ⟨trivial, Proc.isSkip_terminated _ hsk, .refl⟩
     · exact ih e (hown e he hsrc) hev hg hs' hX
   induction h with
   | skip hne he hL =>
@@ -523,11 +523,17 @@ theorem Located.silent_terminated_via {G : Ccfg} {N : ChanId → ℕ} {σ : Loca
       (fun h => hX ((hL _).mpr (Or.inr h)))
     refine ⟨hg', ?_, hs₂⟩
     rw [terminated]; exact ⟨ht₁, ht₂⟩
-  | @seq_done _ ρ₂ _ _ _ _ _ _ _ ih₂ =>
+  | @seq_skipL _ ρ₁ ρ₂ _ _ _ _ _ hsk _ ih₂ =>
     intro hwf hcap e he hev hg hs hX
-    obtain ⟨-, ht₂, hs₂⟩ := ih₂ hwf.seq_right hcap e he hev hg hs hX
-    refine ⟨trivial, ?_, hs₂⟩
-    rw [terminated]; exact ⟨trivial, ht₂⟩
+    obtain ⟨hg', ht₂, hs₂⟩ := ih₂ hwf.seq_right hcap e he hev hg hs hX
+    refine ⟨hg', ?_, hs₂⟩
+    rw [terminated]; exact ⟨Proc.isSkip_terminated _ hsk, ht₂⟩
+  | @seq_skipR _ ρ₁ ρ₂ _ _ _ _ _ hsk _ ih₁ =>
+    intro hwf hcap e he hev hg hs hX
+    obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left hcap e he hev hg hs hX
+    refine ⟨hg', ?_, hs₁⟩
+    rw [terminated]; exact ⟨ht₁, Proc.isSkip_terminated _ hsk⟩
+  | seq_rvar => intro hwf; exact (show False from hwf.recG.2).elim
   | @mu _ y ρ _ _ _ _ _ _ ih =>
     intro hwf hcap e he hev hg hs hX
     obtain ⟨-, ht, hs'⟩ := ih hwf.mu_body hcap e he hev hg hs hX
@@ -542,9 +548,9 @@ theorem Located.silent_terminated {G : Ccfg} {N : ChanId → ℕ} {σ : LocalSto
     (hs : Ccfg.Silent G ℓᵢ X σ γ) (hX : ¬ L X) :
     guardHolds σ γ g ∧ terminated N σ γ ρ ∧ Ccfg.Silent G ℓₒ X σ γ := by
   rcases hs.via with rfl | ⟨e, he, hsrc, hev, hg, hs'⟩
-  · rcases h.start_mem hwf.choices with hst | ⟨rfl, rfl, rfl, -⟩
+  · rcases h.start_mem hwf.choices with hst | ⟨hsk, rfl, rfl, -⟩
     · exact absurd hst hX
-    · exact ⟨trivial, trivial, .refl⟩
+    · exact ⟨trivial, Proc.isSkip_terminated _ hsk, .refl⟩
   · exact h.silent_terminated_via hwf hcap e (hown e he hsrc) hev hg hs' hX
 
 -- ───────────────────────────────────────────────────────────────────
@@ -552,11 +558,11 @@ theorem Located.silent_terminated {G : Ccfg} {N : ChanId → ℕ} {σ : LocalSto
 -- ───────────────────────────────────────────────────────────────────
 
 /-- Where a residual sits after a step: located at `ℓ'` (exactly and within the
-    footprint, or as the `Skip` at the exit), or a bare loop variable whose
-    head is `ℓ'`. -/
+    footprint, or skip-like at the exit), or a bare loop variable whose head
+    is `ℓ'`. -/
 def Residual (G : Ccfg) (env : LoopEnv) (ρ' : Proc) (ℓ' ℓₒ : ℕ) (L : ℕ → Prop) : Prop :=
   (∃ E' L', Located G env ρ' ℓ' ℓₒ none E' L' ∧ (∀ ℓ, L' ℓ → L ℓ) ∧
-    ((G.Owns ℓ' E' ∧ L' ℓ') ∨ (ℓ' = ℓₒ ∧ ρ' = .skip ∧ E' = []))) ∨
+    ((G.Owns ℓ' E' ∧ L' ℓ') ∨ (ℓ' = ℓₒ ∧ ρ'.isSkip = true ∧ E' = []))) ∨
   (∃ z, ρ' = .rvar z ∧ env z = some ℓ')
 
 theorem Residual.mono {G env ρ' ℓ' ℓₒ} {L L₂ : ℕ → Prop} (hsub : ∀ ℓ, L ℓ → L₂ ℓ)
@@ -568,7 +574,7 @@ theorem Residual.mono {G env ρ' ℓ' ℓₒ} {L L₂ : ℕ → Prop} (hsub : �
 /-- A residual of a closed term is located. -/
 theorem Residual.closed {G ρ' ℓ' ℓₒ L} (h : Residual G (fun _ => none) ρ' ℓ' ℓₒ L) :
     ∃ E' L', Located G (fun _ => none) ρ' ℓ' ℓₒ none E' L' ∧ (∀ ℓ, L' ℓ → L ℓ) ∧
-      ((G.Owns ℓ' E' ∧ L' ℓ') ∨ (ℓ' = ℓₒ ∧ ρ' = .skip ∧ E' = [])) := by
+      ((G.Owns ℓ' E' ∧ L' ℓ') ∨ (ℓ' = ℓₒ ∧ ρ'.isSkip = true ∧ E' = [])) := by
   rcases h with h | ⟨z, _, hz⟩
   · exact h
   · simp at hz
@@ -658,9 +664,9 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     simp only [List.mem_singleton] at he; subst he
     have hwfk : choicesWf k := hwf.choices.elim id id
     have hres : Residual G env k ℓ'' ℓₒ L := by
-      rcases hk.start_mem (Or.inl hwfk) with hst' | ⟨rfl, rfl, -, rfl⟩
+      rcases hk.start_mem (Or.inl hwfk) with hst' | ⟨hsk, rfl, -, rfl⟩
       · exact Or.inl ⟨E', L', hk, fun ℓ hℓ => (hL _).mpr (Or.inr hℓ), Or.inl ⟨hown, hst'⟩⟩
-      · exact Or.inl ⟨_, L', hk, fun ℓ hℓ => (hL _).mpr (Or.inr hℓ), Or.inr ⟨rfl, rfl, rfl⟩⟩
+      · exact Or.inl ⟨_, L', hk, fun ℓ hℓ => (hL _).mpr (Or.inr hℓ), Or.inr ⟨rfl, hsk, rfl⟩⟩
     cases hst with
     | comp hev hg =>
       simp only [Option.some.injEq] at hev; subst hev
@@ -782,7 +788,7 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     rcases hres with ⟨ρ₁', l, hstep, hbase, hr⟩ | ⟨ht₁, hstep_m⟩
     · refine Or.inl ⟨.seq ρ₁' ρ₂, l, .seqStep hstep, hbase, ?_⟩
       rcases hr with ⟨E', L', hloc', hsub, hres'⟩ | ⟨z, rfl, -⟩
-      · rcases hres' with ⟨hown', hL'⟩ | ⟨rfl, rfl, rfl⟩
+      · rcases hres' with ⟨hown', hL'⟩ | ⟨rfl, hsk, rfl⟩
         · have hne₁ : ℓ' ≠ ℓₘ := fun h => h₁.exit_not_mem (h ▸ hsub ℓ' hL')
           refine Or.inl ⟨E', fun ℓ => L' ℓ ∨ L₂ ℓ,
             .seq hne₁ hne' hloc' h₂ hown (fun h => hexit (hsub _ h)) (fun _ => Iff.rfl), ?_,
@@ -791,7 +797,7 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
           rcases hℓ with hℓ | hℓ
           · exact (hL _).mpr (Or.inl (hsub ℓ hℓ))
           · exact (hL _).mpr (Or.inr hℓ)
-        · refine Or.inl ⟨E₂, L₂, .seq_done hne' h₂ hown, fun ℓ hℓ => (hL _).mpr (Or.inr hℓ),
+        · refine Or.inl ⟨E₂, L₂, .seq_skipL hsk h₂, fun ℓ hℓ => (hL _).mpr (Or.inr hℓ),
             Or.inl ⟨hown, ?_⟩⟩
           rcases h₂.start_mem (Or.inl hwf.seq_choices.2) with h | ⟨-, h, -⟩
           · exact h
@@ -808,14 +814,35 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
           hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
       · refine Or.inr ⟨?_, hstep_o⟩
         rw [terminated]; exact ⟨ht₁, ht₂⟩
-  | @seq_done _ ρ₂ ℓₘ ℓₒ E₂ L₂ hne' h₂ hown ih₂ =>
-    intro _ hwf hcap e he hst
-    obtain ⟨-, hres₂⟩ := ih₂ (Or.inl hown) hwf.seq_right hcap e he hst
-    refine ⟨trivial, ?_⟩
+  | @seq_skipL _ ρ₁ ρ₂ ℓᵢ ℓₒ g E₂ L₂ hsk h₂ ih₂ =>
+    intro hexact hwf hcap e he hst
+    have hown : G.Owns ℓᵢ E₂ := hexact.elim id (fun h => h.elim)
+    obtain ⟨hg, hres₂⟩ := ih₂ (Or.inl hown) hwf.seq_right hcap e he hst
+    refine ⟨hg, ?_⟩
+    have ht₁ : terminated N σ γ ρ₁ := Proc.isSkip_terminated _ hsk
     rcases hres₂ with ⟨ρ₂', l, hstep₂, hbase, hr⟩ | ⟨ht₂, hstep_o⟩
-    · exact Or.inl ⟨ρ₂', l, .seqTerm trivial hstep₂, hbase, hr⟩
+    · exact Or.inl ⟨ρ₂', l, .seqTerm ht₁ hstep₂, hbase, hr⟩
     · refine Or.inr ⟨?_, hstep_o⟩
-      rw [terminated]; exact ⟨trivial, ht₂⟩
+      rw [terminated]; exact ⟨ht₁, ht₂⟩
+  | @seq_skipR _ ρ₁ ρ₂ ℓᵢ ℓₒ g E₁ L₁ hsk h₁ ih₁ =>
+    intro hexact hwf hcap e he hst
+    have hown₁ : G.Owns ℓᵢ E₁ := hexact.elim id (fun h => h.elim)
+    obtain ⟨hg, hres⟩ := ih₁ (Or.inl hown₁) hwf.seq_left hcap e he hst
+    refine ⟨hg, ?_⟩
+    rcases hres with ⟨ρ₁', l, hstep, hbase, hr⟩ | ⟨ht₁, hstep_o⟩
+    · refine Or.inl ⟨.seq ρ₁' ρ₂, l, .seqStep hstep, hbase, ?_⟩
+      rcases hr with ⟨E', L', hloc', hsub, hres'⟩ | ⟨z, rfl, -⟩
+      · rcases hres' with ⟨hown', hL'⟩ | ⟨rfl, hsk', rfl⟩
+        · exact Or.inl ⟨E', L', .seq_skipR hsk hloc', hsub, Or.inl ⟨hown', hL'⟩⟩
+        · exact Or.inl ⟨[], L', .seq_skipR hsk hloc', hsub,
+            Or.inr ⟨rfl, by simp [Proc.isSkip, hsk, hsk'], rfl⟩⟩
+      · have hcl : (Proc.rvar z).closed :=
+          (localWf_preserved hstep hwf.tail.1 hwf.guarded.1 hwf.mus.1
+            (Or.inl hwf.seq_choices.1)).1
+        exact (show False from hcl).elim
+    · refine Or.inr ⟨?_, hstep_o⟩
+      rw [terminated]; exact ⟨ht₁, Proc.isSkip_terminated _ hsk⟩
+  | seq_rvar => intro _ hwf; exact (show False from hwf.recG.2).elim
   | @mu env y ρ₀ ℓᵢ ℓₒ E L hne h ih =>
     intro hexact hwf hcap e he hst
     have hown : G.Owns ℓᵢ E := hexact.elim id (fun h => h.elim)
@@ -837,9 +864,9 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
           rcases hdown ℓ hℓ with hh | hh
           · exact hsub ℓ hh
           · exact hh
-        · rcases hres' with ⟨hown', hL'⟩ | ⟨rfl, rfl, rfl⟩
+        · rcases hres' with ⟨hown', hL'⟩ | ⟨rfl, hsk, rfl⟩
           · exact Or.inl ⟨hown', hup _ hL'⟩
-          · exact Or.inr ⟨rfl, rfl, rfl⟩
+          · exact Or.inr ⟨rfl, by rw [substProc_closed_id (Proc.isSkip_closed _ hsk)]; exact hsk, rfl⟩
       · by_cases hzy : y = z
         · subst hzy
           simp only [LoopEnv.bind, if_true, Option.some.injEq] at hz
@@ -848,7 +875,7 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
           refine Or.inl ⟨E, L, Located.mu hne h, fun _ h => h, Or.inl ⟨hown, ?_⟩⟩
           rcases (Located.mu hne h).start_mem hwf.choices with hst' | ⟨h', -⟩
           · exact hst'
-          · cases h'
+          · simp [Proc.isSkip] at h'
         · have hz' : ¬ (y == z) := by simpa [beq_iff_eq] using hzy
           simp only [substProc, hz']
           simp only [LoopEnv.bind, if_neg (Ne.symm hzy)] at hz
