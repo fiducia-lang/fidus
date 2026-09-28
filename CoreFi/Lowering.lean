@@ -10,10 +10,9 @@ function `Proc.lower`, and the fragment it is exact for.
 ## The fragment
 
 The lowering is exact for well-formed bodies (`WellFormed.lean`): tail
-recursion (`Proc.tailRec`, by construction — a named process is called only
-in tail position) and the receive clause of `default` (`Proc.defaultRecvFree`,
-a checked condition beside Wf3's sync clause). Both are fields of
-`WellFormed`; nothing here assumes them.
+recursion (`Proc.tailRec`, part of the grammar fact `Proc.grammatical`) and
+no receive directly under a `default` (`Proc.defaultRecvFree`, a consequence
+of Wf3's default clause `DefaultsLocal`). Nothing here assumes them.
 
 ## The lowering
 
