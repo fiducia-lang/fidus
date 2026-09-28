@@ -7,7 +7,8 @@ Lean 4 mechanisation of the formal foundations of CoreFi — a CSP-inspired orch
 The mechanisation covers:
 
 - Abstract syntax (processes, events, channels) and the entry-point grammar
-  (handler loop, receive-headed notified bodies, receive-free constructors)
+  (receive-headed notified bodies, receive-free constructors; the
+  re-invocation of `notified` is a rule of the global composition, MK-Restart)
 - Memory model and declaration rules
 - Local labelled transition system (llts) — paper-faithful: no unobservable
   events, guarded labels, local Send/Loss/Recv over the buffer view

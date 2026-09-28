@@ -360,9 +360,9 @@ def Proc.toCcfg (ρ : Proc) : Ccfg :=
   let r := ρ.flatten (fun _ => none) 0 1 none 2
   { init := 0, exits := {1}, edges := r.1 }
 
-/-- MicroKit's two entry points as graphs, one invocation each. The handler
-    loop around `notified`, and running `init` once before it, are the
-    scheduler's: the glts composes the two graphs. -/
+/-- MicroKit's two entry points as graphs, one invocation each. Re-invoking
+    `notified` (MK-Restart, `GlobalState.invocation`), and running `init`
+    once before it, are the scheduler's: the glts composes the two graphs. -/
 def Orchestration.notifiedCcfg (d : Orchestration) : Ccfg := d.notifiedBody.toCcfg
 
 def Orchestration.initCcfg (d : Orchestration) : Ccfg := d.init.toCcfg
