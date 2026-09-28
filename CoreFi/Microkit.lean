@@ -10,7 +10,8 @@ conditions.
 
 * `init` runs once at boot, before any notification, so it never receives.
 * `notified` is the kernel's dispatch: its body is receive-headed, and the
-  loop around it is the handler `μX. (body; X)` (`Orchestration.handler`).
+  kernel re-invokes it once an invocation has ended (MK-Restart,
+  `GlobalState.invocation` in `Glts.lean`).
 * A channel whose sender is not a PD is the environment's, an interrupt;
   every receiver is a PD.
 -/

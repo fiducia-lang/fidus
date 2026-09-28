@@ -19,9 +19,10 @@ thus proved here from `LocalWf` plus `defaultSyncFree` at the declared sync
 channels.
 
 The sync clause must accompany the term along runs: `defaultSyncFree` is
-preserved by substitution, local steps and offers, and `SyncShaped` extends
-`HandlerShaped` with it for body remnants. `DetInv` carries the shape for
-every declared PD along `GlobalTr` runs.
+preserved by substitution, local steps and offers, and `DetInv` carries it,
+with the `LocalWf` bundle, for every declared PD's residual along `GlobalTr`
+runs; a PD's invocation then has both (`DetInv.invocation`), the fresh body's
+coming from `WellFormed`.
 -/
 
 namespace CoreFi
@@ -574,23 +575,12 @@ theorem recvOffer_det_wf {s s₁ s₂ : LocalState} {c : ChanId} {v : Val}
 end SyncFree
 
 -- ───────────────────────────────────────────────────────────────────
--- Handler-shaped terms carrying the sync clause
+-- The determinism invariant along global runs
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The sync clause of Wf3 at a term, relative to the declared sync channels. -/
 abbrev SyncFree (prog : Program) (ρ : Proc) : Prop :=
   defaultSyncFree (fun c => c ∈ prog.syncChans) ρ
-
-/-- `HandlerShaped` with the sync clause carried on the body remnant: the
-    handler itself, or `k ; handler` with `LocalWf k ∧ SyncFree prog k`. -/
-def SyncShaped (prog : Program) (p : PDId) (ρ : Proc) : Prop :=
-  ∃ pd, prog.orchestrations.lookup p = some pd ∧
-    (ρ = pd.handler ∨ ∃ k, ρ = .seq k pd.handler ∧ LocalWf k ∧ SyncFree prog k)
-
-theorem SyncShaped.handlerShaped {prog : Program} {p : PDId} {ρ : Proc}
-    (h : SyncShaped prog p ρ) : HandlerShaped prog p ρ := by
-  obtain ⟨pd, hpd, h⟩ := h
-  exact ⟨pd, hpd, h.imp id (fun ⟨k, hk, hw, _⟩ => ⟨k, hk, hw⟩)⟩
 
 /-- The body's sync clause, from `WellFormed`. -/
 theorem WellFormed.bodySyncFree {prog : Program} (hwf : WellFormed prog) {p : PDId}
@@ -598,204 +588,27 @@ theorem WellFormed.bodySyncFree {prog : Program} (hwf : WellFormed prog) {p : PD
     SyncFree prog pd.notifiedBody :=
   hwf.defaultsSyncFree p pd hpd
 
-section Shaped
-variable {prog : Program}
-
-/-- A send offer from the handler is a send offer of the body, re-wrapped
-    (offer analogue of `handler_step_inv`). -/
-theorem handler_sendOffer_inv {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val}
-    {s' : LocalState} {pd : Orchestration}
-    (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
-    (h : SendOffer env N ⟨pd.handler, σ, γ⟩ c v s') :
-    ∃ k' σ' γ', s' = ⟨.seq k' pd.handler, σ', γ'⟩ ∧
-      SendOffer env N ⟨pd.notifiedBody, σ, γ⟩ c v ⟨k', σ', γ'⟩ := by
-  rw [Orchestration.handler] at h
-  cases h with
-  | muUnfold hst =>
-      rw [wrapper_unfold hbwf.1] at hst
-      cases hst with
-      | seqStep hb => exact ⟨_, _, _, rfl, hb⟩
-      | seqTerm ht _ => exact absurd ht (recvHeaded_not_terminated _ hrh)
-
-/-- A receive offer from the handler is a receive offer of the body, re-wrapped. -/
-theorem handler_recvOffer_inv {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val}
-    {s' : LocalState} {pd : Orchestration}
-    (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
-    (h : RecvOffer env N ⟨pd.handler, σ, γ⟩ c v s') :
-    ∃ k' σ' γ', s' = ⟨.seq k' pd.handler, σ', γ'⟩ ∧
-      RecvOffer env N ⟨pd.notifiedBody, σ, γ⟩ c v ⟨k', σ', γ'⟩ := by
-  rw [Orchestration.handler] at h
-  cases h with
-  | muUnfold hst =>
-      rw [wrapper_unfold hbwf.1] at hst
-      cases hst with
-      | seqStep hb => exact ⟨_, _, _, rfl, hb⟩
-      | seqTerm ht _ => exact absurd ht (recvHeaded_not_terminated _ hrh)
-
-/-- **Send-offer determinism of handler-shaped terms** on a sync channel. -/
-theorem shaped_sendOffer_det {p : PDId} {ρ : Proc}
-    {σ : LocalStore} {γ : ChanView} {c : ChanId} {v₁ v₂ : Val} {s₁ s₂ : LocalState}
-    (hwf : WellFormed prog) (hs : SyncShaped prog p ρ) (hc : c ∈ prog.syncChans)
-    (h₁ : SendOffer env N ⟨ρ, σ, γ⟩ c v₁ s₁) (h₂ : SendOffer env N ⟨ρ, σ, γ⟩ c v₂ s₂) :
-    v₁ = v₂ ∧ s₁ = s₂ := by
-  obtain ⟨pd, hpd, hshape⟩ := hs
-  have hbwf := hwf.bodyWf hpd
-  have hbsf := hwf.bodySyncFree hpd
-  have hrh := hwf.recvHeadedBodies p pd hpd
-  have hhandler : ∀ {v₁ v₂ s₁ s₂},
-      SendOffer env N ⟨pd.handler, σ, γ⟩ c v₁ s₁ → SendOffer env N ⟨pd.handler, σ, γ⟩ c v₂ s₂ →
-      v₁ = v₂ ∧ s₁ = s₂ := by
-    intro v₁ v₂ s₁ s₂ h₁ h₂
-    obtain ⟨k₁, σ₁, γ₁, rfl, hb₁⟩ := handler_sendOffer_inv hbwf hrh h₁
-    obtain ⟨k₂, σ₂, γ₂, rfl, hb₂⟩ := handler_sendOffer_inv hbwf hrh h₂
-    obtain ⟨hv, hs⟩ := sendOffer_det_wf hbwf hbsf hc hb₁ hb₂
-    injection hs with e₁ e₂ e₃
-    subst e₁; subst e₂; subst e₃
-    exact ⟨hv, rfl⟩
-  rcases hshape with rfl | ⟨k, rfl, hk, hksf⟩
-  · exact hhandler h₁ h₂
-  · cases h₁ with
-    | seqStep ho₁ =>
-        cases h₂ with
-        | seqStep ho₂ =>
-            obtain ⟨hv, hs⟩ := sendOffer_det_wf hk hksf hc ho₁ ho₂
-            injection hs with e₁ e₂ e₃
-            subst e₁; subst e₂; subst e₃
-            exact ⟨hv, rfl⟩
-        | seqTerm ht₂ _ => exact (terminated_no_sendOffer_wf ho₁ hk hksf hc ht₂).elim
-    | seqTerm ht₁ ho₁ =>
-        cases h₂ with
-        | seqStep ho₂ => exact (terminated_no_sendOffer_wf ho₂ hk hksf hc ht₁).elim
-        | seqTerm _ ho₂ => exact hhandler ho₁ ho₂
-
-/-- **Receive-offer determinism of handler-shaped terms** on a sync channel. -/
-theorem shaped_recvOffer_det {p : PDId} {ρ : Proc}
-    {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val} {s₁ s₂ : LocalState}
-    (hwf : WellFormed prog) (hs : SyncShaped prog p ρ) (hc : c ∈ prog.syncChans)
-    (h₁ : RecvOffer env N ⟨ρ, σ, γ⟩ c v s₁) (h₂ : RecvOffer env N ⟨ρ, σ, γ⟩ c v s₂) :
-    s₁ = s₂ := by
-  obtain ⟨pd, hpd, hshape⟩ := hs
-  have hbwf := hwf.bodyWf hpd
-  have hbsf := hwf.bodySyncFree hpd
-  have hrh := hwf.recvHeadedBodies p pd hpd
-  have hhandler : ∀ {s₁ s₂},
-      RecvOffer env N ⟨pd.handler, σ, γ⟩ c v s₁ → RecvOffer env N ⟨pd.handler, σ, γ⟩ c v s₂ →
-      s₁ = s₂ := by
-    intro s₁ s₂ h₁ h₂
-    obtain ⟨k₁, σ₁, γ₁, rfl, hb₁⟩ := handler_recvOffer_inv hbwf hrh h₁
-    obtain ⟨k₂, σ₂, γ₂, rfl, hb₂⟩ := handler_recvOffer_inv hbwf hrh h₂
-    have hs := recvOffer_det_wf hbwf hbsf hc hb₁ hb₂
-    injection hs with e₁ e₂ e₃
-    subst e₁; subst e₂; subst e₃
-    rfl
-  rcases hshape with rfl | ⟨k, rfl, hk, hksf⟩
-  · exact hhandler h₁ h₂
-  · cases h₁ with
-    | seqStep ho₁ =>
-        cases h₂ with
-        | seqStep ho₂ =>
-            have hs := recvOffer_det_wf hk hksf hc ho₁ ho₂
-            injection hs with e₁ e₂ e₃
-            subst e₁; subst e₂; subst e₃
-            rfl
-        | seqTerm ht₂ _ => exact (terminated_no_recvOffer_wf ho₁ hk hksf hc ht₂).elim
-    | seqTerm ht₁ ho₁ =>
-        cases h₂ with
-        | seqStep ho₂ => exact (terminated_no_recvOffer_wf ho₂ hk hksf hc ht₁).elim
-        | seqTerm _ ho₂ => exact hhandler ho₁ ho₂
-
--- ── The shape along steps and offers ─────────────────────────────────
-
-/-- `SyncShaped` is preserved by every local step. -/
-theorem syncShaped_step {p : PDId} {s s' : LocalState} {l : LocalLabel}
-    (hwf : WellFormed prog) (h : LocalTr env N s l s')
-    (hs : SyncShaped prog p s.proc) : SyncShaped prog p s'.proc := by
-  obtain ⟨ρ, σ, γ⟩ := s
-  obtain ⟨pd, hpd, hshape⟩ := hs
-  have hbwf := hwf.bodyWf hpd
-  have hbsf := hwf.bodySyncFree hpd
-  have hrh := hwf.recvHeadedBodies p pd hpd
-  have hhandler : ∀ {s' : LocalState} {l : LocalLabel},
-      LocalTr env N ⟨pd.handler, σ, γ⟩ l s' → SyncShaped prog p s'.proc := by
-    intro s' l h
-    obtain ⟨k', σ', γ', rfl, hb⟩ := handler_step_inv hbwf hrh h
-    exact ⟨pd, hpd, Or.inr ⟨k', rfl, localWf_step hb hbwf,
-      defaultSyncFree_localTr hb hbwf.1 hbwf.2.1 hbwf.2.2.1 (Or.inl hbwf.2.2.2) hbsf⟩⟩
-  rcases hshape with heq | ⟨k, heq, hk, hksf⟩ <;> subst heq
-  · exact hhandler h
-  · cases h with
-    | seqStep hb =>
-        exact ⟨pd, hpd, Or.inr ⟨_, rfl, localWf_step hb hk,
-          defaultSyncFree_localTr hb hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hksf⟩⟩
-    | seqTerm _ hb => exact hhandler hb
-
-/-- `SyncShaped` is preserved by firing a send offer. -/
-theorem syncShaped_sendOffer {p : PDId} {s : LocalState} {c : ChanId} {v : Val}
-    {s' : LocalState}
-    (hwf : WellFormed prog) (h : SendOffer env N s c v s')
-    (hs : SyncShaped prog p s.proc) : SyncShaped prog p s'.proc := by
-  obtain ⟨ρ, σ, γ⟩ := s
-  obtain ⟨pd, hpd, hshape⟩ := hs
-  have hbwf := hwf.bodyWf hpd
-  have hbsf := hwf.bodySyncFree hpd
-  have hrh := hwf.recvHeadedBodies p pd hpd
-  have hhandler : ∀ {s' : LocalState},
-      SendOffer env N ⟨pd.handler, σ, γ⟩ c v s' → SyncShaped prog p s'.proc := by
-    intro s' h
-    obtain ⟨k', σ', γ', rfl, hb⟩ := handler_sendOffer_inv hbwf hrh h
-    exact ⟨pd, hpd, Or.inr ⟨k', rfl, localWf_sendOffer' hb hbwf,
-      defaultSyncFree_sendOffer hb hbwf.1 hbwf.2.1 hbwf.2.2.1 (Or.inl hbwf.2.2.2) hbsf⟩⟩
-  rcases hshape with heq | ⟨k, heq, hk, hksf⟩ <;> subst heq
-  · exact hhandler h
-  · cases h with
-    | seqStep hb =>
-        exact ⟨pd, hpd, Or.inr ⟨_, rfl, localWf_sendOffer' hb hk,
-          defaultSyncFree_sendOffer hb hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hksf⟩⟩
-    | seqTerm _ hb => exact hhandler hb
-
-/-- `SyncShaped` is preserved by firing a receive offer. -/
-theorem syncShaped_recvOffer {p : PDId} {s : LocalState} {c : ChanId} {v : Val}
-    {s' : LocalState}
-    (hwf : WellFormed prog) (h : RecvOffer env N s c v s')
-    (hs : SyncShaped prog p s.proc) : SyncShaped prog p s'.proc := by
-  obtain ⟨ρ, σ, γ⟩ := s
-  obtain ⟨pd, hpd, hshape⟩ := hs
-  have hbwf := hwf.bodyWf hpd
-  have hbsf := hwf.bodySyncFree hpd
-  have hrh := hwf.recvHeadedBodies p pd hpd
-  have hhandler : ∀ {s' : LocalState},
-      RecvOffer env N ⟨pd.handler, σ, γ⟩ c v s' → SyncShaped prog p s'.proc := by
-    intro s' h
-    obtain ⟨k', σ', γ', rfl, hb⟩ := handler_recvOffer_inv hbwf hrh h
-    exact ⟨pd, hpd, Or.inr ⟨k', rfl, localWf_recvOffer' hb hbwf,
-      defaultSyncFree_recvOffer hb hbwf.1 hbwf.2.1 hbwf.2.2.1 (Or.inl hbwf.2.2.2) hbsf⟩⟩
-  rcases hshape with heq | ⟨k, heq, hk, hksf⟩ <;> subst heq
-  · exact hhandler h
-  · cases h with
-    | seqStep hb =>
-        exact ⟨pd, hpd, Or.inr ⟨_, rfl, localWf_recvOffer' hb hk,
-          defaultSyncFree_recvOffer hb hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hksf⟩⟩
-    | seqTerm _ hb => exact hhandler hb
-
-end Shaped
-
--- ───────────────────────────────────────────────────────────────────
--- The determinism invariant along global runs
--- ───────────────────────────────────────────────────────────────────
-
-/-- Every declared PD's runtime term is `SyncShaped`. -/
+/-- Every declared PD's residual satisfies the bundle and the sync clause. -/
 def DetInv (prog : Program) (gs : GlobalState) : Prop :=
-  ∀ p ∈ prog.pds, SyncShaped prog p (gs.proc p)
+  ∀ p ∈ prog.pds, LocalWf (gs.proc p) ∧ SyncFree prog (gs.proc p)
 
-/-- `DetInv` holds at the initial configuration. -/
+/-- The bundle and the sync clause of a declared PD's invocation: the
+    residual's, or the body's. -/
+theorem DetInv.invocation {prog : Program} {gs : GlobalState}
+    (hwf : WellFormed prog) (hdet : DetInv prog gs) {p : PDId} (hp : p ∈ prog.pds) :
+    LocalWf (gs.invocation prog p) ∧ SyncFree prog (gs.invocation prog p) := by
+  obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
+  rcases gs.invocation_cases prog p with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [h]
+  · rw [bodyOf_eq hpd]; exact ⟨hwf.bodyWf hpd, hwf.bodySyncFree hpd⟩
+  · exact hdet p hp
+
+/-- `DetInv` holds at the initial configuration: every PD is parked at `Skip`. -/
 theorem detInv_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) :
-    DetInv prog (initGlobalState prog initStore Γ₀) := by
-  intro p hp
-  obtain ⟨pd, hpd⟩ : ∃ pd, prog.orchestrations.lookup p = some pd :=
-    Finmap.mem_iff.mp (Finmap.mem_keys.mp hp)
-  exact ⟨pd, hpd, Or.inl (by simp [initGlobalState, hpd])⟩
+    DetInv prog (initGlobalState initStore Γ₀) :=
+  fun _ _ => ⟨localWf_skip, trivial⟩
 
-/-- `DetInv` is preserved by every global transition. -/
+/-- `DetInv` is preserved by every global transition: the stepping PD's new
+    residual is the target of a step, or an offer, of its invocation. -/
 theorem detInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} (hwf : WellFormed prog)
     (h : GlobalTr prog env gs α gs') (hinv : DetInv prog gs) : DetInv prog gs' := by
@@ -804,21 +617,27 @@ theorem detInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
       intro q hq
       by_cases hqp : q = p₀
       · subst hqp
+        obtain ⟨hk, hsf⟩ := hinv.invocation hwf hq
         rw [GlobalState.setLocalFrom_proc_self]
-        exact syncShaped_step hwf hloc (hinv q hq)
+        exact ⟨localWf_step hloc hk,
+          defaultSyncFree_localTr hloc hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
       · rw [gs.setLocalFrom_proc_ne sp' hqp]
         exact hinv q hq
   | @gSync c ch v ss' sr' gs hch hkind hΓ hne hs hr =>
       intro q hq
       by_cases hqr : q = ch.receiver
       · subst hqr
+        obtain ⟨hk, hsf⟩ := hinv.invocation hwf hq
         rw [GlobalState.setLocalFrom_proc_self]
-        exact syncShaped_recvOffer hwf hr (hinv _ hq)
+        exact ⟨localWf_recvOffer' hr hk,
+          defaultSyncFree_recvOffer hr hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
       · rw [(gs.setLocalFrom ch.sender ss').setLocalFrom_proc_ne sr' hqr]
         by_cases hqs : q = ch.sender
         · subst hqs
+          obtain ⟨hk, hsf⟩ := hinv.invocation hwf hq
           rw [GlobalState.setLocalFrom_proc_self]
-          exact syncShaped_sendOffer hwf hs (hinv _ hq)
+          exact ⟨localWf_sendOffer' hs hk,
+            defaultSyncFree_sendOffer hs hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
         · rw [gs.setLocalFrom_proc_ne ss' hqs]
           exact hinv q hq
 

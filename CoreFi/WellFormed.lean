@@ -42,10 +42,6 @@ abbrev Program.allChans (prog : Program) (Q : ChanId → Chan → Prop) : Prop :
 
 -- ── Wf1: Channel engagement ─────────────────────────────────────────
 
-/-- The notified body of PD `p`, or `Skip` if undeclared. -/
-def bodyOf (prog : Program) (p : PDId) : Proc :=
-  (prog.orchestrations.lookup p).map (·.notifiedBody) |>.getD .skip
-
 /-- Wf1: a declared sender's body sends on the channel (an environment
     channel has no sender body), the receiver's body receives on it, and an
     async channel has capacity ≥ 1. -/
@@ -235,8 +231,7 @@ def Proc.tailRec : Proc → Prop
 
 /-- The image of the surface grammar: closed (`rvar` is not surface syntax),
     guarded recursion at every μ, inner loops recurse only to themselves,
-    and tail recursion. The handler wrapper `μX. (body; X)` is not user
-    syntax and is exempt. -/
+    and tail recursion. -/
 def Proc.grammatical (ρ : Proc) : Prop :=
   ρ.closed ∧ ρ.allMuGuarded ∧ ρ.musClosed ∧ ρ.tailRec
 
