@@ -9,14 +9,11 @@ function `Proc.lower`, and the fragment it is exact for.
 
 ## The fragment
 
-* `Proc.tailRec`: no recursion variable inside the left operand of `;`. A
-  tail self-reference is a back-edge to the loop head; a non-tail one would
-  need a return stack.
-* `Proc.defaultRecvFree`: no receive heads a branch directly under a
-  `default`. The negated branch guards `¬(b_P ∨ b_Q)` coincide with
-  Ext-Default's negative premise exactly when a branch under a true guard is
-  enabled, which fails only for a receive on an empty buffer (sync heads are
-  excluded by Wf3's sync clause).
+The lowering is exact for well-formed bodies (`WellFormed.lean`): tail
+recursion (`Proc.tailRec`, by construction — a named process is called only
+in tail position) and the receive clause of `default` (`Proc.defaultRecvFree`,
+a checked condition beside Wf3's sync clause). Both are fields of
+`WellFormed`; nothing here assumes them.
 
 ## The lowering
 
@@ -49,37 +46,6 @@ silent edge of a lowering carries a guard, under `Proc.eventful`.
 -/
 
 namespace CoreFi
-
--- ───────────────────────────────────────────────────────────────────
--- The fragment
--- ───────────────────────────────────────────────────────────────────
-
-/-- No recursion variable inside the left operand of a `;`. -/
-def Proc.tailRec : Proc → Prop
-  | .skip | .div | .rvar _       => True
-  | .evtPfx _ k                  => k.tailRec
-  | .guard _ ρ                   => ρ.tailRec
-  | .extChoice ρ₁ ρ₂             => ρ₁.tailRec ∧ ρ₂.tailRec
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.tailRec ∧ ρ₂.tailRec ∧ ρ_d.tailRec
-  | .seq ρ₁ ρ₂                   => ρ₁.closed ∧ ρ₁.tailRec ∧ ρ₂.tailRec
-  | .mu _ ρ                      => ρ.tailRec
-
-/-- No branch directly under a `default` heads a receive. -/
-def Proc.defaultRecvFree : Proc → Prop
-  | .skip | .div | .rvar _       => True
-  | .evtPfx _ k                  => k.defaultRecvFree
-  | .guard _ ρ                   => ρ.defaultRecvFree
-  | .extChoice ρ₁ ρ₂             => ρ₁.defaultRecvFree ∧ ρ₂.defaultRecvFree
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  =>
-      (∀ pr ∈ branchesOf ρ₁ ++ branchesOf ρ₂, ∀ c, evtHead pr.2 ≠ some (.recv c)) ∧
-      ρ₁.defaultRecvFree ∧ ρ₂.defaultRecvFree ∧ ρ_d.defaultRecvFree
-  | .seq ρ₁ ρ₂                   => ρ₁.defaultRecvFree ∧ ρ₂.defaultRecvFree
-  | .mu _ ρ                      => ρ.defaultRecvFree
-
-/-- The lowerable fragment. -/
-structure Proc.Lowerable (ρ : Proc) : Prop where
-  tailRec         : ρ.tailRec
-  defaultRecvFree : ρ.defaultRecvFree
 
 -- ───────────────────────────────────────────────────────────────────
 -- Guards

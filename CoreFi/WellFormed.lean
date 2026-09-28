@@ -25,6 +25,9 @@ facts.
   Standalone guards are ill-formed. **Sync clause** (`DefaultsSyncFree`):
   branches directly under a `default` never head a sync-channel event, since
   Ext-Default's negative premises are local and sync readiness is not.
+  **Receive clause** (`DefaultsRecvFree`): nor a receive, since a receive on
+  an empty buffer is disabled under a true guard, and the Ccfg renders the
+  negative premises as the negated branch guards (`Lowering.lean`).
 
 ## Platform structure (entry points)
 
@@ -34,6 +37,8 @@ grammar and carried here as by-construction facts:
 * **Receive-headed dispatch** (`recvHeaded`): every notified body begins with
   its receive events, so no PD is ever silently quiescent.
 * **Receive-free `init`** (`InitRecvFree`), run once.
+* **Tail recursion** (`NotifiedTailRec`): a named process is called only in
+  tail position, so every loop lowers to a back-edge of a finite Ccfg.
 * The handler loop `handler = μX.(notifiedBody; X)` (`Syntax.lean`).
 
 Conditions are stated on `notifiedBody`; guards are `BExpr` over `(σ, γ)`.
@@ -263,6 +268,29 @@ def DefaultsSyncFree (prog : Program) : Prop :=
   ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
     defaultSyncFree (fun c => c ∈ prog.syncChans) pd.notifiedBody
 
+/-- **Wf3, receive clause**: no branch of a *default* choice heads a receive.
+    On the Ccfg (`Lowering.lean`) Ext-Default's negative premises become the
+    pure guard `¬(b_P ∨ b_Q)` over the ⊤-convention branch guards. That guard
+    coincides with the premises exactly when a branch under a true guard is
+    enabled: computation and async-send heads always are, sync heads are
+    excluded by the sync clause, and a receive on an empty buffer is not.
+    The C backend rejects the same shape. -/
+def Proc.defaultRecvFree : Proc → Prop
+  | .skip | .div | .rvar _       => True
+  | .evtPfx _ k                  => k.defaultRecvFree
+  | .guard _ ρ                   => ρ.defaultRecvFree
+  | .extChoice ρ₁ ρ₂             => ρ₁.defaultRecvFree ∧ ρ₂.defaultRecvFree
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  =>
+      (∀ pr ∈ branchesOf ρ₁ ++ branchesOf ρ₂, ∀ c, evtHead pr.2 ≠ some (.recv c)) ∧
+      ρ₁.defaultRecvFree ∧ ρ₂.defaultRecvFree ∧ ρ_d.defaultRecvFree
+  | .seq ρ₁ ρ₂                   => ρ₁.defaultRecvFree ∧ ρ₂.defaultRecvFree
+  | .mu _ ρ                      => ρ.defaultRecvFree
+
+/-- The receive clause of Wf3, program-level. -/
+def DefaultsRecvFree (prog : Program) : Prop :=
+  ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
+    pd.notifiedBody.defaultRecvFree
+
 -- ── Platform structure: receive-headed entry points ──────
 
 /-- **Platform structure (MicroKit), not a Wf condition**: the notified body
@@ -318,6 +346,24 @@ def NotifiedClosed (prog : Program) : Prop :=
   ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
     pd.notifiedBody.closed
 
+/-- No recursion variable inside the left operand of a `;`: a named process
+    is called only in tail position (grammar), so a self-reference is a
+    back-edge to its loop head and the Ccfg is finite (`Lowering.lean`); a
+    non-tail reference would need a return stack. -/
+def Proc.tailRec : Proc → Prop
+  | .skip | .div | .rvar _       => True
+  | .evtPfx _ k                  => k.tailRec
+  | .guard _ ρ                   => ρ.tailRec
+  | .extChoice ρ₁ ρ₂             => ρ₁.tailRec ∧ ρ₂.tailRec
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.tailRec ∧ ρ₂.tailRec ∧ ρ_d.tailRec
+  | .seq ρ₁ ρ₂                   => ρ₁.closed ∧ ρ₁.tailRec ∧ ρ₂.tailRec
+  | .mu _ ρ                      => ρ.tailRec
+
+/-- Every notified body is tail-recursive (grammar-derived). -/
+def NotifiedTailRec (prog : Program) : Prop :=
+  ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
+    pd.notifiedBody.tailRec
+
 /-- A process performs no channel receive anywhere. -/
 def recvFree : Proc → Prop
   | .skip | .div | .rvar _       => True
@@ -372,6 +418,10 @@ structure WellFormed (prog : Program) : Prop where
       syntax, so this is grammar-derived). -/
   notifiedMusClosed : ∀ (p : PDId) (pd : PDDecl), prog.pdDecl.lookup p = some pd →
     pd.notifiedBody.musClosed
+  /-- Notified bodies are tail-recursive: a named process is called only in
+      tail position (grammar-derived), which is what makes every loop a
+      back-edge of the Ccfg. -/
+  notifiedTailRec : NotifiedTailRec prog
   /-- Declared `ch.id` matches the lookup key. -/
   chanDeclIdWf : ∀ c ch, prog.chanDecl.lookup c = some ch → ch.id = c
   /-- Wf3's sync clause: default choices never head sync-channel events
@@ -379,5 +429,8 @@ structure WellFormed (prog : Program) : Prop where
       use declared channels of either kind; declaredness comes from
       `chanUsage`. -/
   defaultsSyncFree : DefaultsSyncFree prog
+  /-- Wf3's receive clause: default choices never head a receive
+      (`DefaultsRecvFree`; see the `Proc.defaultRecvFree` docstring). -/
+  defaultsRecvFree : DefaultsRecvFree prog
 
 end CoreFi
