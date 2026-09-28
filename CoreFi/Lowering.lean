@@ -152,7 +152,13 @@ def LoopEnv.bind (env : LoopEnv) (x : Var) (ℓ : ℕ) : LoopEnv :=
   fun y => if y = x then some ℓ else env y
 
 /-- Lower `ρ` from `ℓᵢ` under pending guard `g`, terminating at `ℓₒ`; `n` is
-    the next fresh location. Returns the edges and the new counter. -/
+    the next fresh location. Returns the edges and the new counter.
+
+    A variable with no head in `env` is free. It lowers to a stuck location
+    that is not an exit: no edge for a bare `X`, an edge into a fresh dead
+    end for `evt → X` and `P ; X`. The llts has no rule for a free variable
+    and does not terminate it, so the three agree with it; a well-formed
+    body is closed, so none is reachable from `toCcfg`. -/
 def Proc.lower (env : LoopEnv) : Proc → ℕ → ℕ → Option BExpr → ℕ → List Edge × ℕ
   | .skip, ℓᵢ, ℓₒ, g, n => ([⟨ℓᵢ, g, none, ℓₒ⟩], n)
   | .div, ℓᵢ, _, g, n => ([⟨ℓᵢ, g, some hangEvt, n⟩, ⟨n, none, some hangEvt, n⟩], n + 1)
