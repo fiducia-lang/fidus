@@ -20,7 +20,7 @@ guards hold: the graph-side `terminated` relative to an exit.
 `toCcfg_located` connects the lowering to the relation: the body of an entry
 point is located at `0` towards `1` in its graph, exactly. The footprint `L`
 (the locations a term occupies) keeps a residual from being mistaken for one
-at the enclosing exit: `at_exit_skip`.
+at the enclosing exit: `exit_not_mem`, `start_mem`.
 -/
 
 namespace CoreFi
@@ -115,21 +115,6 @@ theorem Silent.trans {G : Ccfg} {ℓ₁ ℓ₂ ℓ₃ σ γ} (h₁ : Silent G �
   induction h₁ with
   | refl => exact h₂
   | eps he hev hg _ ih => exact .eps he hev hg (ih h₂)
-
-/-- `AtExit` is `Silent` into the exit set. -/
-theorem atExit_iff_silent {G : Ccfg} {ℓ σ γ} :
-    AtExit G ℓ σ γ ↔ ∃ ℓ' ∈ G.exits, Silent G ℓ ℓ' σ γ := by
-  constructor
-  · intro h
-    induction h with
-    | here hex => exact ⟨_, hex, .refl⟩
-    | eps he hev hg _ ih =>
-      obtain ⟨ℓ', hex, hs⟩ := ih
-      exact ⟨ℓ', hex, .eps he hev hg hs⟩
-  · rintro ⟨ℓ', hex, hs⟩
-    induction hs with
-    | refl => exact .here hex
-    | eps he hev hg _ ih => exact .eps he hev hg (ih hex)
 
 /-- A step from `ℓ` through a silent prefix is a step of the prefix's target. -/
 theorem Step.of_silent {G : Ccfg} {env N ℓ ℓ' σ γ l s'} (hs : Silent G ℓ ℓ' σ γ)
@@ -365,8 +350,19 @@ theorem lower_head_guard (env : LoopEnv) :
         · exact fun _ _ h => h
         · rcases lower_src _ ρ n ℓₒ none (n + 1) e he with h | ⟨h, _⟩ <;> omega
 
-/-- Membership in the fresh range of a lowering, given the stray-edge bound of
-    an enclosing one. -/
+/-- An edge of a lowering starts at `ℓᵢ` or at or above the counter. -/
+theorem lower_src_ge (env : LoopEnv) (ρ : Proc) {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {n : ℕ}
+    {e : Edge} (he : e ∈ (ρ.lower env ℓᵢ ℓₒ g n).1) : e.src = ℓᵢ ∨ n ≤ e.src :=
+  (lower_src env ρ ℓᵢ ℓₒ g n e he).imp id (·.1)
+
+/-- An edge of a lowering starts at `ℓᵢ` or below the counter it returns. -/
+theorem lower_src_lt (env : LoopEnv) (ρ : Proc) {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {n : ℕ}
+    {e : Edge} (he : e ∈ (ρ.lower env ℓᵢ ℓₒ g n).1) :
+    e.src = ℓᵢ ∨ e.src < (ρ.lower env ℓᵢ ℓₒ g n).2 :=
+  (lower_src env ρ ℓᵢ ℓₒ g n e he).imp id (·.2)
+
+/-- The stray-edge bound of a lowering restricts to the range of a
+    sub-lowering, once the other edges are known to start outside it. -/
 theorem stray_sub {G : Ccfg} {es es' : List Edge} {n n' m m' : ℕ}
     (hstray : ∀ e ∈ G.edges, n ≤ e.src → e.src < n' → e ∈ es)
     (hsub : ∀ e ∈ es, m ≤ e.src → e.src < m' → e ∈ es')
@@ -485,22 +481,14 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
     have hsub₂ : (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1 ⊆ G.edges :=
       fun e he => hsub (List.mem_append_right _ he)
     have hstray₁ : ∀ e ∈ G.edges, n ≤ e.src → e.src < (ρ₁.lower env ℓᵢ ℓₒ g n).2 →
-        e ∈ (ρ₁.lower env ℓᵢ ℓₒ g n).1 := by
-      intro e he h₁ h₂
-      rcases List.mem_append.mp (hstray e he h₁ (by omega)) with h | h
-      · exact h
-      · rcases lower_src env ρ₂ _ _ _ _ e h with h' | ⟨h', _⟩
-        · omega
-        · omega
+        e ∈ (ρ₁.lower env ℓᵢ ℓₒ g n).1 :=
+      stray_sub hstray (fun e he h₁ h₂ => (List.mem_append.mp he).resolve_right
+        (fun h => by rcases lower_src_ge env ρ₂ h with h' | h' <;> omega)) le_rfl h23
     have hstray₂ : ∀ e ∈ G.edges, (ρ₁.lower env ℓᵢ ℓₒ g n).2 ≤ e.src →
         e.src < (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 →
-        e ∈ (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1 := by
-      intro e he h₁ h₂
-      rcases List.mem_append.mp (hstray e he (by omega) h₂) with h | h
-      · rcases lower_src env ρ₁ _ _ _ _ e h with h' | ⟨_, h'⟩
-        · omega
-        · omega
-      · exact h
+        e ∈ (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1 :=
+      stray_sub hstray (fun e he h₁ h₂ => (List.mem_append.mp he).resolve_left
+        (fun h => by rcases lower_src_lt env ρ₁ h with h' | h' <;> omega)) h12 le_rfl
     exact .extChoice (ih₁ G env ℓᵢ ℓₒ g n hi ho hne henv ⟨hfr.1.1, hfr.2.imp (·.1) id⟩
         hcl.1 hsub₁ hstray₁)
       (ih₂ G env ℓᵢ ℓₒ g _ (by omega) (by omega) hne
@@ -523,33 +511,32 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
         (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2).1 ⊆ G.edges :=
       fun e he => hsub (List.mem_append_right _ he)
     have hstray₁ : ∀ e ∈ G.edges, n ≤ e.src → e.src < (ρ₁.lower env ℓᵢ ℓₒ g n).2 →
-        e ∈ (ρ₁.lower env ℓᵢ ℓₒ g n).1 := by
-      intro e he h₁ h₂
-      rcases List.mem_append.mp (hstray e he h₁ (by omega)) with h | h
-      · rcases List.mem_append.mp h with h | h
-        · exact h
-        · rcases lower_src env ρ₂ _ _ _ _ e h with h' | ⟨h', _⟩ <;> omega
-      · rcases lower_src env ρ_d _ _ _ _ e h with h' | ⟨h', _⟩ <;> omega
+        e ∈ (ρ₁.lower env ℓᵢ ℓₒ g n).1 :=
+      stray_sub hstray (fun e he h₁ h₂ =>
+        ((List.mem_append.mp he).resolve_right
+          (fun h => by rcases lower_src_ge env ρ_d h with h' | h' <;> omega))
+          |> List.mem_append.mp |>.resolve_right
+          (fun h => by rcases lower_src_ge env ρ₂ h with h' | h' <;> omega))
+        le_rfl (by omega)
     have hstray₂ : ∀ e ∈ G.edges, (ρ₁.lower env ℓᵢ ℓₒ g n).2 ≤ e.src →
         e.src < (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 →
-        e ∈ (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1 := by
-      intro e he h₁ h₂
-      rcases List.mem_append.mp (hstray e he (by omega) (by omega)) with h | h
-      · rcases List.mem_append.mp h with h | h
-        · rcases lower_src env ρ₁ _ _ _ _ e h with h' | ⟨_, h'⟩ <;> omega
-        · exact h
-      · rcases lower_src env ρ_d _ _ _ _ e h with h' | ⟨h', _⟩ <;> omega
+        e ∈ (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1 :=
+      stray_sub hstray (fun e he h₁ h₂ =>
+        ((List.mem_append.mp he).resolve_right
+          (fun h => by rcases lower_src_ge env ρ_d h with h' | h' <;> omega))
+          |> List.mem_append.mp |>.resolve_left
+          (fun h => by rcases lower_src_lt env ρ₁ h with h' | h' <;> omega))
+        h12 h3d
     have hstray_d : ∀ e ∈ G.edges, (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 ≤ e.src →
         e.src < (ρ_d.lower env ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
           (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2).2 →
         e ∈ (ρ_d.lower env ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
-          (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2).1 := by
-      intro e he h₁ h₂
-      rcases List.mem_append.mp (hstray e he (by omega) h₂) with h | h
-      · rcases List.mem_append.mp h with h | h
-        · rcases lower_src env ρ₁ _ _ _ _ e h with h' | ⟨_, h'⟩ <;> omega
-        · rcases lower_src env ρ₂ _ _ _ _ e h with h' | ⟨_, h'⟩ <;> omega
-      · exact h
+          (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2).1 :=
+      stray_sub hstray (fun e he h₁ h₂ => (List.mem_append.mp he).resolve_left (fun h => by
+        rcases List.mem_append.mp h with h | h
+        · rcases lower_src_lt env ρ₁ h with h' | h' <;> omega
+        · rcases lower_src_lt env ρ₂ h with h' | h' <;> omega))
+        (by omega) le_rfl
     exact .default hne
       (ih₁ G env ℓᵢ ℓₒ g n hi ho hne henv ⟨hfr.1.1, hfr.2.imp (·.1) id⟩ hcl.1 hsub₁ hstray₁)
       (ih₂ G env ℓᵢ ℓₒ g _ (by omega) (by omega) hne
@@ -588,18 +575,14 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
     have hsub₂ : (ρ₂.lower env n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2).1 ⊆ G.edges :=
       fun e he => hsub (List.mem_append_right _ he)
     have hstray₁ : ∀ e ∈ G.edges, n + 1 ≤ e.src → e.src < (ρ₁.lower env ℓᵢ n g (n + 1)).2 →
-        e ∈ (ρ₁.lower env ℓᵢ n g (n + 1)).1 := by
-      intro e he hl hu
-      rcases List.mem_append.mp (hstray e he (by omega) (by omega)) with h | h
-      · exact h
-      · rcases lower_src env ρ₂ _ _ _ _ e h with h' | ⟨h', _⟩ <;> omega
+        e ∈ (ρ₁.lower env ℓᵢ n g (n + 1)).1 :=
+      stray_sub hstray (fun e he h₁ h₂ => (List.mem_append.mp he).resolve_right
+        (fun h => by rcases lower_src_ge env ρ₂ h with h' | h' <;> omega)) (Nat.le_succ n) h2
     have hstray₂ : ∀ e ∈ G.edges, (ρ₁.lower env ℓᵢ n g (n + 1)).2 ≤ e.src →
         e.src < (ρ₂.lower env n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2).2 →
-        e ∈ (ρ₂.lower env n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2).1 := by
-      intro e he hl hu
-      rcases List.mem_append.mp (hstray e he (by omega) hu) with h | h
-      · rcases lower_src env ρ₁ _ _ _ _ e h with h' | ⟨_, h'⟩ <;> omega
-      · exact h
+        e ∈ (ρ₂.lower env n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2).1 :=
+      stray_sub hstray (fun e he h₁ h₂ => (List.mem_append.mp he).resolve_left
+        (fun h => by rcases lower_src_lt env ρ₁ h with h' | h' <;> omega)) (by omega) le_rfl
     have hown : G.Owns n ((ρ₂.lower env n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2).1.filter
         (fun e => e.src = n)) := by
       intro e he hsrc
@@ -658,13 +641,6 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
       rcases this with rfl | h
       · exact absurd hsrc (by simp; omega)
       · exact List.mem_filter.mpr ⟨h, by simp [hsrc]⟩
-
-/-- The exit of an entry-point graph has no edges. -/
-theorem toCcfg_exit_owns_nil (ρ : Proc) : ρ.toCcfg.Owns 1 [] := by
-  intro e he hsrc
-  rcases lower_src (fun _ => none) ρ 0 1 none 2 e he with h | ⟨h, _⟩
-  · rw [hsrc] at h; exact absurd h (by decide)
-  · omega
 
 /-- **The body of an entry point is located at its head**, exactly, in its
     own graph. -/
@@ -1015,14 +991,5 @@ theorem Located.start_mem {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L}
     rcases ih (Or.inl hwf') with h | ⟨-, h, -⟩
     · exact Or.inl h
     · exact absurd h hne
-
-/-- A term located at its own exit is skip-like: a `Skip` that has just fired,
-    possibly under a `;` whose other operand is skip-like too. -/
-theorem Located.at_exit_skip {G : Ccfg} {env ρ ℓ g E L}
-    (h : Located G env ρ ℓ ℓ g E L) (hwf : choicesWf ρ ∨ branchWf ρ) :
-    ρ.isSkip = true ∧ g = none ∧ E = [] := by
-  rcases h.start_mem hwf with hs | ⟨h₁, -, h₃, h₄⟩
-  · exact absurd hs h.exit_not_mem
-  · exact ⟨h₁, h₃, h₄⟩
 
 end CoreFi
