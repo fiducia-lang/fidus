@@ -18,9 +18,9 @@ the platform structure of `Microkit.lean`, bundled as `WellFormed`.
   event-headed (`branchWf`); a standalone guard is ill-formed. **Default
   clause** (`DefaultsLocal`): a branch directly under a `default` heads a
   computation event or an async send, the heads whose enabledness the local
-  semantics decides, so that Ext-Default's negative premises are local. Its
-  two consequences, no sync head (`defaultSyncFree`) and no receive head
-  (`Proc.defaultRecvFree`), are what determinism and the lowering consume.
+  semantics decides, so that Ext-Default's negative premises are local.
+  Determinism consumes its sync consequence, no sync head
+  (`defaultSyncFree`); the lowering's simulations carry the clause itself.
 * **Grammar** (`Proc.grammatical`): a notified body is closed, uses guarded
   recursion, its inner loops recurse only to themselves, and it is
   tail-recursive.
@@ -194,10 +194,6 @@ def DefaultsLocal (prog : Program) : Prop :=
 def defaultSyncFree (isSync : ChanId → Prop) : Proc → Prop :=
   defaultHeads fun h => ∀ c, isSync c → h ≠ some (.send c) ∧ h ≠ some (.recv c)
 
-/-- The receive consequence: no branch under a `default` heads a receive. -/
-def Proc.defaultRecvFree : Proc → Prop :=
-  defaultHeads fun h => ∀ c, h ≠ some (.recv c)
-
 theorem localHead_syncFree {isSync : ChanId → Prop} :
     ∀ {h : Option EvtHead}, localHead isSync h →
       ∀ c, isSync c → h ≠ some (.send c) ∧ h ≠ some (.recv c)
@@ -206,12 +202,13 @@ theorem localHead_syncFree {isSync : ChanId → Prop} :
   | some (.recv _), hl, _, _ => (hl : False).elim
   | none, hl, _, _ => (hl : False).elim
 
-theorem localHead_recvFree {isSync : ChanId → Prop} :
-    ∀ {h : Option EvtHead}, localHead isSync h → ∀ c, h ≠ some (.recv c)
-  | some (.comp _), _, _ => fun h => nomatch h
-  | some (.send _), _, _ => fun h => nomatch h
-  | some (.recv _), hl, _ => (hl : False).elim
-  | none, hl, _ => (hl : False).elim
+/-- Fewer sync channels, more local heads. -/
+theorem localHead_mono {isSync isSync' : ChanId → Prop} (h : ∀ c, isSync' c → isSync c) :
+    ∀ {hd : Option EvtHead}, localHead isSync hd → localHead isSync' hd
+  | some (.comp _), _ => trivial
+  | some (.send c), hl => fun hc => hl (h c hc)
+  | some (.recv _), hl => (hl : False).elim
+  | none, hl => (hl : False).elim
 
 -- ── Grammar ─────────────────────────────────────────────────────────
 
@@ -284,9 +281,6 @@ theorem notifiedTailRec (hwf : WellFormed prog) : prog.allPDs fun pd => pd.notif
 theorem defaultsSyncFree (hwf : WellFormed prog) :
     prog.allPDs fun pd => defaultSyncFree (· ∈ prog.syncChans) pd.notifiedBody :=
   fun p pd h => defaultHeads_mono (fun _ hl => localHead_syncFree hl) _ (hwf.defaultsLocal p pd h)
-
-theorem defaultsRecvFree (hwf : WellFormed prog) : prog.allPDs fun pd => pd.notifiedBody.defaultRecvFree :=
-  fun p pd h => defaultHeads_mono (fun _ hl => localHead_recvFree hl) _ (hwf.defaultsLocal p pd h)
 
 end WellFormed
 

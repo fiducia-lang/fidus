@@ -18,13 +18,14 @@ observes (`liftLabel`).
 
 ## Hypotheses
 
-`LowerWf isSync ρ`: the local well-formedness bundle (`LocalWf`), tail
-recursion, no receive under a default, and the sync clause. `isSync` is
-instantiated at "not in the domain of γ", which is what the local Send/Recv
-rules test; the two data-state facts used are that every buffer in γ is
-within capacity and that the guards of the branches under a default coincide
-with their enabledness, which `defaultRecvFree` and the sync clause make
-true for computation and async-send heads.
+`LowerWf isSync ρ`: the per-body clauses of `WellFormed` with the sync
+predicate abstracted — the grammar fact (`Proc.grammatical`), Wf3 at every
+choice (`choicesWf`, or `branchWf` under a choice) and the default clause
+(`defaultHeads (localHead isSync)`). `isSync` is instantiated at "not in the
+domain of γ", which is what the local Send/Recv rules test; the two
+data-state facts used are that every buffer in γ is within capacity and that
+the guards of the branches under a default coincide with their enabledness,
+which the default clause makes true.
 
 ## Head forms
 
@@ -123,16 +124,23 @@ theorem Located.to_head {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L} {σ : LocalStore
 -- The well-formedness bundle carried by the simulation
 -- ───────────────────────────────────────────────────────────────────
 
-/-- What the simulation assumes of a term: the local bundle, tail recursion,
-    no receive under a default, the sync clause. -/
+/-- What the simulation assumes of a term: the per-body clauses of
+    `WellFormed`, with the sync predicate abstracted. -/
 structure LowerWf (isSync : ChanId → Prop) (ρ : Proc) : Prop where
-  closed  : ρ.closed
-  guarded : ρ.allMuGuarded
-  mus     : ρ.musClosed
-  choices : choicesWf ρ ∨ branchWf ρ
-  tail    : ρ.tailRec
-  drf     : ρ.defaultRecvFree
-  dsf     : defaultSyncFree isSync ρ
+  grammatical : ρ.grammatical
+  choices     : choicesWf ρ ∨ branchWf ρ
+  defaults    : defaultHeads (localHead isSync) ρ
+
+namespace LowerWf
+
+variable {isSync : ChanId → Prop} {ρ : Proc}
+
+theorem closed (h : LowerWf isSync ρ) : ρ.closed := h.grammatical.1
+theorem guarded (h : LowerWf isSync ρ) : ρ.allMuGuarded := h.grammatical.2.1
+theorem mus (h : LowerWf isSync ρ) : ρ.musClosed := h.grammatical.2.2.1
+theorem tail (h : LowerWf isSync ρ) : ρ.tailRec := h.grammatical.2.2.2
+
+end LowerWf
 
 theorem Proc.tailRec_subst {y : Var} {ρ₀ : Proc} (hA : (Proc.mu y ρ₀).tailRec) :
     ∀ ρ : Proc, ρ.tailRec → (substProc y (.mu y ρ₀) ρ).tailRec
@@ -157,11 +165,6 @@ theorem Proc.tailRec_subst {y : Var} {ρ₀ : Proc} (hA : (Proc.mu y ρ₀).tail
       · exact h
       · exact Proc.tailRec_subst hA ρ h
 
-theorem Proc.defaultRecvFree_subst {y : Var} {ρ₀ : Proc} (hA : (Proc.mu y ρ₀).defaultRecvFree) :
-    ∀ ρ : Proc, (choicesWf ρ ∨ branchWf ρ) → ρ.defaultRecvFree →
-      (substProc y (.mu y ρ₀) ρ).defaultRecvFree :=
-  defaultHeads_subst hA
-
 /-- The bundle survives unfolding a loop. -/
 theorem LowerWf.unfold {isSync : ChanId → Prop} {y : Var} {ρ : Proc}
     (h : LowerWf isSync (.mu y ρ)) : LowerWf isSync (substProc y (.mu y ρ) ρ) := by
@@ -170,13 +173,10 @@ theorem LowerWf.unfold {isSync : ChanId → Prop} {y : Var} {ρ : Proc}
   have hg : (Proc.mu y ρ).allMuGuarded := h.guarded
   have hm : (Proc.mu y ρ).musClosed := h.mus
   exact {
-    closed := Proc.closed_substProc hcl hcl
-    guarded := allMuGuarded_subst hg ρ hm.2 hg.2
-    mus := musClosed_subst hm ρ hm.2
+    grammatical := ⟨Proc.closed_substProc hcl hcl, allMuGuarded_subst hg ρ hm.2 hg.2,
+      musClosed_subst hm ρ hm.2, Proc.tailRec_subst h.tail ρ h.tail⟩
     choices := Or.inl (choicesWf_subst hc hm ρ hm.2 hc)
-    tail := Proc.tailRec_subst h.tail ρ h.tail
-    drf := Proc.defaultRecvFree_subst h.drf ρ (Or.inl hc) h.drf
-    dsf := defaultSyncFree_subst h.dsf ρ (Or.inl hc) h.dsf }
+    defaults := defaultHeads_subst h.defaults ρ (Or.inl hc) h.defaults }
 
 -- The bundle of a sub-term, per constructor.
 namespace LowerWf
@@ -184,37 +184,36 @@ namespace LowerWf
 variable {isSync : ChanId → Prop}
 
 theorem guard {b : BExpr} {ρ : Proc} (h : LowerWf isSync (.guard b ρ)) : LowerWf isSync ρ :=
-  ⟨h.closed, h.guarded, h.mus, Or.inr (h.choices.elim (fun h => h.elim) id), h.tail, h.drf, h.dsf⟩
+  ⟨⟨h.closed, h.guarded, h.mus, h.tail⟩, Or.inr (h.choices.elim (fun h => h.elim) id), h.defaults⟩
 
 theorem choice_left {ρ₁ ρ₂ : Proc} (h : LowerWf isSync (.extChoice ρ₁ ρ₂)) : LowerWf isSync ρ₁ :=
-  ⟨h.closed.1, h.guarded.1, h.mus.1, Or.inr (h.choices.elim (·.1) (·.1)), h.tail.1, h.drf.1, h.dsf.1⟩
+  ⟨⟨h.closed.1, h.guarded.1, h.mus.1, h.tail.1⟩, Or.inr (h.choices.elim (·.1) (·.1)), h.defaults.1⟩
 
 theorem choice_right {ρ₁ ρ₂ : Proc} (h : LowerWf isSync (.extChoice ρ₁ ρ₂)) : LowerWf isSync ρ₂ :=
-  ⟨h.closed.2, h.guarded.2, h.mus.2, Or.inr (h.choices.elim (·.2.1) (·.2)), h.tail.2, h.drf.2,
-    h.dsf.2⟩
+  ⟨⟨h.closed.2, h.guarded.2, h.mus.2, h.tail.2⟩, Or.inr (h.choices.elim (·.2.1) (·.2)), h.defaults.2⟩
 
 theorem default_left {ρ₁ ρ₂ ρ_d : Proc} (h : LowerWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
     LowerWf isSync ρ₁ :=
-  ⟨h.closed.1, h.guarded.1, h.mus.1, Or.inr (h.choices.elim (·.1) (fun h => h.elim)), h.tail.1,
-    h.drf.2.1, h.dsf.2.1⟩
+  ⟨⟨h.closed.1, h.guarded.1, h.mus.1, h.tail.1⟩, Or.inr (h.choices.elim (·.1) (fun h => h.elim)),
+    h.defaults.2.1⟩
 
 theorem default_right {ρ₁ ρ₂ ρ_d : Proc} (h : LowerWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
     LowerWf isSync ρ₂ :=
-  ⟨h.closed.2.1, h.guarded.2.1, h.mus.2.1, Or.inr (h.choices.elim (·.2.1) (fun h => h.elim)),
-    h.tail.2.1, h.drf.2.2.1, h.dsf.2.2.1⟩
+  ⟨⟨h.closed.2.1, h.guarded.2.1, h.mus.2.1, h.tail.2.1⟩,
+    Or.inr (h.choices.elim (·.2.1) (fun h => h.elim)), h.defaults.2.2.1⟩
 
 theorem default_arm {ρ₁ ρ₂ ρ_d : Proc} (h : LowerWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
     LowerWf isSync ρ_d :=
-  ⟨h.closed.2.2, h.guarded.2.2, h.mus.2.2, Or.inl (h.choices.elim (·.2.2.2) (fun h => h.elim)),
-    h.tail.2.2, h.drf.2.2.2, h.dsf.2.2.2⟩
+  ⟨⟨h.closed.2.2, h.guarded.2.2, h.mus.2.2, h.tail.2.2⟩,
+    Or.inl (h.choices.elim (·.2.2.2) (fun h => h.elim)), h.defaults.2.2.2⟩
 
 theorem seq_left {ρ₁ ρ₂ : Proc} (h : LowerWf isSync (.seq ρ₁ ρ₂)) : LowerWf isSync ρ₁ :=
-  ⟨h.closed.1, h.guarded.1, h.mus.1, Or.inl (h.choices.elim (·.1) (fun h => h.elim)), h.tail.2.1,
-    h.drf.1, h.dsf.1⟩
+  ⟨⟨h.closed.1, h.guarded.1, h.mus.1, h.tail.2.1⟩, Or.inl (h.choices.elim (·.1) (fun h => h.elim)),
+    h.defaults.1⟩
 
 theorem seq_right {ρ₁ ρ₂ : Proc} (h : LowerWf isSync (.seq ρ₁ ρ₂)) : LowerWf isSync ρ₂ :=
-  ⟨h.closed.2, h.guarded.2, h.mus.2, Or.inl (h.choices.elim (·.2) (fun h => h.elim)), h.tail.2.2,
-    h.drf.2, h.dsf.2⟩
+  ⟨⟨h.closed.2, h.guarded.2, h.mus.2, h.tail.2.2⟩, Or.inl (h.choices.elim (·.2) (fun h => h.elim)),
+    h.defaults.2⟩
 
 end LowerWf
 
@@ -258,12 +257,11 @@ theorem canStep_iff_branches {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanVi
         · exact Or.inr ⟨p, hp, hg, hc⟩
   | .skip, h | .rvar _, h | .seq _ _, h | .mu _ _, h | .extChoiceDefault _ _ _, h => h.elim
 
-/-- A branch leaf that heads neither a receive nor an event on a channel
-    outside γ is enabled whenever γ is within capacity. -/
+/-- A branch leaf with a local head, at "not in the domain of γ", is enabled
+    whenever γ is within capacity. -/
 theorem leaf_canStep {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} {ρ : Proc}
     (hshape : (∃ e k, ρ = Proc.evtPfx e k) ∨ ρ = Proc.div)
-    (hrecv : ∀ c, evtHead ρ ≠ some (.recv c))
-    (hsync : ∀ c, γ.lookup c = none → evtHead ρ ≠ some (.send c) ∧ evtHead ρ ≠ some (.recv c))
+    (hloc : localHead (fun c => γ.lookup c = none) (evtHead ρ))
     (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c) : canStep N σ γ ρ := by
   rcases hshape with ⟨e, k, rfl⟩ | rfl
   · cases e with
@@ -271,9 +269,9 @@ theorem leaf_canStep {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} {ρ 
     | send c ex =>
       show ∃ q, γ.lookup c = some q ∧ q.length ≤ N c
       cases hq : γ.lookup c with
-      | none => exact absurd rfl (hsync c hq).1
+      | none => exact absurd hq hloc
       | some q => exact ⟨q, rfl, hcap c q hq⟩
-    | recv c x => exact absurd rfl (hrecv c)
+    | recv c x => exact (hloc : False).elim
   · exact trivial
 
 theorem defaultGuard_eval_iff {σ : LocalStore} {γ : ChanView} (bs : List (BExpr × Proc)) :
@@ -284,12 +282,11 @@ theorem defaultGuard_eval_iff {σ : LocalStore} {γ : ChanView} (bs : List (BExp
   | cons p bs ih => simp [List.foldr, BExpr.eval, ih]
 
 /-- The fallthrough guard is Ext-Default's negative premise, for branches
-    whose guards coincide with their enabledness. -/
+    with local heads: their guards coincide with their enabledness. -/
 theorem default_fallthrough_iff {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} {ρ₁ ρ₂ : Proc}
     (hb₁ : branchWf ρ₁) (hb₂ : branchWf ρ₂)
-    (hrecv : ∀ pr ∈ branchesOf ρ₁ ++ branchesOf ρ₂, ∀ c, evtHead pr.2 ≠ some (.recv c))
-    (hsync : ∀ pr ∈ branchesOf ρ₁ ++ branchesOf ρ₂, ∀ c, γ.lookup c = none →
-      evtHead pr.2 ≠ some (.send c) ∧ evtHead pr.2 ≠ some (.recv c))
+    (hloc : ∀ pr ∈ branchesOf ρ₁ ++ branchesOf ρ₂,
+      localHead (fun c => γ.lookup c = none) (evtHead pr.2))
     (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c) :
     (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)).eval σ γ = true ↔
       (¬ canStep N σ γ ρ₁ ∧ ¬ canStep N σ γ ρ₂) := by
@@ -306,7 +303,7 @@ theorem default_fallthrough_iff {N : ChanId → ℕ} {σ : LocalStore} {γ : Cha
       (by rcases List.mem_append.mp hp with h | h
           · exact branchesOf_shape ρ₁ hb₁ p h
           · exact branchesOf_shape ρ₂ hb₂ p h)
-      (hrecv p hp) (hsync p hp) hcap
+      (hloc p hp) hcap
     cases hg : p.1.eval σ γ
     · rfl
     · exfalso
@@ -322,8 +319,8 @@ theorem Located.terminated_silent {G : Ccfg} {env : LoopEnv} {N : ChanId → ℕ
     {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {E : List Edge} {L : ℕ → Prop}
     {σ : LocalStore} {γ : ChanView}
     (h : Located G env ρ ℓᵢ ℓₒ g E L)
-    (hwf : choicesWf ρ ∨ branchWf ρ) (hdrf : ρ.defaultRecvFree)
-    (hdsf : defaultSyncFree (fun c => γ.lookup c = none) ρ)
+    (hwf : choicesWf ρ ∨ branchWf ρ)
+    (hdef : defaultHeads (localHead (fun c => γ.lookup c = none)) ρ)
     (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c)
     (hg : guardHolds σ γ g) (ht : terminated N σ γ ρ) : Ccfg.Silent G ℓᵢ ℓₒ σ γ := by
   induction h with
@@ -334,11 +331,11 @@ theorem Located.terminated_silent {G : Ccfg} {env : LoopEnv} {N : ChanId → ℕ
   | evtPfx_skip => rw [terminated] at ht; exact ht.elim
   | evtPfx_rvar => rw [terminated] at ht; exact ht.elim
   | evtPfx => rw [terminated] at ht; exact ht.elim
-  | eps _ he _ _ _ ih => exact .eps he rfl hg (ih hwf hdrf hdsf trivial ht)
+  | eps _ he _ _ _ ih => exact .eps he rfl hg (ih hwf hdef trivial ht)
   | @guard _ b ρ _ _ g _ _ _ ih =>
     rw [terminated] at ht
     have hwf' : choicesWf ρ ∨ branchWf ρ := hwf.elim (fun h => h.elim) Or.inr
-    exact ih hwf' hdrf hdsf ((guardHolds_pendGuard g b).mpr ⟨hg, ht.1⟩) ht.2
+    exact ih hwf' hdef ((guardHolds_pendGuard g b).mpr ⟨hg, ht.1⟩) ht.2
   | extChoice => rw [terminated] at ht; exact ht.elim
   | @default _ ρ₁ ρ₂ ρ_d _ _ g _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih_d =>
     rw [terminated] at ht
@@ -346,36 +343,30 @@ theorem Located.terminated_silent {G : Ccfg} {env : LoopEnv} {N : ChanId → ℕ
     have hwf' : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.elim id (fun h => h.elim)
     obtain ⟨hb₁, hb₂, -, hwd⟩ := hwf'
     have hd : (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)).eval σ γ = true :=
-      (default_fallthrough_iff hb₁ hb₂ hdrf.1 hdsf.1 hcap).mpr ⟨h₁, h₂⟩
-    exact ih_d (Or.inl hwd) hdrf.2.2.2 hdsf.2.2.2 ((guardHolds_pendGuard g _).mpr ⟨hg, hd⟩) htd
+      (default_fallthrough_iff hb₁ hb₂ hdef.1 hcap).mpr ⟨h₁, h₂⟩
+    exact ih_d (Or.inl hwd) hdef.2.2.2 ((guardHolds_pendGuard g _).mpr ⟨hg, hd⟩) htd
   | @seq _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih₁ ih₂ =>
     rw [terminated] at ht
     have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
-    exact (ih₁ (Or.inl hwf'.1) hdrf.1 hdsf.1 hg ht.1).trans
-      (ih₂ (Or.inl hwf'.2) hdrf.2 hdsf.2 trivial ht.2)
+    exact (ih₁ (Or.inl hwf'.1) hdef.1 hg ht.1).trans
+      (ih₂ (Or.inl hwf'.2) hdef.2 trivial ht.2)
   | @seq_skipL _ ρ₁ ρ₂ _ _ _ _ _ _ _ ih₂ =>
     rw [terminated] at ht
     have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
-    exact ih₂ (Or.inl hwf'.2) hdrf.2 hdsf.2 hg ht.2
+    exact ih₂ (Or.inl hwf'.2) hdef.2 hg ht.2
   | @seq_skipR _ ρ₁ ρ₂ _ _ _ _ _ _ _ ih₁ =>
     rw [terminated] at ht
     have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
-    exact ih₁ (Or.inl hwf'.1) hdrf.1 hdsf.1 hg ht.1
+    exact ih₁ (Or.inl hwf'.1) hdef.1 hg ht.1
   | seq_rvar => rw [terminated] at ht; exact ht.2.elim
   | @mu _ y ρ _ _ _ _ _ _ ih =>
     rw [terminated] at ht
     have hwf' : choicesWf ρ := hwf.elim id (fun h => h.elim)
-    exact ih (Or.inl hwf') hdrf hdsf hg ht
+    exact ih (Or.inl hwf') hdef hg ht
 
 -- ───────────────────────────────────────────────────────────────────
 -- Forward simulation
 -- ───────────────────────────────────────────────────────────────────
-
-/-- The bundle for a sub-term, from the bundle of the term. -/
-theorem LowerWf.sub {isSync : ChanId → Prop} {ρ : Proc} (_ : LowerWf isSync ρ) {k : Proc}
-    (hcl : k.closed) (hg : k.allMuGuarded) (hm : k.musClosed) (hc : choicesWf k ∨ branchWf k)
-    (ht : k.tailRec) (hd : k.defaultRecvFree) (hs : defaultSyncFree isSync k) :
-    LowerWf isSync k := ⟨hcl, hg, hm, hc, ht, hd, hs⟩
 
 /-- Exactness for the head form: its own, or the term's when nothing was
     peeled and the term is no branch. -/
@@ -510,7 +501,7 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     have hwf' : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.choices.elim id (fun h => h.elim)
     obtain ⟨hb₁, hb₂, -, -⟩ := hwf'
     have hdg : (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)).eval σ γ = true :=
-      (default_fallthrough_iff hb₁ hb₂ hwf.drf.1 hwf.dsf.1 hcap).mpr ⟨h₁, h₂⟩
+      (default_fallthrough_iff hb₁ hb₂ hwf.defaults.1 hcap).mpr ⟨h₁, h₂⟩
     cases hH with
     | default hne h₁' h₂' hd' hL =>
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
@@ -557,7 +548,7 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.choices.elim id (fun h => h.elim)
     cases hH with
     | seq hne hne' h₁ h₂ hown hexit hL =>
-      have hsil₁ := h₁.terminated_silent (Or.inl hwf'.1) hwf.drf.1 hwf.dsf.1 hcap hg' hterm
+      have hsil₁ := h₁.terminated_silent (Or.inl hwf'.1) hwf.defaults.1 hcap hg' hterm
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
         ih h₂ (Or.inl hown) hwf.seq_right hcap trivial
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent (hsil.trans hsil₁) hst, hb', hloc',
