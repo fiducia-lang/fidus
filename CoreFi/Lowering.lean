@@ -47,13 +47,19 @@ silent edge of a lowering carries a guard, under `Proc.eventful`.
 namespace CoreFi
 
 -- ───────────────────────────────────────────────────────────────────
--- Guards
+-- Guards and events
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Conjoin a guard onto a pending guard, enclosing guard first (`gmerge`). -/
+/-- Conjoin a guard onto the pending guard, enclosing guard on the left, as
+    `gmerge` does; `none` stays absent so an unguarded edge has the plain
+    label. -/
 def pendGuard : Option BExpr → BExpr → Option BExpr
   | none,   b => some b
   | some g, b => some (.and g b)
+
+theorem guardHolds_pendGuard {σ : LocalStore} {γ : ChanView} (g : Option BExpr) (b : BExpr) :
+    guardHolds σ γ (pendGuard g b) ↔ guardHolds σ γ g ∧ b.eval σ γ = true := by
+  cases g <;> simp [pendGuard, guardHolds, BExpr.eval]
 
 /-- The negated branch guards of a default choice, `¬(b₁ ∨ … ∨ bₙ)`, over
     the ⊤-convention branch guards (`branchesOf`). -/
@@ -64,11 +70,12 @@ def defaultGuard (bs : List (BExpr × Proc)) : BExpr :=
 def hangEvt : Evt := .comp "hang" []
 
 -- ───────────────────────────────────────────────────────────────────
--- The lowering
+-- Skip-like terms
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Skip-like: `Skip`, or `;` of skip-likes. Terminated, with no step; as an
-    operand of `;` it lowers to nothing. -/
+/-- Skip-like: `Skip`, or `;` of skip-likes. Closed, terminated in every
+    state, with no step and never a branch; as an operand of `;` it lowers
+    to nothing. -/
 def Proc.isSkip : Proc → Bool
   | .skip      => true
   | .seq ρ₁ ρ₂ => ρ₁.isSkip && ρ₂.isSkip
@@ -109,6 +116,10 @@ theorem Proc.isSkip_not_branchWf : ∀ ρ : Proc, ρ.isSkip = true → ¬ branch
   | .seq _ _, _, h => h
   | .div, h, _ | .rvar _, h, _ | .evtPfx _ _, h, _ | .guard _ _, h, _ | .extChoice _ _, h, _
   | .extChoiceDefault _ _ _, h, _ | .mu _ _, h, _ => by simp [isSkip] at h
+
+-- ───────────────────────────────────────────────────────────────────
+-- The lowering
+-- ───────────────────────────────────────────────────────────────────
 
 /-- Loop heads of the enclosing μ-binders. -/
 abbrev LoopEnv := Var → Option ℕ
@@ -231,10 +242,6 @@ theorem lower_seq_gen (env : LoopEnv) {ρ₁ ρ₂ : Proc} {ℓᵢ ℓₒ : ℕ}
   cases ρ₂ <;> first | exact absurd rfl (hr _) | simp [lower, hs₁, hs₂]
 
 end Proc
-
-theorem guardHolds_pendGuard {σ : LocalStore} {γ : ChanView} (g : Option BExpr) (b : BExpr) :
-    guardHolds σ γ (pendGuard g b) ↔ guardHolds σ γ g ∧ b.eval σ γ = true := by
-  cases g <;> simp [pendGuard, guardHolds, BExpr.eval]
 
 -- ───────────────────────────────────────────────────────────────────
 -- Silent edges carry a guard
