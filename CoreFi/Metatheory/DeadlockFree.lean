@@ -1,8 +1,8 @@
 import CoreFi.Glts
 import CoreFi.WellFormed
 import CoreFi.Invariants
-import CoreFi.Preservation
-import CoreFi.SubjectReduction
+import CoreFi.Metatheory.Preservation
+import CoreFi.Metatheory.SubjectReduction
 import Mathlib.Data.Fintype.Pigeonhole
 
 /-!
@@ -469,7 +469,7 @@ theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView
 
 /-- The body's `LocalWf` bundle, from the `WellFormed` by-construction facts. -/
 theorem WellFormed.bodyWf {prog : Program} (hwf : WellFormed prog) {p : PDId}
-    {pd : PDDecl} (hpd : prog.pdDecl.lookup p = some pd) :
+    {pd : Orchestration} (hpd : prog.orchestrations.lookup p = some pd) :
     LocalWf pd.notifiedBody :=
   ⟨hwf.notifiedClosed p pd hpd, hwf.notifiedGuarded p pd hpd,
    hwf.notifiedMusClosed p pd hpd, hwf.wf3 p pd hpd⟩
@@ -484,30 +484,30 @@ theorem wrapper_unfold {B : Proc} (hc : B.closed) (x : Var) :
 /-- A handler is never `terminated`: its `rvar` tail never terminates — a
     declared PD never retires, it loops. -/
 theorem handler_not_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
-    {pd : PDDecl} : ¬ terminated N σ γ pd.handler := by
-  simp [PDDecl.handler, terminated]
+    {pd : Orchestration} : ¬ terminated N σ γ pd.handler := by
+  simp [Orchestration.handler, terminated]
 
 /-- The handler's enabled transitions are its (fresh) body's: the `rvar` tail
     contributes none. -/
 theorem canStep_handler {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
-    {pd : PDDecl} : canStep N σ γ pd.handler ↔ canStep N σ γ pd.notifiedBody := by
-  simp [PDDecl.handler, canStep]
+    {pd : Orchestration} : canStep N σ γ pd.handler ↔ canStep N σ γ pd.notifiedBody := by
+  simp [Orchestration.handler, canStep]
 
 /-- A ready receive-offer of the fresh body is one of the handler. -/
 theorem waitsOn_handler {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
-    {pd : PDDecl} {c : ChanId} (h : waitsOn N σ γ pd.notifiedBody c) :
+    {pd : Orchestration} {c : ChanId} (h : waitsOn N σ γ pd.notifiedBody c) :
     waitsOn N σ γ pd.handler c := by
-  simpa [PDDecl.handler, waitsOn] using h
+  simpa [Orchestration.handler, waitsOn] using h
 
 /-- Every step of a handler enters its body: the target is `k' ; handler` with
     `LocalWf k'` (the fresh body is receive-headed, hence not terminated, so
     the step cannot skip it into the `rvar` tail). -/
 theorem handler_step {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore}
-    {γ : ChanView} {l : LocalLabel} {s' : LocalState} {pd : PDDecl}
+    {γ : ChanView} {l : LocalLabel} {s' : LocalState} {pd : Orchestration}
     (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
     (h : LocalTr env N ⟨pd.handler, σ, γ⟩ l s') :
     ∃ k', s'.proc = .seq k' pd.handler ∧ LocalWf k' := by
-  rw [PDDecl.handler] at h
+  rw [Orchestration.handler] at h
   cases h with
   | muUnfold hst =>
       rw [wrapper_unfold hbwf.1] at hst
@@ -519,7 +519,7 @@ theorem handler_step {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore}
 
 /-- An enabled body yields a handler step (unfold, then run the body). -/
 theorem handler_localTr_of_canStep {env : FnEnv} {N : ChanId → ℕ}
-    {σ : LocalStore} {γ : ChanView} {pd : PDDecl}
+    {σ : LocalStore} {γ : ChanView} {pd : Orchestration}
     (hbwf : LocalWf pd.notifiedBody)
     (hc : canStep N σ γ pd.notifiedBody) :
     ∃ l s', LocalTr env N ⟨pd.handler, σ, γ⟩ l s' := by
@@ -527,7 +527,7 @@ theorem handler_localTr_of_canStep {env : FnEnv} {N : ChanId → ℕ}
   obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ :=
     localTr_of_canStep (env := env) _ hg hbwf.2.2.1 hc
   refine ⟨l, ⟨.seq ρ' pd.handler, σ', γ'⟩, ?_⟩
-  rw [PDDecl.handler]
+  rw [Orchestration.handler]
   exact .muUnfold (by rw [wrapper_unfold hbwf.1]; exact .seqStep hstep)
 
 -- ───────────────────────────────────────────────────────────────────
@@ -540,7 +540,7 @@ theorem handler_localTr_of_canStep {env : FnEnv} {N : ChanId → ℕ}
     wrapper's seq-right `rvar` is exempt from `recGuarded` — so the shape is
     tracked explicitly and `SubjectReduction` supplies the remnant's bundle. -/
 def HandlerShaped (prog : Program) (p : PDId) (ρ : Proc) : Prop :=
-  ∃ pd, prog.pdDecl.lookup p = some pd ∧
+  ∃ pd, prog.orchestrations.lookup p = some pd ∧
     (ρ = pd.handler ∨ ∃ k, ρ = .seq k pd.handler ∧ LocalWf k)
 
 /-- A handler-shaped process is never `terminated` (its handler tail isn't). -/
@@ -721,15 +721,15 @@ def MentionsBounded (prog : Program) (p : PDId) (ρ : Proc) : Prop :=
 def DFInv (prog : Program) (gs : GlobalState) : Prop :=
   ∀ p ∈ prog.pds, HandlerShaped prog p (gs.proc p) ∧ MentionsBounded prog p (gs.proc p)
 
-theorem bodyOf_eq {prog : Program} {p : PDId} {pd : PDDecl}
-    (hpd : prog.pdDecl.lookup p = some pd) :
+theorem bodyOf_eq {prog : Program} {p : PDId} {pd : Orchestration}
+    (hpd : prog.orchestrations.lookup p = some pd) :
     bodyOf prog p = pd.notifiedBody := by
   simp [bodyOf, hpd]
 
 /-- The handler's mentions are its body's (the `rvar` tail mentions nothing). -/
-theorem mentions_handler {P : Evt → Prop} {pd : PDDecl} :
+theorem mentions_handler {P : Evt → Prop} {pd : Orchestration} :
     mentions P pd.handler ↔ mentions P pd.notifiedBody := by
-  simp [PDDecl.handler, mentions]
+  simp [Orchestration.handler, mentions]
 
 /-- Shape and mentions carried along an llts run. -/
 theorem shape_mentions_mtr {prog : Program} {env : FnEnv} {N : ChanId → ℕ}
@@ -910,11 +910,11 @@ theorem recvOffer_mentions_back {env : FnEnv} {N : ChanId → ℕ} {P : Evt → 
 /-- Every send offer of a handler enters its body (offer analogue of
     `handler_step`): the target is `k' ; handler` with `LocalWf k'`. -/
 theorem handler_sendOffer {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore}
-    {γ : ChanView} {c : ChanId} {v : Val} {s' : LocalState} {pd : PDDecl}
+    {γ : ChanView} {c : ChanId} {v : Val} {s' : LocalState} {pd : Orchestration}
     (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
     (h : SendOffer env N ⟨pd.handler, σ, γ⟩ c v s') :
     ∃ k', s'.proc = .seq k' pd.handler ∧ LocalWf k' := by
-  rw [PDDecl.handler] at h
+  rw [Orchestration.handler] at h
   cases h with
   | muUnfold hst =>
       rw [wrapper_unfold hbwf.1] at hst
@@ -923,11 +923,11 @@ theorem handler_sendOffer {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore}
       | seqTerm ht _ => exact absurd ht (recvHeaded_not_terminated _ hrh)
 
 theorem handler_recvOffer {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore}
-    {γ : ChanView} {c : ChanId} {v : Val} {s' : LocalState} {pd : PDDecl}
+    {γ : ChanView} {c : ChanId} {v : Val} {s' : LocalState} {pd : Orchestration}
     (hbwf : LocalWf pd.notifiedBody) (hrh : recvHeaded pd.notifiedBody)
     (h : RecvOffer env N ⟨pd.handler, σ, γ⟩ c v s') :
     ∃ k', s'.proc = .seq k' pd.handler ∧ LocalWf k' := by
-  rw [PDDecl.handler] at h
+  rw [Orchestration.handler] at h
   cases h with
   | muUnfold hst =>
       rw [wrapper_unfold hbwf.1] at hst
@@ -1021,7 +1021,7 @@ theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
 theorem dfInv_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) :
     DFInv prog (initGlobalState prog initStore Γ₀) := by
   intro p hp
-  obtain ⟨pd, hpd⟩ : ∃ pd, prog.pdDecl.lookup p = some pd :=
+  obtain ⟨pd, hpd⟩ : ∃ pd, prog.orchestrations.lookup p = some pd :=
     Finmap.mem_iff.mp (Finmap.mem_keys.mp hp)
   have hproc : (initGlobalState prog initStore Γ₀).proc p = pd.handler := by
     simp [initGlobalState, hpd]
