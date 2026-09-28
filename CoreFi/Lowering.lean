@@ -15,7 +15,7 @@ variable or a guarded loop entry; under `Proc.eventful` each carries a guard
 function each, with its side conditions as hypotheses.
 
 `Proc.toCcfg` is the graph of one invocation; `PDDecl.notifiedCcfg` and
-`PDDecl.initCcfg` are the two entry points.
+`PDDecl.initCcfg` are MicroKit's two entry points, composed by the glts.
 -/
 
 namespace CoreFi
@@ -310,18 +310,20 @@ theorem Proc.lower_silent_guarded (env : LoopEnv) :
         · exact Proc.lower_silent_guarded _ ρ n ℓₒ none (n + 1) hev e he hnone
 
 -- ───────────────────────────────────────────────────────────────────
--- Entry points
+-- Entry points (MicroKit)
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The graph of one entry point: head `0`, exit `1`, fresh from `2`. -/
+/-- The graph of one invocation of a term: head `0`, exit `1`, fresh
+    from `2`. -/
 def Proc.toCcfg (ρ : Proc) : Ccfg :=
   let r := ρ.lower (fun _ => none) 0 1 none 2
   { init := 0, exits := {1}, edges := r.1 }
 
-/-- The `notified` graph of a PD: one invocation. -/
+/-- MicroKit's two entry points as graphs, one invocation each. The handler
+    loop around `notified`, and running `init` once before it, are the
+    scheduler's: the glts composes the two graphs. -/
 def PDDecl.notifiedCcfg (d : PDDecl) : Ccfg := d.notifiedBody.toCcfg
 
-/-- The `init` graph of a PD: one invocation. -/
 def PDDecl.initCcfg (d : PDDecl) : Ccfg := d.init.toCcfg
 
 -- ───────────────────────────────────────────────────────────────────
