@@ -205,7 +205,7 @@ theorem lower_le (env : LoopEnv) (ρ : Proc) :
     | none => exact ih _ ℓᵢ ℓₒ none n
     | some g => exact le_trans (Nat.le_succ n) (ih _ n ℓₒ none (n + 1))
 
-/-- Every transition starts at `ℓᵢ` or at a location allocated by this call. -/
+/-- Every edge starts at `ℓᵢ` or at a location allocated by this call. -/
 theorem lower_src (env : LoopEnv) (ρ : Proc) :
     ∀ (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ∀ e ∈ (ρ.lower env ℓᵢ ℓₒ g n).1,
       e.src = ℓᵢ ∨ (n ≤ e.src ∧ (e.src : ℕ) < (ρ.lower env ℓᵢ ℓₒ g n).2) := by
@@ -305,7 +305,7 @@ theorem lower_src (env : LoopEnv) (ρ : Proc) :
         · exact Or.inr ⟨by rw [h], by rw [h]; omega⟩
         · exact Or.inr ⟨by omega, h₂⟩
 
-/-- No transition of a lowering from a location above `ℓ` starts at `ℓ`. -/
+/-- No edge of a lowering from a location above `ℓ` starts at `ℓ`. -/
 theorem lower_filter_src_eq_nil (env : LoopEnv) (ρ : Proc) {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
     {n : ℕ} {ℓ : ℕ} (hℓ : ℓ < n) (hne : ℓᵢ ≠ ℓ) :
     (ρ.lower env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓ) = [] := by
@@ -336,9 +336,9 @@ theorem closedIn_bind {env : LoopEnv} {y : Var} {ℓ : ℕ} {ρ : Proc}
 /-- The footprint of a lowering: its start and the range it allocated. -/
 def rangeL (ℓᵢ n n' : ℕ) : ℕ → Prop := fun ℓ => ℓ = ℓᵢ ∨ (n ≤ ℓ ∧ ℓ < n')
 
-/-- **The lowering is located.** The transitions `lower` produces, inside a
-    graph that has no other transitions from the locations it allocates,
-    locate `ρ` at `ℓᵢ` owning exactly its transitions from `ℓᵢ`, with footprint
+/-- **The lowering is located.** The edges `lower` produces, inside a
+    graph that has no other edges from the locations it allocates,
+    locate `ρ` at `ℓᵢ` owning exactly its edges from `ℓᵢ`, with footprint
     `ℓᵢ` plus the allocated range. -/
 theorem lower_located (G : Ccfg) (ρ : Proc) :
     ∀ (env : LoopEnv) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ),
@@ -619,7 +619,7 @@ theorem lower_located (G : Ccfg) (ρ : Proc) :
       · exact absurd hsrc (by simp; omega)
       · exact List.mem_filter.mpr ⟨h, by simp [hsrc]⟩
 
-/-- The exit of an entry-point graph has no transitions. -/
+/-- The exit of an entry-point graph has no edges. -/
 theorem toCcfg_exit_owns_nil (ρ : Proc) : ρ.toCcfg.Owns 1 [] := by
   intro e he hsrc
   rcases lower_src (fun _ => none) ρ 0 1 none 2 e he with h | ⟨h, _⟩
