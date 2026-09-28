@@ -299,7 +299,7 @@ def HeadOf (g : Option BExpr) (e : Edge) (p : BExpr × Proc) : Prop :=
   (∃ ev, e.evt = some ev ∧ some ev.head = evtHead p.2) ∧
   (∀ σ γ, guardHolds σ γ e.guard ↔ guardHolds σ γ g ∧ p.1.eval σ γ = true)
 
-/-- Transitions from above the allocated range. -/
+/-- Edges from above the allocated range. -/
 theorem Proc.lower_filter_src_eq_nil' (env : LoopEnv) (ρ : Proc) {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
     {n : ℕ} {ℓ : ℕ} (hℓ : (ρ.lower env ℓᵢ ℓₒ g n).2 ≤ ℓ) (hne : ℓᵢ ≠ ℓ) :
     (ρ.lower env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓ) = [] := by
@@ -388,7 +388,7 @@ theorem filter_src_eq_nil_of_range {es : List Edge} {ℓᵢ a b ℓ : ℕ}
 -- The lowering of a Wf3 body is deterministic
 -- ───────────────────────────────────────────────────────────────────
 
-/-- At every location, the transitions of a lowering are pairwise exclusive,
+/-- At every location, the edges of a lowering are pairwise exclusive,
     given Wf3 of the term (needed at the start location of a choice node only). -/
 theorem Proc.lower_det (ρ : Proc) :
     ∀ (env : LoopEnv) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ℓᵢ < n → ℓₒ < n →
