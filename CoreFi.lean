@@ -20,6 +20,7 @@ import CoreFi.Metatheory.DeterminismWf
 import CoreFi.Metatheory.SyncDeterminismWf
 import CoreFi.Metatheory.SubjectReduction
 import CoreFi.Metatheory.DeadlockFree
+import CoreFi.Boot
 
 /-!
 # CoreFi — Lean 4 mechanisation
@@ -58,7 +59,8 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Ccfg/Det` | §Unification (Wf3 on the Ccfg) | `Ccfg.Det` (pairwise-exclusive edges per location); `Ccfg.det` — the interpretation is deterministic per event (`Det.via_eq`: same event, same first edge); `flatten_heads` (head edges ↔ branches), `Proc.flatten_det`, `Proc.toCcfg_det`, `Orchestration.notifiedCcfg_det`, `notifiedCcfg_det_of_wf3` |
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
-| `CoreFi/Microkit` | §4 Entry Points | MicroKit platform structure: `recvHeaded` notified bodies, receive-free `init`, environment-sourced channels (`Program.envChan`, `ChanEndpointsWf`) |
+| `CoreFi/Microkit` | §4 Entry Points | MicroKit platform structure: `recvHeaded` notified bodies; receive-free, sync-free, straight-line `init` (`Proc.straight`); environment-sourced channels (`Program.envChan`, `ChanEndpointsWf`) |
+| `CoreFi/Boot` | §Global Composition (G₀), §4 Entry Points | MK-Init: `emptyBuffers`, `InitRun` (a constructor's llts run to a terminated residual), `BootFrom`/`Boot` in `bootOrder` (priority, then id); `Boot.invariants`; `deadlock_freedom_boot`, `determinism_boot`; `straight_mtr_length` (a constructor's runs are bounded by its size) |
 | `CoreFi/WellFormed` | def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)) with the `default` clause (`DefaultsLocal`: local heads under `default`, giving `defaultSyncFree` and `Proc.defaultRecvFree`); grammar (`Proc.grammatical`: closed, guarded, tail-recursive); `WellFormed` bundle |
 | `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
 | `CoreFi/Metatheory/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every `GlobalTr` rule (`preservation`, `invariants_reachable`) |
