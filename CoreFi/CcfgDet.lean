@@ -4,17 +4,17 @@ import CoreFi.LoweringBwd
 # Determinism of the graph
 
 Wf3 at the graph level: at every location, two distinct edges that are
-enabled in the same data state are event edges with different heads, and no
-exit has an edge (`Ccfg.Det`). Under it the interpretation is deterministic
-per event: two steps from one state with the same event are the same step
-(`Ccfg.det`).
+enabled in the same data state are event edges with different heads
+(`Ccfg.Det`). Under it the interpretation is deterministic per event: two
+steps from one state with the same event are the same step (`Ccfg.det`).
 
 The lowering of a body whose choices are well-formed (Wf3, `choicesWf`)
 satisfies `Ccfg.Det` (`toCcfg_det`): the head edges of a choice correspond one
 to one to its collected branches (`lower_heads`), so `branchesDisjoint`
-transfers, and the fallthrough edge is exclusive with every branch by its
-guard. This is what the paper calls Wf3 on the Ccfg, one traversal per
-location, and it is what the checker tests.
+transfers, and every start edge of the `default` arm carries the negated
+branch guards, so it is exclusive with every branch. This is what the paper
+calls Wf3 on the Ccfg, one traversal per location, and it is what the checker
+tests.
 -/
 
 namespace CoreFi
@@ -23,17 +23,12 @@ namespace CoreFi
 -- The graph-level condition
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The head of an event, for the "same event" comparison of Wf3. -/
-def Evt.head : Evt → EvtHead
-  | .comp a _ => .comp a
-  | .send c _ => .send c
-  | .recv c _ => .recv c
-
-theorem evtHead_evtPfx (e : Evt) (k : Proc) : evtHead (.evtPfx e k) = some e.head := by
-  cases e <;> rfl
-
-/-- The head of an edge's event, `none` for an event-less edge. -/
+/-- The head of an edge's event, `none` for a silent edge. -/
 def Edge.head (e : Edge) : Option EvtHead := e.evt.map Evt.head
+
+/-- An event edge's head is its event's. -/
+theorem Edge.head_of_evt {e : Edge} {ev : Evt} (h : e.evt = some ev) : e.head = some ev.head := by
+  simp [Edge.head, h]
 
 /-- Two edges never fire together unless as different events: whenever both
     guards hold, both are event edges with different heads. -/
@@ -59,211 +54,101 @@ theorem Ccfg.Det.of_edges {G : Ccfg} (h : G.Det) {e₁ e₂ : Edge} (h₁ : e₁
 -- Determinism of the interpretation
 -- ───────────────────────────────────────────────────────────────────
 
-theorem base_head_eq {g₁ g₂ : Option BExpr} {ℓ₁ ℓ₂ : PrimEvent}
-    (h : (edgeLabel g₁ ℓ₁).base = (edgeLabel g₂ ℓ₂).base) : ℓ₁.head = ℓ₂.head := by
-  rw [edgeLabel_base, edgeLabel_base] at h; rw [h]
+namespace Ccfg
 
-/-- An event edge's head is its label's head. -/
-theorem Edge.head_of_evt {e : Edge} {ev : Evt} (h : e.evt = some ev) : e.head = some ev.head := by
-  simp [Edge.head, h]
+variable {G : Ccfg} {env : FnEnv} {N : ChanId → ℕ}
 
-/-- A step whose first edge is `e`, continuing (after a silent edge) with a
-    step. -/
-inductive Ccfg.StepViaL (G : Ccfg) (env : FnEnv) (N : ChanId → ℕ) (e : Edge) :
-    LocalStore → ChanView → LocalLabel → CcfgState → Prop
-  | comp {a blk σ γ} (hev : e.evt = some (.comp a blk)) (hg : guardHolds σ γ e.guard) :
-      Ccfg.StepViaL G env N e σ γ (edgeLabel e.guard (.comp a))
-        ⟨e.target, Block.effect env blk σ γ, γ⟩
-  | send {c ex σ γ q} (hev : e.evt = some (.send c ex)) (hg : guardHolds σ γ e.guard)
-      (hq : γ.lookup c = some q) (hlt : q.length < N c) :
-      Ccfg.StepViaL G env N e σ γ (edgeLabel e.guard (.send c (ex.eval σ γ)))
-        ⟨e.target, σ, γ.insert c (q ++ [ex.eval σ γ])⟩
-  | loss {c ex σ γ q} (hev : e.evt = some (.send c ex)) (hg : guardHolds σ γ e.guard)
-      (hq : γ.lookup c = some q) (hfull : q.length = N c) :
-      Ccfg.StepViaL G env N e σ γ (edgeLabel e.guard (.send c (ex.eval σ γ))) ⟨e.target, σ, γ⟩
-  | recv {c x σ γ v q'} (hev : e.evt = some (.recv c x)) (hg : guardHolds σ γ e.guard)
-      (hq : γ.lookup c = some (v :: q')) :
-      Ccfg.StepViaL G env N e σ γ (edgeLabel e.guard (.recv c v))
-        ⟨e.target, storeUpdate σ x v, γ.insert c q'⟩
-  | eps {σ γ l s'} (hev : e.evt = none) (hg : guardHolds σ γ e.guard)
-      (hnext : Ccfg.Step G env N ⟨e.target, σ, γ⟩ l s') :
-      Ccfg.StepViaL G env N e σ γ l s'
+/-- The guard of a step's first edge holds. -/
+theorem StepVia.guard {e σ γ l s'} (h : StepVia G env N e σ γ l s') : guardHolds σ γ e.guard := by
+  cases h <;> assumption
 
-/-- A step starts with an edge of its location, or is a re-entry. -/
-theorem Ccfg.Step.first {G : Ccfg} {env : FnEnv} {N : ChanId → ℕ} {ℓ σ γ l s'}
-    (h : Ccfg.Step G env N ⟨ℓ, σ, γ⟩ l s') :
-    ∃ e ∈ G.edges, e.src = ℓ ∧ Ccfg.StepViaL G env N e σ γ l s' := by
-  generalize hs : (⟨ℓ, σ, γ⟩ : CcfgState) = c at h
+/-- A step's first edge is silent or has the head of the step's event. -/
+theorem StepVia.head {e σ γ l s'} (h : StepVia G env N e σ γ l s') :
+    e.head = none ∨ e.head = some l.base.head := by
   cases h with
-  | comp he hev hg => cases hs; exact ⟨_, he, rfl, .comp hev hg⟩
-  | send he hev hg hq hlt => cases hs; exact ⟨_, he, rfl, .send hev hg hq hlt⟩
-  | loss he hev hg hq hfull => cases hs; exact ⟨_, he, rfl, .loss hev hg hq hfull⟩
-  | recv he hev hg hq => cases hs; exact ⟨_, he, rfl, .recv hev hg hq⟩
-  | eps he hev hg hnext => cases hs; exact ⟨_, he, rfl, .eps hev hg hnext⟩
+  | eps hev _ _ => exact Or.inl (by simp [Edge.head, hev])
+  | comp hev _ | send hev _ _ _ | loss hev _ _ _ | recv hev _ _ =>
+    exact Or.inr (by simp [Edge.head, hev, Evt.head, PrimEvent.head])
 
-/-- Two distinct edges enabled together at one location contradict `Det`
-    when one is silent or both have the same event. -/
-theorem Ccfg.Det.same_edge {G : Ccfg} (hdet : G.Det) {e e' : Edge} {σ γ}
-    (he : e ∈ G.edges) (he' : e' ∈ G.edges) (hsrc : e'.src = e.src)
-    (hg : guardHolds σ γ e.guard) (hg' : guardHolds σ γ e'.guard)
-    (hhead : ∀ h h', e.head = some h → e'.head = some h' → h = h') : e = e' := by
+/-- Two steps through one event edge are the same step; Send against Loss is
+    settled by the buffer length. -/
+theorem StepVia.det_evt {e σ γ l₁ l₂ s₁ s₂} (hev : e.evt ≠ none)
+    (h₁ : StepVia G env N e σ γ l₁ s₁) (h₂ : StepVia G env N e σ γ l₂ s₂) :
+    l₁ = l₂ ∧ s₁ = s₂ := by
+  cases h₁ with
+  | eps hev₁ _ _ => exact absurd hev₁ hev
+  | comp hev₁ _ =>
+    cases h₂ with
+    | comp hev₂ _ => rw [hev₁] at hev₂; cases hev₂; exact ⟨rfl, rfl⟩
+    | send hev₂ _ _ _ | loss hev₂ _ _ _ | recv hev₂ _ _ | eps hev₂ _ _ =>
+      rw [hev₁] at hev₂; cases hev₂
+  | send hev₁ _ hq₁ hlt =>
+    cases h₂ with
+    | send hev₂ _ hq₂ _ => rw [hev₁] at hev₂; cases hev₂; rw [hq₁] at hq₂; cases hq₂; exact ⟨rfl, rfl⟩
+    | loss hev₂ _ hq₂ hfull => rw [hev₁] at hev₂; cases hev₂; rw [hq₁] at hq₂; cases hq₂; omega
+    | comp hev₂ _ | recv hev₂ _ _ | eps hev₂ _ _ => rw [hev₁] at hev₂; cases hev₂
+  | loss hev₁ _ hq₁ hfull =>
+    cases h₂ with
+    | loss hev₂ _ hq₂ _ => rw [hev₁] at hev₂; cases hev₂; rw [hq₁] at hq₂; cases hq₂; exact ⟨rfl, rfl⟩
+    | send hev₂ _ hq₂ hlt => rw [hev₁] at hev₂; cases hev₂; rw [hq₁] at hq₂; cases hq₂; omega
+    | comp hev₂ _ | recv hev₂ _ _ | eps hev₂ _ _ => rw [hev₁] at hev₂; cases hev₂
+  | recv hev₁ _ hq₁ =>
+    cases h₂ with
+    | recv hev₂ _ hq₂ => rw [hev₁] at hev₂; cases hev₂; rw [hq₁] at hq₂; cases hq₂; exact ⟨rfl, rfl⟩
+    | comp hev₂ _ | send hev₂ _ _ _ | loss hev₂ _ _ _ | eps hev₂ _ _ => rw [hev₁] at hev₂; cases hev₂
+
+/-- A step through a silent edge continues from the edge's target. -/
+theorem StepVia.eps_inv {e σ γ l s'} (hev : e.evt = none) (h : StepVia G env N e σ γ l s') :
+    Step G env N ⟨e.target, σ, γ⟩ l s' := by
+  cases h <;> simp_all
+
+/-- Under `Det`, two steps from one location with the same event start with
+    the same edge. -/
+theorem Det.via_eq (hdet : G.Det) {e e' σ γ l l' s s'} (he : e ∈ G.edges) (he' : e' ∈ G.edges)
+    (hsrc : e'.src = e.src) (h : StepVia G env N e σ γ l s) (h' : StepVia G env N e' σ γ l' s')
+    (hb : l.base = l'.base) : e = e' := by
   by_contra hne
-  obtain ⟨h, h', hh, hh', hne'⟩ := hdet.of_edges he he' hsrc.symm hne σ γ hg hg'
-  exact hne' (hhead h h' hh hh')
+  obtain ⟨h₁, h₂, hh₁, hh₂, hne'⟩ := hdet.of_edges he he' hsrc.symm hne σ γ h.guard h'.guard
+  rcases h.head with hn | hs <;> rcases h'.head with hn' | hs' <;> simp_all
+
+/-- A step through an event edge and a step from its source with the same
+    event are the same step. -/
+theorem Det.det_via (hdet : G.Det) {e σ γ l₁ l₂ s₁ s₂} {ev : Evt} (he : e ∈ G.edges)
+    (hev : e.evt = some ev) (h₁ : StepVia G env N e σ γ l₁ s₁)
+    (h₂ : Step G env N ⟨e.src, σ, γ⟩ l₂ s₂) (hb : l₁.base = l₂.base) : l₁ = l₂ ∧ s₁ = s₂ := by
+  obtain ⟨e', he', hsrc, h₂'⟩ := h₂.via
+  obtain rfl := hdet.via_eq he he' hsrc h₁ h₂' hb
+  exact h₁.det_evt (by simp [hev]) h₂'
 
 /-- **The interpretation is deterministic per event** under `Ccfg.Det`: two
     steps from one state with the same event have the same label and target. -/
-theorem Ccfg.det {G : Ccfg} (hdet : G.Det) {env : FnEnv} {N : ChanId → ℕ}
-    {c c₁ c₂ : CcfgState} {l₁ l₂ : LocalLabel}
-    (h₁ : Ccfg.Step G env N c l₁ c₁) (h₂ : Ccfg.Step G env N c l₂ c₂)
-    (hb : l₁.base = l₂.base) : l₁ = l₂ ∧ c₁ = c₂ := by
-  induction h₁ generalizing l₂ c₂ with
-  | @comp e a blk σ γ he hev hg =>
-    obtain ⟨e', he', hsrc, hvia⟩ := h₂.first
-    cases hvia with
-    | @comp a' blk' _ _ hev' hg' =>
-      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-        rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
-        have := base_head_eq hb
-        simp [PrimEvent.head, Evt.head] at this hh hh'
-        rw [← hh, ← hh', this])
-      subst heq
-      rw [hev] at hev'
-      simp only [Option.some.injEq, Evt.comp.injEq] at hev'
-      obtain ⟨rfl, rfl⟩ := hev'
-      exact ⟨rfl, rfl⟩
-    | send hev' hg' hq hlt => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-    | loss hev' hg' hq hfull => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-    | recv hev' hg' hq => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-    | eps hev' hg' _ =>
-      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-        simp [Edge.head, hev'] at hh')
-      subst heq; rw [hev] at hev'; cases hev'
-  | @send e c ex σ γ q he hev hg hq hlt =>
-    obtain ⟨e', he', hsrc, hvia⟩ := h₂.first
-    cases hvia with
-    | comp hev' hg' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-    | @send c' ex' _ _ q' hev' hg' hq' hlt' =>
-      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-        rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
-        have := base_head_eq hb
-        simp [PrimEvent.head, Evt.head] at this hh hh'
-        rw [← hh, ← hh', this])
-      subst heq
-      rw [hev] at hev'
-      simp only [Option.some.injEq, Evt.send.injEq] at hev'
-      obtain ⟨rfl, rfl⟩ := hev'
-      rw [hq] at hq'; cases hq'
-      exact ⟨rfl, rfl⟩
-    | @loss c' ex' _ _ q' hev' hg' hq' hfull' =>
-      exfalso
-      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-        rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
-        have := base_head_eq hb
-        simp [PrimEvent.head, Evt.head] at this hh hh'
-        rw [← hh, ← hh', this])
-      subst heq
-      rw [hev] at hev'
-      simp only [Option.some.injEq, Evt.send.injEq] at hev'
-      obtain ⟨rfl, rfl⟩ := hev'
-      rw [hq] at hq'; cases hq'
-      omega
-    | recv hev' hg' hq' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-    | eps hev' hg' _ =>
-      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-        simp [Edge.head, hev'] at hh')
-      subst heq; rw [hev] at hev'; cases hev'
-  | @loss e c ex σ γ q he hev hg hq hfull =>
-    obtain ⟨e', he', hsrc, hvia⟩ := h₂.first
-    cases hvia with
-    | comp hev' hg' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-    | @send c' ex' _ _ q' hev' hg' hq' hlt' =>
-      exfalso
-      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-        rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
-        have := base_head_eq hb
-        simp [PrimEvent.head, Evt.head] at this hh hh'
-        rw [← hh, ← hh', this])
-      subst heq
-      rw [hev] at hev'
-      simp only [Option.some.injEq, Evt.send.injEq] at hev'
-      obtain ⟨rfl, rfl⟩ := hev'
-      rw [hq] at hq'; cases hq'
-      omega
-    | @loss c' ex' _ _ q' hev' hg' hq' hfull' =>
-      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-        rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
-        have := base_head_eq hb
-        simp [PrimEvent.head, Evt.head] at this hh hh'
-        rw [← hh, ← hh', this])
-      subst heq
-      rw [hev] at hev'
-      simp only [Option.some.injEq, Evt.send.injEq] at hev'
-      obtain ⟨rfl, rfl⟩ := hev'
-      exact ⟨rfl, rfl⟩
-    | recv hev' hg' hq' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-    | eps hev' hg' _ =>
-      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-        simp [Edge.head, hev'] at hh')
-      subst heq; rw [hev] at hev'; cases hev'
-  | @recv e c x σ γ v q' he hev hg hq =>
-    obtain ⟨e', he', hsrc, hvia⟩ := h₂.first
-    cases hvia with
-    | comp hev' hg' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-    | send hev' hg' hq' hlt' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-    | loss hev' hg' hq' hfull' => exact absurd (base_head_eq hb) (by simp [PrimEvent.head])
-    | @recv c' x' _ _ v' q'' hev' hg' hq' =>
-      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-        rw [Edge.head_of_evt hev] at hh; rw [Edge.head_of_evt hev'] at hh'
-        have := base_head_eq hb
-        simp [PrimEvent.head, Evt.head] at this hh hh'
-        rw [← hh, ← hh', this])
-      subst heq
-      rw [hev] at hev'
-      simp only [Option.some.injEq, Evt.recv.injEq] at hev'
-      obtain ⟨rfl, rfl⟩ := hev'
-      rw [hq] at hq'
-      simp only [Option.some.injEq, List.cons.injEq] at hq'
-      obtain ⟨rfl, rfl⟩ := hq'
-      exact ⟨rfl, rfl⟩
-    | eps hev' hg' _ =>
-      have heq : e = e' := hdet.same_edge he he' hsrc hg hg' (fun h h' hh hh' => by
-        simp [Edge.head, hev'] at hh')
-      subst heq; rw [hev] at hev'; cases hev'
-  | @eps e σ γ l s' he hev hg _ ih =>
-    obtain ⟨e', he', hsrc, hvia⟩ := h₂.first
-    have heq : e = e' := hdet.same_edge he he' hsrc hg (by
-        cases hvia with
-        | comp _ hg' => exact hg'
-        | send _ hg' _ _ => exact hg'
-        | loss _ hg' _ _ => exact hg'
-        | recv _ hg' _ => exact hg'
-        | eps _ hg' _ => exact hg') (fun h h' hh hh' => by simp [Edge.head, hev] at hh)
-    subst heq
-    cases hvia with
-    | comp hev' _ => rw [hev] at hev'; cases hev'
-    | send hev' _ _ _ => rw [hev] at hev'; cases hev'
-    | loss hev' _ _ _ => rw [hev] at hev'; cases hev'
-    | recv hev' _ _ => rw [hev] at hev'; cases hev'
-    | eps _ _ hnext' => exact ih hnext' hb
+theorem det (hdet : G.Det) {s s₁ s₂ : CcfgState} {l₁ l₂ : LocalLabel}
+    (h₁ : Step G env N s l₁ s₁) (h₂ : Step G env N s l₂ s₂) (hb : l₁.base = l₂.base) :
+    l₁ = l₂ ∧ s₁ = s₂ := by
+  induction h₁ generalizing l₂ s₂ with
+  | comp he hev hg => exact hdet.det_via he hev (.comp hev hg) h₂ hb
+  | send he hev hg hq hlt => exact hdet.det_via he hev (.send hev hg hq hlt) h₂ hb
+  | loss he hev hg hq hfull => exact hdet.det_via he hev (.loss hev hg hq hfull) h₂ hb
+  | recv he hev hg hq => exact hdet.det_via he hev (.recv hev hg hq) h₂ hb
+  | eps he hev hg hnext ih =>
+    obtain ⟨e', he', hsrc, h₂'⟩ := h₂.via
+    obtain rfl := hdet.via_eq he he' hsrc (.eps hev hg hnext) h₂' hb
+    exact ih (h₂'.eps_inv hev) hb
 
+end Ccfg
+
+-- ───────────────────────────────────────────────────────────────────
 -- List helpers
 -- ───────────────────────────────────────────────────────────────────
 
-theorem forall₂_append' {α β : Type*} {R : α → β → Prop} :
-    ∀ {l₁ l₂ : List α} {m₁ m₂ : List β}, List.Forall₂ R l₁ m₁ → List.Forall₂ R l₂ m₂ →
-      List.Forall₂ R (l₁ ++ l₂) (m₁ ++ m₂)
-  | _, _, _, _, .nil, h => h
-  | _, _, _, _, .cons ha h₁, h₂ => .cons ha (forall₂_append' h₁ h₂)
-
-theorem forall₂_mem_left' {α β : Type*} {R : α → β → Prop} :
+theorem forall₂_mem_left {α β : Type*} {R : α → β → Prop} :
     ∀ {l₁ : List α} {l₂ : List β}, List.Forall₂ R l₁ l₂ → ∀ a ∈ l₁, ∃ b ∈ l₂, R a b
   | _, _, .nil, a, ha => by simp at ha
   | _, _, .cons hab h, a, ha => by
       simp only [List.mem_cons] at ha
       rcases ha with rfl | ha
       · exact ⟨_, List.mem_cons_self, hab⟩
-      · obtain ⟨b, hb, hr⟩ := forall₂_mem_left' h a ha
+      · obtain ⟨b, hb, hr⟩ := forall₂_mem_left h a ha
         exact ⟨b, List.mem_cons_of_mem _ hb, hr⟩
 
 theorem pairwise_of_forall₂ {α β : Type*} {R : α → β → Prop} {S : β → β → Prop}
@@ -273,7 +158,7 @@ theorem pairwise_of_forall₂ {α β : Type*} {R : α → β → Prop} {S : β �
   | _, _, .cons hab h, hp => by
       rw [List.pairwise_cons] at hp ⊢
       refine ⟨fun a' ha' => ?_, pairwise_of_forall₂ hT h hp.2⟩
-      obtain ⟨b', hb', hr'⟩ := forall₂_mem_left' h a' ha'
+      obtain ⟨b', hb', hr'⟩ := forall₂_mem_left h a' ha'
       exact hT _ _ _ _ hab hr' (hp.1 b' hb')
 
 -- ───────────────────────────────────────────────────────────────────
@@ -285,16 +170,6 @@ theorem pairwise_of_forall₂ {α β : Type*} {R : α → β → Prop} {S : β �
 def HeadOf (g : Option BExpr) (e : Edge) (p : BExpr × Proc) : Prop :=
   (∃ ev, e.evt = some ev ∧ some ev.head = evtHead p.2) ∧
   (∀ σ γ, guardHolds σ γ e.guard ↔ guardHolds σ γ g ∧ p.1.eval σ γ = true)
-
-/-- Edges from above the allocated range. -/
-theorem Proc.lower_filter_src_eq_nil' (env : LoopEnv) (ρ : Proc) {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
-    {n : ℕ} {ℓ : ℕ} (hℓ : (ρ.lower env ℓᵢ ℓₒ g n).2 ≤ ℓ) (hne : ℓᵢ ≠ ℓ) :
-    (ρ.lower env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓ) = [] := by
-  rw [List.filter_eq_nil_iff]
-  intro e he
-  rcases Proc.lower_src env ρ ℓᵢ ℓₒ g n e he with h | ⟨_, h₂⟩
-  · simp [h]; exact hne
-  · simp; omega
 
 /-- The head edges of a branch tree, in order, stand for its collected
     branches. -/
@@ -335,7 +210,7 @@ theorem Proc.lower_heads (env : LoopEnv) :
       simp [BExpr.eval, and_assoc]
   | .extChoice ρ₁ ρ₂, h, ℓᵢ, ℓₒ, g, n, hi => by
       simp only [Proc.lower, branchesOf, List.filter_append]
-      exact forall₂_append' (Proc.lower_heads env ρ₁ h.1 ℓᵢ ℓₒ g n hi)
+      exact List.rel_append (Proc.lower_heads env ρ₁ h.1 ℓᵢ ℓₒ g n hi)
         (Proc.lower_heads env ρ₂ h.2 ℓᵢ ℓₒ g _ (lt_of_lt_of_le hi (Proc.lower_le env ρ₁ _ _ _ _)))
   | .skip, h, _, _, _, _, _ | .rvar _, h, _, _, _, _, _ | .seq _ _, h, _, _, _, _, _
   | .mu _ _, h, _, _, _, _, _ | .extChoiceDefault _ _ _, h, _, _, _, _, _ => h.elim
@@ -349,7 +224,8 @@ theorem heads_excl {g : Option BExpr} {heads : List Edge} {bs : List (BExpr × P
   have hsame : evtHead p.2 = evtHead p'.2 := by rw [← hh, ← hh', heq]
   exact hs hsame σ γ ⟨((hg σ γ).mp hge).2, ((hg' σ γ).mp hge').2⟩
 
-/-- The fallthrough edge is exclusive with every branch edge. -/
+/-- An edge whose guard implies the negated branch guards, as every start
+    edge of the `default` arm does, is exclusive with every branch edge. -/
 theorem head_excl_default {g : Option BExpr} {e : Edge} {p : BExpr × Proc} {bs : List (BExpr × Proc)}
     (h : HeadOf g e p) (hp : p ∈ bs) {g' : Option BExpr}
     (hg' : ∀ σ γ, guardHolds σ γ g' → (defaultGuard bs).eval σ γ = true) {ev : Option Evt} {t : ℕ}
@@ -431,7 +307,7 @@ theorem Proc.lower_det (ρ : Proc) :
     by_cases hℓi : ℓ = ℓᵢ
     · subst hℓi
       obtain ⟨_, _, hdisj, _⟩ := hℓ rfl
-      exact heads_excl (forall₂_append' (Proc.lower_heads env ρ₁ hb.1 ℓ ℓₒ g n hi)
+      exact heads_excl (List.rel_append (Proc.lower_heads env ρ₁ hb.1 ℓ ℓₒ g n hi)
         (Proc.lower_heads env ρ₂ hb.2 ℓ ℓₒ g _ (by omega))) hdisj
     · by_cases hlt : ℓ < (ρ₁.lower env ℓᵢ ℓₒ g n).2
       · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₂ _ _ _ _) hℓi (Or.inl hlt),
@@ -447,19 +323,19 @@ theorem Proc.lower_det (ρ : Proc) :
     have h12 := Proc.lower_le env ρ₁ ℓᵢ ℓₒ g n
     have h23 := Proc.lower_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2
     have h3d := Proc.lower_le env ρ_d ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂))) (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2
-    have hheads := forall₂_append' (Proc.lower_heads env ρ₁ hb₁ ℓᵢ ℓₒ g n hi)
+    have hheads := List.rel_append (Proc.lower_heads env ρ₁ hb₁ ℓᵢ ℓₒ g n hi)
       (Proc.lower_heads env ρ₂ hb₂ ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2 (by omega))
     -- the branches, at the start location
     have hbr : ((ρ₁.lower env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓᵢ) ++
         (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1.filter (fun e => e.src = ℓᵢ)).Pairwise
           edgeExcl := heads_excl hheads hdisj
-    -- the arm's edges from the start carry the negated guards: exclusive with every branch
+    -- the arm's start edges carry the negated guards: exclusive with every branch
     have hfall : ∀ e ∈ (ρ₁.lower env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓᵢ) ++
           (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1.filter (fun e => e.src = ℓᵢ),
         ∀ e' ∈ (ρ_d.lower env ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂))) (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2).1.filter (fun e => e.src = ℓᵢ),
           edgeExcl e e' := by
       intro e he e' he'
-      obtain ⟨p, hp, hr⟩ := forall₂_mem_left' hheads e he
+      obtain ⟨p, hp, hr⟩ := forall₂_mem_left hheads e he
       obtain ⟨he'', hsrc⟩ := List.mem_filter.mp he'
       have hg' := Proc.lower_head_guard env ρ_d ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂))) (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 (by omega) e' he''
         (by simpa using hsrc)
