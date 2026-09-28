@@ -132,8 +132,8 @@ theorem atExit_iff_silent {G : Ccfg} {ℓ σ γ} :
     | eps he hev hg _ ih => exact .eps he hev hg (ih hex)
 
 /-- A step from `ℓ` through a silent prefix is a step of the prefix's target. -/
-theorem Step.of_silent {G : Ccfg} {loop env N ℓ ℓ' σ γ l s'} (hs : Silent G ℓ ℓ' σ γ)
-    (h : Step G loop env N ⟨ℓ', σ, γ⟩ l s') : Step G loop env N ⟨ℓ, σ, γ⟩ l s' := by
+theorem Step.of_silent {G : Ccfg} {env N ℓ ℓ' σ γ l s'} (hs : Silent G ℓ ℓ' σ γ)
+    (h : Step G env N ⟨ℓ', σ, γ⟩ l s') : Step G env N ⟨ℓ, σ, γ⟩ l s' := by
   induction hs with
   | refl => exact h
   | eps he hev hg _ ih => exact .eps he hev hg (ih h)
