@@ -9,6 +9,7 @@ import CoreFi.Ccfg
 import CoreFi.Lowering
 import CoreFi.Microkit
 import CoreFi.Located
+import CoreFi.LoweringFwd
 import CoreFi.WellFormed
 import CoreFi.Invariants
 import CoreFi.Preservation
@@ -50,6 +51,7 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Ccfg`   | §Unification (Ccfg table) | Ccfg `(ℓ₀, X, E)`: head, exits, edges `(ℓ, g, e, ℓ')`; interpretation `Ccfg.Step` over ⟨ℓ, σ, γ⟩ (one invocation), `AtExit`, `Step.fires` |
 | `CoreFi/Lowering` | §Unification (Ccfg table) | `Proc.lower` per the table (guards pend onto the next edge, default as an event-less edge, tail `X` as a back-edge, `;` joins a skip-like operand or a tail variable); `Proc.lower_silent_guarded` (every silent edge carries a guard); `PDDecl.notifiedCcfg`/`initCcfg` |
 | `CoreFi/Located` | §Unification (lowering correctness) | `Located G env ρ ℓᵢ ℓₒ g E` (term at a location, owning edges `E`), `Owns`, `Silent`; `lower_located`/`toCcfg_located` (the lowering is located, exactly); `Located.env_congr`, `Located.subst` (μ-unfolding keeps the location) |
+| `CoreFi/LoweringFwd` | §Unification (lowering correctness) | `LowerWf` bundle; `canStep_iff_branches`, `default_fallthrough_iff` (the fallthrough guard is Ext-Default's premise); `Located.terminated_silent`; `Located.fwd` — forward simulation llts → Ccfg, labels through `base` |
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
 | `CoreFi/Microkit` | §4 Entry Points | MicroKit platform structure: `recvHeaded` notified bodies, receive-free `init`, environment-sourced channels (`Program.envChan`, `ChanEndpointsWf`) |
