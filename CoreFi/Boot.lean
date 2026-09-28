@@ -11,10 +11,11 @@ over the buffers the previous constructors left, starting from empty buffers
 (`emptyBuffers`); the result parks every PD (`initGlobalState`).
 
 A constructor run (`InitRun`) is an llts run of `init` to a terminated
-residual. `init` is receive-free, sync-free and straight-line (`WellFormed`,
-`Microkit.lean`), so a run is bounded by the term's size
-(`straight_mtr_length`); whether it reaches a terminated residual — no guard
-stuck on a false condition — is the program's, as `Boot`'s existence.
+residual. What MicroKit fixes about a constructor is `InitWf`: receive-free,
+sync-free and straight-line (`Proc.straight`, `Microkit.lean`). Straight-line
+runs are bounded by the term's size (`straight_mtr_length`,
+`InitWf.initRun_bounded`); whether a run reaches a terminated residual — no
+guard stuck on a false condition — is the program's, as `Boot`'s existence.
 
 The buffer invariant holds at boot (`Boot.invariants`): empty buffers satisfy
 it and a local step preserves it (`localTr_gammaBufWf`, the local half of
@@ -86,6 +87,19 @@ theorem mtr_gammaBufWf {prog : Program} {env : FnEnv} {s s' : LocalState}
   induction h with
   | refl => exact hΓ
   | stepL hstep _ ih => exact ih (localTr_gammaBufWf hstep hΓ)
+
+-- ───────────────────────────────────────────────────────────────────
+-- What MicroKit fixes about a constructor
+-- ───────────────────────────────────────────────────────────────────
+
+/-- The platform facts about `init`, by construction: it runs once at boot,
+    before any notification, so it never receives; no PD is in `notified` to
+    meet it, so it never synchronises; and it returns, so it is straight-line.
+    Kept with the boot, which alone concerns them. -/
+structure InitWf (prog : Program) : Prop where
+  recvFree : prog.allPDs fun pd => ∀ c, ¬ mentionsRecv c pd.init
+  syncFree : prog.allPDs fun pd => ∀ c ∈ prog.syncChans, ¬ mentionsSend c pd.init
+  straight : prog.allPDs fun pd => pd.init.straight
 
 -- ───────────────────────────────────────────────────────────────────
 -- Constructor runs and the boot
@@ -248,5 +262,16 @@ theorem straight_mtr_length {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalStat
     have := ih h₁
     simp only [List.length_cons]
     omega
+
+/-- A declared constructor's runs are bounded by its size. -/
+theorem InitWf.initRun_bounded {prog : Program} {env : FnEnv} (hinit : InitWf prog)
+    {p : PDId} {pd : Orchestration} (hpd : prog.orchestrations.lookup p = some pd)
+    {σ : LocalStore} {Γ : ChanState} {s' : LocalState} {μs : List LocalLabel}
+    (h : (localLTS env prog.capacity).MTr ⟨initOf prog p, σ, Γ⟩ μs s') :
+    μs.length < (initOf prog p).size :=
+  straight_mtr_length h (by
+    show (initOf prog p).straight
+    simp only [initOf, hpd, Option.map_some, Option.getD_some]
+    exact hinit.straight p pd hpd)
 
 end CoreFi
