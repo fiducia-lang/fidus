@@ -11,7 +11,6 @@ import CoreFi.Located
 import CoreFi.LoweringFwd
 import CoreFi.LoweringBwd
 import CoreFi.CcfgDet
-import CoreFi.LoweringProgram
 import CoreFi.WellFormed
 import CoreFi.Invariants
 import CoreFi.Preservation
@@ -56,7 +55,6 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/LoweringFwd` | §Unification (lowering correctness) | `LowerWf` bundle; `canStep_iff_branches`, `default_fallthrough_iff` (the fallthrough guard is Ext-Default's premise); `Located.terminated_silent`; `Located.fwd` — forward simulation llts → Ccfg, labels through `base` |
 | `CoreFi/LoweringBwd` | §Unification (lowering correctness) | `StepVia`, `step_loop_decomp`; open-term bundle `OpenWf`, `localTr_subst_exact`, `LowerWf.step`; `Located.silent_terminated`; `Located.bwd` — backward simulation Ccfg → llts by first edge |
 | `CoreFi/CcfgDet` | §Unification (Wf3 on the Ccfg) | `Ccfg.Det` (pairwise-exclusive edges per location, exits closed); `Ccfg.det` — the interpretation is deterministic per event; `lower_heads` (head edges ↔ branches), `Proc.lower_det`, `Proc.toCcfg_det`, `PDDecl.notifiedCcfg_det`, `notifiedCcfg_det_of_wf3` |
-| `CoreFi/LoweringProgram` | §Unification (from WellFormed) | `Program.Lowerable`; the local hypotheses from `WellFormed` + `GammaBufWf` (`lowerWf_of_wellFormed`, `hcap_of_gammaBufWf`); `HRel.env_change`; `notified_correct` — per-PD bisimulation from any reachable global state |
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
 | `CoreFi/WellFormed` | def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)); platform-structure and by-construction facts |
