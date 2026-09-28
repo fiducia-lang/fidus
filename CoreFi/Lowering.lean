@@ -5,59 +5,47 @@ import CoreFi.WellFormed
 # Lowering process terms to the Ccfg
 
 The paper's Table "The Ccfg and the lowering of process terms into it", as a
-function `Proc.lower`, and the grammatical fragment it is exact for.
+function `Proc.lower`, and the fragment it is exact for.
 
 ## The fragment
 
-* **Tail recursion** (`Proc.tailRec`): a recursion variable never occurs
-  inside the left operand of `;`. A self-reference in tail position is a
-  back-edge to the loop head; one in non-tail position, as in
-  `μX. (a → (X ; c → Skip) □ b → Skip)`, matches `a`s with `c`s and needs a
-  stack — no finite graph represents it. Together with `recGuarded` this
-  makes every loop a cycle of the graph carrying an event.
-* **No receive directly under a default** (`Proc.defaultRecvFree`): the
-  fallthrough of `(P □ Q) default R` is lowered to the pure guard
-  `¬(b_P ∨ b_Q)` over the ⊤-convention branch guards, which agrees with
-  Ext-Default's negative premises exactly when every branch is enabled
-  whenever its guard holds — true of computation and async-send heads, not
-  of a receive on an empty buffer (sync heads are already excluded by Wf3's
-  sync clause).
+* `Proc.tailRec`: no recursion variable inside the left operand of `;`. A
+  tail self-reference is a back-edge to the loop head; a non-tail one would
+  need a return stack.
+* `Proc.defaultRecvFree`: no receive heads a branch directly under a
+  `default`. The negated branch guards `¬(b_P ∨ b_Q)` coincide with
+  Ext-Default's negative premise exactly when a branch under a true guard is
+  enabled, which fails only for a receive on an empty buffer (sync heads are
+  excluded by Wf3's sync clause).
 
 ## The lowering
 
-`lower env ρ ℓᵢ ℓₒ g n` lowers `ρ` from location `ℓᵢ` with pending guard `g`
+`lower env ρ ℓᵢ ℓₒ g n` lowers `ρ` from location `ℓᵢ` under pending guard `g`
 so that termination of `ρ` reaches `ℓₒ`; `env` maps the enclosing loop
 variables to their heads and `n` is the next fresh location. It returns the
 edges and the new counter.
 
 | Term | Edges |
-|------|-------------|
-| `evt → P` | `(g, evt, ℓ')` where `ℓ'` is `ℓₒ` if `P = Skip`, the head of `X` if `P = X`, fresh otherwise; then `P` from `ℓ'` |
+|------|-------|
+| `evt → P` | `(g, evt, ℓ')`, `ℓ'` = `ℓₒ` if `P = Skip`, the head of `X` if `P = X`, fresh otherwise; then `P` from `ℓ'` |
 | `[b] P` | `P` under pending `g ∧ b` |
 | `P □ Q` | both from `ℓᵢ` under `g` |
-| `(P □ Q) default R` | branches as above; `R` from `ℓᵢ` under `g ∧ ¬(b_P ∨ b_Q)`, a third branch under the negated guards (a `Skip` arm is then a guarded silent edge to `ℓₒ`) |
-| `P ; Q` | `P` to a fresh `ℓₘ`, `Q` from `ℓₘ`; joined when an operand is skip-like or `Q` is a loop variable: `Skip ; Q` is `Q` from `ℓᵢ`, `P ; Skip` is `P` to `ℓₒ`, `P ; X` is `P` to the head of `X` |
-| `μX. P` | `P` with `X ↦ ℓᵢ`; under a pending guard, `(g, ⊥, ℓ_h)` first and `X ↦ ℓ_h`, so the guard is checked once |
+| `(P □ Q) default R` | the branches, then `R` from `ℓᵢ` under `g ∧ ¬(b_P ∨ b_Q)` |
+| `P ; Q` | `Skip ; Q` is `Q` from `ℓᵢ`; `P ; Skip` is `P` to `ℓₒ`; `P ; X` is `P` to the head of `X`; otherwise `P` to a fresh `ℓₘ` and `Q` from `ℓₘ` |
+| `μX. P` | `P` with `X ↦ ℓᵢ`; under a pending guard, `(g, ⊥, ℓ_h)` to a fresh head `ℓ_h` first and `X ↦ ℓ_h` |
 | `X` | `(g, ⊥, head of X)` |
-| `Skip` | `(g, ⊥, ℓₒ)`; as an operand of `;` it lowers to nothing (see `P ; Q`) |
-| `Ω` | `(g, hang, ℓ_h)` to a fresh `ℓ_h` with a `hang` self-loop: Ω after its first event is Ω alone, not the choice it was offered in |
+| `Skip` | `(g, ⊥, ℓₒ)` |
+| `Ω` | `(g, hang, ℓ_h)` to a fresh `ℓ_h` with a `hang` self-loop |
 
-The joins keep a silent edge from standing for nothing: a `Skip` that is
-an operand of `;` identifies its entry with its exit, and a tail `X` after
-`P` makes `P`'s exit the loop head, so every silent edge left carries the
-guard it consumes.
+A pending guard is conjoined outermost-first (`pendGuard`, as `gmerge`). An
+event-less edge consumes it; the llts folds the same guard into the step of
+the next event (Seq-Term, Ext-Default) without writing it into the label, so
+labels agree with the llts by event (`LocalLabel.base`). `Proc.isSkip` is the
+skip-like predicate the `;` joins test. `Proc.lower_silent_guarded`: every
+silent edge of a lowering carries a guard, under `Proc.eventful`.
 
-A pending guard is the pending guard of the *enclosing* term, conjoined
-outermost-first as `gmerge` does. An event-less edge consumes it; the llts
-keeps such a guard in the label of the next event (`[g]·ℓ` through Seq-Term),
-so the interpretation agrees with the llts on events and effects, and on
-labels up to the guard annotation — the labels the glts observes
-(`liftLabel`). The negated branch guards of a `default` are conjoined onto
-the arm's first edges, as Ext-Default's negative premise is decided in the
-step that fires the arm's first event; the llts leaves that premise out of
-the label, which is the other place labels agree by event only.
-
-`PDDecl.notifiedCcfg` and `PDDecl.initCcfg` are the two entry-point graphs.
+`Proc.toCcfg` is the graph of one invocation of an entry point;
+`PDDecl.notifiedCcfg` and `PDDecl.initCcfg` are the two entry points.
 -/
 
 namespace CoreFi
@@ -66,8 +54,7 @@ namespace CoreFi
 -- The fragment
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Every recursion variable is in tail position: none inside the left
-    operand of a `;`. -/
+/-- No recursion variable inside the left operand of a `;`. -/
 def Proc.tailRec : Proc → Prop
   | .skip | .div | .rvar _       => True
   | .evtPfx _ k                  => k.tailRec
@@ -103,20 +90,20 @@ def pendGuard : Option BExpr → BExpr → Option BExpr
   | none,   b => some b
   | some g, b => some (.and g b)
 
-/-- The fallthrough guard of a default choice: `¬(b₁ ∨ … ∨ bₙ)` over the
-    ⊤-convention branch guards (`branchesOf`). -/
+/-- The negated branch guards of a default choice, `¬(b₁ ∨ … ∨ bₙ)`, over
+    the ⊤-convention branch guards (`branchesOf`). -/
 def defaultGuard (bs : List (BExpr × Proc)) : BExpr :=
   .not (bs.foldr (fun p acc => .or p.1 acc) .ff)
 
-/-- The designated `hang` event of Ω (rule Div): an empty block. -/
+/-- The `hang` event of Ω (rule Div): an empty block. -/
 def hangEvt : Evt := .comp "hang" []
 
 -- ───────────────────────────────────────────────────────────────────
 -- The lowering
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Skip-like: `Skip`, or `;` of skip-likes. Such a term has no event and is
-    terminated; as an operand of `;` it lowers to nothing. -/
+/-- Skip-like: `Skip`, or `;` of skip-likes. Terminated, with no step; as an
+    operand of `;` it lowers to nothing. -/
 def Proc.isSkip : Proc → Bool
   | .skip      => true
   | .seq ρ₁ ρ₂ => ρ₁.isSkip && ρ₂.isSkip
@@ -284,8 +271,8 @@ theorem guardHolds_pendGuard {σ : LocalStore} {γ : ChanView} (g : Option BExpr
 
 /-- `eventful gd ρ`: lowering `ρ` with a pending guard iff `gd` emits no
     silent edge without a guard. A bare `Skip` or variable needs a pending
-    guard to consume, unless it is joined: the continuation of a prefix, or
-    an operand of `;`. -/
+    guard unless it is joined, as the continuation of a prefix or an operand
+    of `;`. -/
 def Proc.eventful : Bool → Proc → Prop
   | gd, .skip                      => gd = true
   | gd, .rvar _                    => gd = true
@@ -300,9 +287,8 @@ def Proc.eventful : Bool → Proc → Prop
       else ρ₁.eventful gd ∧ ((∃ y, ρ₂ = .rvar y) ∨ ρ₂.eventful false)
   | _,  .mu _ ρ                    => ρ.eventful false
 
-/-- **Every silent edge carries a guard**: the guard of a `Skip`, the
-    fallthrough of a `default`, or the entry of a guarded loop, each a folded
-    premise of the llts. -/
+/-- **Every silent edge carries a guard**: a `Skip` under a guard, the
+    fallthrough of a `default Skip`, or the entry of a guarded loop. -/
 theorem Proc.lower_silent_guarded (env : LoopEnv) :
     ∀ (ρ : Proc) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ρ.eventful g.isSome →
       ∀ e ∈ (ρ.lower env ℓᵢ ℓₒ g n).1, e.evt = none → e.guard ≠ none
@@ -388,11 +374,10 @@ def Proc.toCcfg (ρ : Proc) : Ccfg :=
   let r := ρ.lower (fun _ => none) 0 1 none 2
   { init := 0, exits := {1}, edges := r.1 }
 
-/-- The `notified` graph of a PD; the handler loop is the interpretation's
-    re-entry (`Ccfg.Step` with `loop = true`), not an edge. -/
+/-- The `notified` graph of a PD: one invocation. -/
 def PDDecl.notifiedCcfg (d : PDDecl) : Ccfg := d.notifiedBody.toCcfg
 
-/-- The `init` graph of a PD, run once (`loop = false`). -/
+/-- The `init` graph of a PD: one invocation. -/
 def PDDecl.initCcfg (d : PDDecl) : Ccfg := d.init.toCcfg
 
 -- ───────────────────────────────────────────────────────────────────
@@ -408,7 +393,7 @@ example :
   decide
 
 /-- `μX. a → (b → Skip ; X)`: the tail `X` joins the exit of `b → Skip` to
-    the head, so the graph is that of `μX. a → b → X`. -/
+    the head; the graph is that of `μX. a → b → X`. -/
 example :
     (Proc.mu "X" (.evtPfx (.comp "a" [])
       (.seq (.evtPfx (.comp "b" []) .skip) (.rvar "X")))).toCcfg.edges =
@@ -416,8 +401,8 @@ example :
   decide
 
 /-- The shape of the paper's diode body: a receive into a drain loop whose
-    guarded branches forward or drop, with a default exit. The events are
-    abstract here (`fwd`, `drop`, `next`; guards `hm`, `full`). -/
+    guarded branches forward or drop, with a `default Skip` exit; events
+    `fwd`, `drop`, `next` and guards `hm`, `full` stand for the paper's. -/
 example :
     let o2d : ChanId := ⟨0⟩
     let d2i : ChanId := ⟨1⟩
