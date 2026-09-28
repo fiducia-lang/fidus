@@ -392,13 +392,14 @@ theorem filter_src_eq_nil_of_range {es : List Edge} {ℓᵢ a b ℓ : ℕ}
     given Wf3 of the term (needed at the start location of a choice node only). -/
 theorem Proc.lower_det (ρ : Proc) :
     ∀ (env : LoopEnv) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ℓᵢ < n → ℓₒ < n →
+      (∀ y ℓ, env y = some ℓ → ℓ < n) →
       (choicesWf ρ ∨ branchWf ρ) →
       ∀ ℓ, (ℓ = ℓᵢ → choicesWf ρ) →
         ((ρ.lower env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓ)).Pairwise edgeExcl := by
   induction ρ with
   | skip => intros; exact (List.pairwise_singleton _ _).filter _
   | div =>
-    intro env ℓᵢ ℓₒ g n hi ho _ ℓ _
+    intro env ℓᵢ ℓₒ g n hi ho _ _ ℓ _
     simp only [Proc.lower, List.filter_cons, List.filter_nil]
     by_cases h1 : ℓᵢ = ℓ <;> by_cases h2 : n = ℓ
     · exfalso; omega
@@ -406,13 +407,13 @@ theorem Proc.lower_det (ρ : Proc) :
     · simp [h1, h2]
     · simp [h1, h2]
   | rvar y =>
-    intro env ℓᵢ ℓₒ g n _ _ _ ℓ _
+    intro env ℓᵢ ℓₒ g n _ _ _ _ ℓ _
     simp only [Proc.lower]
     split
     · exact (List.pairwise_singleton _ _).filter _
     · exact List.Pairwise.nil
   | evtPfx e k ih =>
-    intro env ℓᵢ ℓₒ g n hi ho hwf ℓ hℓ
+    intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
     by_cases hs : k = .skip
     · subst hs; exact (List.pairwise_singleton _ _).filter _
     by_cases hr : ∃ y, k = .rvar y
@@ -429,13 +430,13 @@ theorem Proc.lower_det (ρ : Proc) :
       exact List.pairwise_singleton _ _
     · have : ¬ ((⟨ℓᵢ, g, some e, n⟩ : Edge).src = ℓ) := by simp; exact Ne.symm hℓi
       simp only [this, decide_false]
-      exact ih env n ℓₒ none (n + 1) (by omega) (by omega) (Or.inl hwfk) ℓ (fun _ => hwfk)
+      exact ih env n ℓₒ none (n + 1) (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwfk) ℓ (fun _ => hwfk)
   | guard b ρ ih =>
-    intro env ℓᵢ ℓₒ g n hi ho hwf ℓ hℓ
+    intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
     have hb : branchWf ρ := hwf.elim (fun h => h.elim) id
-    exact ih env ℓᵢ ℓₒ (pendGuard g b) n hi ho (Or.inr hb) ℓ (fun h => (hℓ h).elim)
+    exact ih env ℓᵢ ℓₒ (pendGuard g b) n hi ho henv (Or.inr hb) ℓ (fun h => (hℓ h).elim)
   | extChoice ρ₁ ρ₂ ih₁ ih₂ =>
-    intro env ℓᵢ ℓₒ g n hi ho hwf ℓ hℓ
+    intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
     have hb : branchWf ρ₁ ∧ branchWf ρ₂ := hwf.elim (fun h => ⟨h.1, h.2.1⟩) id
     have h12 := Proc.lower_le env ρ₁ ℓᵢ ℓₒ g n
     have h23 := Proc.lower_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2
@@ -448,12 +449,12 @@ theorem Proc.lower_det (ρ : Proc) :
     · by_cases hlt : ℓ < (ρ₁.lower env ℓᵢ ℓₒ g n).2
       · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₂ _ _ _ _) hℓi (Or.inl hlt),
           List.append_nil]
-        exact ih₁ env ℓᵢ ℓₒ g n hi ho (Or.inr hb.1) ℓ (fun h => (hℓi h).elim)
+        exact ih₁ env ℓᵢ ℓₒ g n hi ho henv (Or.inr hb.1) ℓ (fun h => (hℓi h).elim)
       · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₁ _ _ _ _) hℓi (Or.inr (by omega)),
           List.nil_append]
-        exact ih₂ env ℓᵢ ℓₒ g _ (by omega) (by omega) (Or.inr hb.2) ℓ (fun h => (hℓi h).elim)
+        exact ih₂ env ℓᵢ ℓₒ g _ (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inr hb.2) ℓ (fun h => (hℓi h).elim)
   | extChoiceDefault ρ₁ ρ₂ ρ_d ih₁ ih₂ ih_d =>
-    intro env ℓᵢ ℓₒ g n hi ho hwf ℓ hℓ
+    intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
     have hwf' : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.elim id (fun h => h.elim)
     obtain ⟨hb₁, hb₂, hdisj, hwd⟩ := hwf'
     have h12 := Proc.lower_le env ρ₁ ℓᵢ ℓₒ g n
@@ -490,10 +491,10 @@ theorem Proc.lower_det (ρ : Proc) :
         by_cases hlt : ℓ < (ρ₁.lower env ℓᵢ ℓₒ g n).2
         · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₂ _ _ _ _) hℓi (Or.inl hlt),
             List.append_nil]
-          exact ih₁ env ℓᵢ ℓₒ g n hi ho (Or.inr hb₁) ℓ (fun h => (hℓi h).elim)
+          exact ih₁ env ℓᵢ ℓₒ g n hi ho henv (Or.inr hb₁) ℓ (fun h => (hℓi h).elim)
         · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₁ _ _ _ _) hℓi (Or.inr (by omega)),
             List.nil_append]
-          exact ih₂ env ℓᵢ ℓₒ g _ (by omega) (by omega) (Or.inr hb₂) ℓ (fun h => (hℓi h).elim)
+          exact ih₂ env ℓᵢ ℓₒ g _ (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inr hb₂) ℓ (fun h => (hℓi h).elim)
     rw [Proc.lower_default_gen env hd]
     simp only [List.filter_append]
     set n₂ := (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 with hn₂
@@ -513,41 +514,62 @@ theorem Proc.lower_det (ρ : Proc) :
       · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₂ _ _ _ _) hℓi (Or.inl hlt),
           Proc.lower_filter_src_eq_nil env ρ_d (by omega) (by omega), List.append_nil,
           List.append_nil]
-        exact ih₁ env ℓᵢ ℓₒ g n hi ho (Or.inr hb₁) ℓ (fun h => (hℓi h).elim)
+        exact ih₁ env ℓᵢ ℓₒ g n hi ho henv (Or.inr hb₁) ℓ (fun h => (hℓi h).elim)
       · by_cases hlt₂ : ℓ < n₂
         · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₁ _ _ _ _) hℓi (Or.inr (by omega)),
             Proc.lower_filter_src_eq_nil env ρ_d (by omega) (by omega), List.nil_append,
             List.append_nil]
-          exact ih₂ env ℓᵢ ℓₒ g _ (by omega) (by omega) (Or.inr hb₂) ℓ (fun h => (hℓi h).elim)
+          exact ih₂ env ℓᵢ ℓₒ g _ (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inr hb₂) ℓ (fun h => (hℓi h).elim)
         · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₁ _ _ _ _) hℓi (Or.inr (by omega)),
             filter_src_eq_nil_of_range (Proc.lower_src env ρ₂ _ _ _ _) hℓi (Or.inr (by omega)),
             List.nil_append, List.nil_append]
-          exact ih_d env n₂ ℓₒ g (n₂ + 1) (by omega) (by omega) (Or.inl hwd) ℓ (fun _ => hwd)
+          exact ih_d env n₂ ℓₒ g (n₂ + 1) (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwd) ℓ (fun _ => hwd)
   | seq ρ₁ ρ₂ ih₁ ih₂ =>
-    intro env ℓᵢ ℓₒ g n hi ho hwf ℓ hℓ
+    intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
     have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
+    rcases Proc.seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
+      | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
+    · rw [Proc.lower_seq_skipL env hs₁]
+      exact ih₂ env ℓᵢ ℓₒ g n hi ho henv (Or.inl hwf'.2) ℓ (fun _ => hwf'.2)
+    · rw [Proc.lower_seq_skipR env hs₁ hs₂]
+      exact ih₁ env ℓᵢ ℓₒ g n hi ho henv (Or.inl hwf'.1) ℓ (fun _ => hwf'.1)
+    · rw [Proc.lower_seq_rvar env hs₁ hy]
+      exact ih₁ env ℓᵢ ℓ_h g n hi (henv y ℓ_h hy) henv (Or.inl hwf'.1) ℓ (fun _ => hwf'.1)
+    · rw [Proc.lower_seq_rvar_none env hs₁ hy]
+      exact ih₁ env ℓᵢ n g (n + 1) (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega)
+        (Or.inl hwf'.1) ℓ (fun _ => hwf'.1)
     have h1 := Proc.lower_le env ρ₁ ℓᵢ n g (n + 1)
     have h2 := Proc.lower_le env ρ₂ n ℓₒ none (ρ₁.lower env ℓᵢ n g (n + 1)).2
-    simp only [Proc.lower, List.filter_append]
+    rw [Proc.lower_seq_gen env hs₁ hs₂ hr]
+    simp only [List.filter_append]
     by_cases hℓn : ℓ = n
     · subst hℓn
       rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₁ _ _ _ _) (by omega) (Or.inl (by omega)),
         List.nil_append]
-      exact ih₂ env ℓ ℓₒ none _ (by omega) (by omega) (Or.inl hwf'.2) ℓ (fun _ => hwf'.2)
+      exact ih₂ env ℓ ℓₒ none _ (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega)
+        (Or.inl hwf'.2) ℓ (fun _ => hwf'.2)
     · by_cases hlt : ℓ < (ρ₁.lower env ℓᵢ n g (n + 1)).2
       · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₂ _ _ _ _) hℓn (Or.inl hlt),
           List.append_nil]
-        exact ih₁ env ℓᵢ n g (n + 1) (by omega) (by omega) (Or.inl hwf'.1) ℓ (fun _ => hwf'.1)
+        exact ih₁ env ℓᵢ n g (n + 1) (by omega) (by omega)
+          (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwf'.1) ℓ (fun _ => hwf'.1)
       · by_cases hℓi : ℓ = ℓᵢ
         · subst hℓi; omega
         · rw [filter_src_eq_nil_of_range (Proc.lower_src env ρ₁ _ _ _ _) hℓi (Or.inr (by omega)),
             List.nil_append]
-          exact ih₂ env n ℓₒ none _ (by omega) (by omega) (Or.inl hwf'.2) ℓ (fun h => (hℓn h).elim)
+          exact ih₂ env n ℓₒ none _ (by omega) (by omega)
+            (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwf'.2) ℓ (fun h => (hℓn h).elim)
   | mu y ρ ih =>
-    intro env ℓᵢ ℓₒ g n hi ho hwf ℓ hℓ
+    intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
     have hwf' : choicesWf ρ := hwf.elim id (fun h => h.elim)
     cases g with
-    | none => exact ih (env.bind y ℓᵢ) ℓᵢ ℓₒ none n hi ho (Or.inl hwf') ℓ (fun _ => hwf')
+    | none =>
+      refine ih (env.bind y ℓᵢ) ℓᵢ ℓₒ none n hi ho ?_ (Or.inl hwf') ℓ (fun _ => hwf')
+      intro z ℓ hz
+      simp only [LoopEnv.bind] at hz
+      split at hz
+      · cases hz; exact hi
+      · exact henv z ℓ hz
     | some g =>
       simp only [Proc.lower, List.filter_cons]
       by_cases hℓi : ℓ = ℓᵢ
@@ -557,8 +579,13 @@ theorem Proc.lower_det (ρ : Proc) :
         exact List.pairwise_singleton _ _
       · have : ¬ ((⟨ℓᵢ, some g, none, n⟩ : Edge).src = ℓ) := by simp; exact Ne.symm hℓi
         simp only [this, decide_false]
-        exact ih (env.bind y n) n ℓₒ none (n + 1) (by omega) (by omega) (Or.inl hwf') ℓ
+        refine ih (env.bind y n) n ℓₒ none (n + 1) (by omega) (by omega) ?_ (Or.inl hwf') ℓ
           (fun _ => hwf')
+        intro z ℓ hz
+        simp only [LoopEnv.bind] at hz
+        split at hz
+        · cases hz; omega
+        · have := henv z ℓ hz; omega
 
 /-- **The graph of a Wf3 body is deterministic.** -/
 theorem Proc.toCcfg_det (body : Proc) (hwf : choicesWf body) : body.toCcfg.Det where
@@ -566,7 +593,7 @@ theorem Proc.toCcfg_det (body : Proc) (hwf : choicesWf body) : body.toCcfg.Det w
     rw [toCcfg_exits, Finset.mem_singleton] at hex
     exact absurd (Proc.toCcfg_exit_owns_nil body e he hex) (by simp)
   excl := fun ℓ => Proc.lower_det body (fun _ => none) 0 1 none 2 (by decide) (by decide)
-    (Or.inl hwf) ℓ (fun _ => hwf)
+    (fun _ _ h => absurd h (by simp)) (Or.inl hwf) ℓ (fun _ => hwf)
 
 /-- **Determinism of the notified graph** (paper thm:determinism on the Ccfg):
     under Wf3, two looping steps from one state with the same event are the
