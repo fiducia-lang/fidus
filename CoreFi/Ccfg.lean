@@ -12,22 +12,25 @@ as the llts (`Llts.lean`); the correspondence is proved in later modules.
 ## Forms
 
 ```
-Transition  (g, c, p, ℓ')   pure guard, comm (channel event), comp (named event), target
-Ccfg        (L, ℓ₀, T)      locations, initial location, transitions; one per entry point
+Edge  (ℓ, g, e, ℓ')   source, pure guard, at most one event (comm or comp), target
+Ccfg  (ℓ₀, X, E)       initial location, exit locations, edges; one per entry point
 ```
 
-An `Edge` carries at most one event: `Evt` is already the unified
-comm/comp event of the syntax (`comp | send | recv`, interrupts being
-channel-shaped), so `evt : Option Evt` renders "`c` or `p`, or neither". The
-event-less edges are the guarded transitions to an exit location that the
+An edge carries at most one event: `Evt` is already the unified comm/comp event
+of the syntax (`comp | send | recv`, interrupts being channel-shaped), so
+`evt : Option Evt` renders "`c` or `p`, or neither". The
+event-less edges are the guarded edges to an exit location that the
 lowering produces for a `Skip` under a pending guard. `guard : Option BExpr`
 distinguishes "no pending guard" from `[⊤]`, so that an edge's label is
 exactly the llts's: `ev ℓ` for an unguarded edge, `gev g ℓ` for a guarded one
 (`edgeLabel`, matching `gmerge` on a plain label).
 
-The exits are recorded explicitly: `P ; Q` continues `Q` from the exits of `P`,
-so an exit of a sub-lowering is an interior location of the whole; the exits
-of an entry point's graph are where the invocation ends.
+Locations are anonymous numbers: whatever an edge, the head or an exit
+mentions. Which process and program point a location comes from is an
+annotation of the implementation, read by nothing here. The exits are
+recorded explicitly: `P ; Q` continues `Q` from the exits of `P`, so an exit
+of a sub-lowering is an interior location of the whole; the exits of an entry
+point's graph are where the invocation ends.
 
 ## Interpretation
 
@@ -51,9 +54,9 @@ namespace CoreFi
 -- Forms
 -- ───────────────────────────────────────────────────────────────────
 
-/-- A transition `(g, c, p, ℓ')` from location `src`. Locations are control
+/-- An edge `(ℓ, g, e, ℓ')` from `src` to `target`. Locations are control
     points without a store valuation, numbered by `ℕ`. `evt = none` is an
-    event-less guarded transition (to an exit). -/
+    event-less guarded edge (to an exit). -/
 structure Edge where
   src    : ℕ
   guard  : Option BExpr
@@ -61,19 +64,11 @@ structure Edge where
   target : ℕ
   deriving DecidableEq, Repr
 
-/-- A communicating control-flow graph `(L, ℓ₀, T)` with its exit locations. -/
+/-- A communicating control-flow graph `(ℓ₀, X, E)`. -/
 structure Ccfg where
-  locs  : Finset ℕ
   init  : ℕ
   exits : Finset ℕ
   edges : List Edge
-
-/-- Every location the graph mentions is in `L`. -/
-structure Ccfg.Scoped (G : Ccfg) : Prop where
-  init_mem  : G.init ∈ G.locs
-  exits_sub : G.exits ⊆ G.locs
-  src_mem   : ∀ e ∈ G.edges, e.src ∈ G.locs
-  tgt_mem   : ∀ e ∈ G.edges, e.target ∈ G.locs
 
 -- ───────────────────────────────────────────────────────────────────
 -- Guards and labels
