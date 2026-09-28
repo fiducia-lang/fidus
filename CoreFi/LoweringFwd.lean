@@ -56,9 +56,9 @@ inductive LocatedH (G : Ccfg) :
   | rvar {env y ℓᵢ ℓₒ g ℓ_h L} (hne : ℓᵢ ≠ ℓₒ) (hy : env y = some ℓ_h)
       (he : ⟨ℓᵢ, g, none, ℓ_h⟩ ∈ G.edges) (hL : ∀ ℓ, L ℓ ↔ ℓ = ℓᵢ) :
       LocatedH G env (.rvar y) ℓᵢ ℓₒ g [⟨ℓᵢ, g, none, ℓ_h⟩] L
-  | evtPfx_skip {env e ℓᵢ ℓₒ g L} (hne : ℓᵢ ≠ ℓₒ) (he : ⟨ℓᵢ, g, some e, ℓₒ⟩ ∈ G.edges)
-      (hL : ∀ ℓ, L ℓ ↔ ℓ = ℓᵢ) :
-      LocatedH G env (.evtPfx e .skip) ℓᵢ ℓₒ g [⟨ℓᵢ, g, some e, ℓₒ⟩] L
+  | evtPfx_skip {env e k ℓᵢ ℓₒ g L} (hs : k.isSkip = true) (hne : ℓᵢ ≠ ℓₒ)
+      (he : ⟨ℓᵢ, g, some e, ℓₒ⟩ ∈ G.edges) (hL : ∀ ℓ, L ℓ ↔ ℓ = ℓᵢ) :
+      LocatedH G env (.evtPfx e k) ℓᵢ ℓₒ g [⟨ℓᵢ, g, some e, ℓₒ⟩] L
   | evtPfx_rvar {env e y ℓᵢ ℓₒ g ℓ_h L} (hne : ℓᵢ ≠ ℓₒ) (hy : env y = some ℓ_h)
       (he : ⟨ℓᵢ, g, some e, ℓ_h⟩ ∈ G.edges) (hL : ∀ ℓ, L ℓ ↔ ℓ = ℓᵢ) :
       LocatedH G env (.evtPfx e (.rvar y)) ℓᵢ ℓₒ g [⟨ℓᵢ, g, some e, ℓ_h⟩] L
@@ -392,10 +392,10 @@ theorem Located.fwd_evt {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {isSync :
       ((G.Owns ℓ' E' ∧ L' ℓ') ∨ (ℓ' = ℓₒ ∧ k.isSkip = true ∧ E' = [])) := by
   obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, -⟩ := hloc.to_head hg
   cases hH with
-  | evtPfx_skip hne he hL =>
+  | evtPfx_skip hs hne he hL =>
     obtain ⟨l', hst, hb⟩ := hfire _ he rfl hg'
-    exact ⟨_, l', [], fun _ => False, Ccfg.Step.of_silent hsil hst, hb, .skip_here (fun _ h => h),
-      fun _ h => h.elim, Or.inr ⟨rfl, rfl, rfl⟩⟩
+    exact ⟨_, l', [], fun _ => False, Ccfg.Step.of_silent hsil hst, hb, Located.of_isSkip hs,
+      fun _ h => h.elim, Or.inr ⟨rfl, hs, rfl⟩⟩
   | evtPfx_rvar hne hy he hL => exact (show False from hwf.closed).elim
   | evtPfx hne he hk hown hL =>
     obtain ⟨l', hst, hb⟩ := hfire _ he rfl hg'
