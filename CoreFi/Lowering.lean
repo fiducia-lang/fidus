@@ -35,7 +35,7 @@ edges and the new counter.
 | `evt → P` | `(g, evt, ℓ')` where `ℓ'` is `ℓₒ` if `P = Skip`, the head of `X` if `P = X`, fresh otherwise; then `P` from `ℓ'` |
 | `[b] P` | `P` under pending `g ∧ b` |
 | `P □ Q` | both from `ℓᵢ` under `g` |
-| `(P □ Q) default R` | branches as above; `(¬(b_P ∨ b_Q), ⊥, ℓ_d)` and `R` from `ℓ_d` under `g` (straight to `ℓₒ` when `R = Skip`) |
+| `(P □ Q) default R` | branches as above; `R` from `ℓᵢ` under `g ∧ ¬(b_P ∨ b_Q)`, a third branch under the negated guards (a `Skip` arm is then a guarded silent edge to `ℓₒ`) |
 | `P ; Q` | `P` to a fresh `ℓₘ`, `Q` from `ℓₘ`; joined when an operand is skip-like or `Q` is a loop variable: `Skip ; Q` is `Q` from `ℓᵢ`, `P ; Skip` is `P` to `ℓₒ`, `P ; X` is `P` to the head of `X` |
 | `μX. P` | `P` with `X ↦ ℓᵢ`; under a pending guard, `(g, ⊥, ℓ_h)` first and `X ↦ ℓ_h`, so the guard is checked once |
 | `X` | `(g, ⊥, head of X)` |
@@ -52,9 +52,10 @@ outermost-first as `gmerge` does. An event-less edge consumes it; the llts
 keeps such a guard in the label of the next event (`[g]·ℓ` through Seq-Term),
 so the interpretation agrees with the llts on events and effects, and on
 labels up to the guard annotation — the labels the glts observes
-(`liftLabel`). The default fallthrough is an event-less edge of its own
-rather than a guard conjoined onto the arm, so the arm's edges carry
-the developer's guards only.
+(`liftLabel`). The negated branch guards of a `default` are conjoined onto
+the arm's first edges, as Ext-Default's negative premise is decided in the
+step that fires the arm's first event; the llts leaves that premise out of
+the label, which is the other place labels agree by event only.
 
 `PDDecl.notifiedCcfg` and `PDDecl.initCcfg` are the two entry-point graphs.
 -/
@@ -185,17 +186,11 @@ def Proc.lower (env : LoopEnv) : Proc → ℕ → ℕ → Option BExpr → ℕ �
       let r₁ := ρ₁.lower env ℓᵢ ℓₒ g n
       let r₂ := ρ₂.lower env ℓᵢ ℓₒ g r₁.2
       (r₁.1 ++ r₂.1, r₂.2)
-  | .extChoiceDefault ρ₁ ρ₂ .skip, ℓᵢ, ℓₒ, g, n =>
-      let r₁ := ρ₁.lower env ℓᵢ ℓₒ g n
-      let r₂ := ρ₂.lower env ℓᵢ ℓₒ g r₁.2
-      let d := defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)
-      (r₁.1 ++ r₂.1 ++ [⟨ℓᵢ, pendGuard g d, none, ℓₒ⟩], r₂.2)
   | .extChoiceDefault ρ₁ ρ₂ ρ_d, ℓᵢ, ℓₒ, g, n =>
       let r₁ := ρ₁.lower env ℓᵢ ℓₒ g n
       let r₂ := ρ₂.lower env ℓᵢ ℓₒ g r₁.2
-      let d := defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)
-      let r_d := ρ_d.lower env r₂.2 ℓₒ g (r₂.2 + 1)
-      (r₁.1 ++ r₂.1 ++ ⟨ℓᵢ, some d, none, r₂.2⟩ :: r_d.1, r_d.2)
+      let r_d := ρ_d.lower env ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂))) r₂.2
+      (r₁.1 ++ r₂.1 ++ r_d.1, r_d.2)
   | .seq ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n =>
       if ρ₁.isSkip then ρ₂.lower env ℓᵢ ℓₒ g n
       else if ρ₂.isSkip then ρ₁.lower env ℓᵢ ℓₒ g n
@@ -228,19 +223,6 @@ theorem lower_evtPfx_gen (env : LoopEnv) {e : Evt} {k : Proc} {ℓᵢ ℓₒ : �
       (⟨ℓᵢ, g, some e, n⟩ :: (k.lower env n ℓₒ none (n + 1)).1,
         (k.lower env n ℓₒ none (n + 1)).2) := by
   cases k <;> first | exact absurd rfl hs | exact absurd rfl (hr _) | rfl
-
-/-- A default choice whose arm is not `Skip`. -/
-theorem lower_default_gen (env : LoopEnv) {ρ₁ ρ₂ ρ_d : Proc} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
-    {n : ℕ} (hd : ρ_d ≠ .skip) :
-    (Proc.extChoiceDefault ρ₁ ρ₂ ρ_d).lower env ℓᵢ ℓₒ g n =
-      ((ρ₁.lower env ℓᵢ ℓₒ g n).1 ++ (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).1 ++
-        ⟨ℓᵢ, some (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)), none,
-          (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2⟩ ::
-        (ρ_d.lower env (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 ℓₒ g
-          ((ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 + 1)).1,
-       (ρ_d.lower env (ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 ℓₒ g
-          ((ρ₂.lower env ℓᵢ ℓₒ g (ρ₁.lower env ℓᵢ ℓₒ g n).2).2 + 1)).2) := by
-  cases ρ_d <;> first | exact absurd rfl hd | rfl
 
 /-- The five shapes of `P ; Q`, in the order the lowering tests them. -/
 theorem seq_cases (env : LoopEnv) (ρ₁ ρ₂ : Proc) :
@@ -292,6 +274,10 @@ theorem lower_seq_gen (env : LoopEnv) {ρ₁ ρ₂ : Proc} {ℓᵢ ℓₒ : ℕ}
 
 end Proc
 
+theorem guardHolds_pendGuard {σ : LocalStore} {γ : ChanView} (g : Option BExpr) (b : BExpr) :
+    guardHolds σ γ (pendGuard g b) ↔ guardHolds σ γ g ∧ b.eval σ γ = true := by
+  cases g <;> simp [pendGuard, guardHolds, BExpr.eval]
+
 -- ───────────────────────────────────────────────────────────────────
 -- Silent edges carry a guard
 -- ───────────────────────────────────────────────────────────────────
@@ -307,8 +293,7 @@ def Proc.eventful : Bool → Proc → Prop
   | _,  .evtPfx _ k                => k = .skip ∨ (∃ y, k = .rvar y) ∨ k.eventful false
   | _,  .guard _ ρ                 => ρ.eventful true
   | gd, .extChoice ρ₁ ρ₂           => ρ₁.eventful gd ∧ ρ₂.eventful gd
-  | gd, .extChoiceDefault ρ₁ ρ₂ ρ_d =>
-      ρ₁.eventful gd ∧ ρ₂.eventful gd ∧ (ρ_d = .skip ∨ ρ_d.eventful gd)
+  | gd, .extChoiceDefault ρ₁ ρ₂ ρ_d => ρ₁.eventful gd ∧ ρ₂.eventful gd ∧ ρ_d.eventful true
   | gd, .seq ρ₁ ρ₂                 =>
       if ρ₁.isSkip then ρ₂.eventful gd
       else if ρ₂.isSkip then ρ₁.eventful gd
@@ -358,20 +343,11 @@ theorem Proc.lower_silent_guarded (env : LoopEnv) :
       · exact Proc.lower_silent_guarded env ρ₂ ℓᵢ ℓₒ g _ hev.2 e he hnone
   | .extChoiceDefault ρ₁ ρ₂ ρ_d, ℓᵢ, ℓₒ, g, n, hev, e, he, hnone => by
       obtain ⟨h₁, h₂, hd⟩ := hev
-      by_cases hs : ρ_d = .skip
-      · subst hs
-        simp only [lower, List.mem_append, List.mem_singleton] at he
-        rcases he with (he | he) | rfl
-        · exact Proc.lower_silent_guarded env ρ₁ ℓᵢ ℓₒ g n h₁ e he hnone
-        · exact Proc.lower_silent_guarded env ρ₂ ℓᵢ ℓₒ g _ h₂ e he hnone
-        · cases g <;> simp [pendGuard]
-      rw [Proc.lower_default_gen env hs] at he
-      simp only [List.mem_append, List.mem_cons] at he
-      rcases he with (he | he) | rfl | he
+      simp only [lower, List.mem_append] at he
+      rcases he with (he | he) | he
       · exact Proc.lower_silent_guarded env ρ₁ ℓᵢ ℓₒ g n h₁ e he hnone
       · exact Proc.lower_silent_guarded env ρ₂ ℓᵢ ℓₒ g _ h₂ e he hnone
-      · simp
-      · exact Proc.lower_silent_guarded env ρ_d _ ℓₒ g _ (hd.resolve_left hs) e he hnone
+      · exact Proc.lower_silent_guarded env ρ_d ℓᵢ ℓₒ _ _ (by cases g <;> exact hd) e he hnone
   | .seq ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n, hev, e, he, hnone => by
       rcases Proc.seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
         | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
