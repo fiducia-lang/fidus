@@ -8,7 +8,9 @@ The paper's `G₀` is the configuration reached once every `init()` has run
 (def:global-lts). Here it is defined rather than assumed: `Boot prog env gs₀`
 runs each declared PD's constructor, in priority order, from the empty store
 over the buffers the previous constructors left, starting from empty buffers
-(`emptyBuffers`); the result parks every PD (`initGlobalState`).
+(`emptyBuffers`); the result parks every PD (`initGlobalState`). Priorities
+are distinct (`InitWf.prioDistinct`), so the order is fixed: `bootOrder` is
+the one priority-sorted arrangement of the PDs (`InitWf.bootOrder_unique`).
 
 A constructor run (`InitRun`) is an llts run of `init` to a terminated
 residual. What MicroKit fixes about a constructor is `InitWf`: receive-free,
@@ -92,19 +94,6 @@ theorem mtr_gammaBufWf {prog : Program} {env : FnEnv} {s s' : LocalState}
 -- What MicroKit fixes about a constructor
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The platform facts about `init`, by construction: it runs once at boot,
-    before any notification, so it never receives; no PD is in `notified` to
-    meet it, so it never synchronises; and it returns, so it is straight-line.
-    Kept with the boot, which alone concerns them. -/
-structure InitWf (prog : Program) : Prop where
-  recvFree : prog.allPDs fun pd => ∀ c, ¬ mentionsRecv c pd.init
-  syncFree : prog.allPDs fun pd => ∀ c ∈ prog.syncChans, ¬ mentionsSend c pd.init
-  straight : prog.allPDs fun pd => pd.init.straight
-
--- ───────────────────────────────────────────────────────────────────
--- Constructor runs and the boot
--- ───────────────────────────────────────────────────────────────────
-
 /-- The constructor body of PD `p`, or `Skip` if undeclared. -/
 def initOf (prog : Program) (p : PDId) : Proc :=
   (prog.orchestrations.lookup p).map (·.init) |>.getD .skip
@@ -112,6 +101,22 @@ def initOf (prog : Program) (p : PDId) : Proc :=
 /-- The priority of PD `p`, `0` if undeclared. -/
 def priorityOf (prog : Program) (p : PDId) : Priority :=
   (prog.orchestrations.lookup p).map (·.priority) |>.getD 0
+
+/-- The platform facts about `init` and its scheduling, by construction: a
+    constructor runs once at boot, before any notification, so it never
+    receives; no PD is in `notified` to meet it, so it never synchronises; it
+    returns, so it is straight-line; and priorities are distinct, so the
+    constructors run in one fixed order. Kept with the boot, which alone
+    concerns them. -/
+structure InitWf (prog : Program) : Prop where
+  recvFree : prog.allPDs fun pd => ∀ c, ¬ mentionsRecv c pd.init
+  syncFree : prog.allPDs fun pd => ∀ c ∈ prog.syncChans, ¬ mentionsSend c pd.init
+  straight : prog.allPDs fun pd => pd.init.straight
+  prioDistinct : ∀ p ∈ prog.pds, ∀ q ∈ prog.pds, priorityOf prog p = priorityOf prog q → p = q
+
+-- ───────────────────────────────────────────────────────────────────
+-- Constructor runs and the boot
+-- ───────────────────────────────────────────────────────────────────
 
 /-- One constructor run: from the empty store over `Γ`, the llts runs `ρ` to a
     terminated residual, leaving the store `σ'` and the buffers `Γ'`. -/
@@ -127,12 +132,66 @@ theorem InitRun.gammaBufWf {prog : Program} {env : FnEnv} {ρ : Proc} {Γ : Chan
   obtain ⟨μs, ρ', hrun, -⟩ := h
   exact mtr_gammaBufWf hrun hΓ
 
-/-- The boot order: by priority, highest first — MicroKit runs a PD's
-    constructor when the PD first runs — and by id among equals. -/
+/-- Higher priority first. -/
+def bootLE (prog : Program) (p q : PDId) : Prop := priorityOf prog q ≤ priorityOf prog p
+
+instance (prog : Program) : DecidableRel (bootLE prog) :=
+  fun _ _ => inferInstanceAs (Decidable (_ ≤ _))
+instance (prog : Program) : Std.Total (bootLE prog) := ⟨fun _ _ => le_total _ _⟩
+instance (prog : Program) : IsTrans PDId (bootLE prog) := ⟨fun _ _ _ h₁ h₂ => le_trans h₂ h₁⟩
+
+/-- The boot order: the declared PDs by priority, highest first — MicroKit
+    runs a PD's constructor when the PD first runs. -/
 noncomputable def bootOrder (prog : Program) : List PDId :=
-  prog.pds.toList.mergeSort fun p q =>
-    decide (priorityOf prog q < priorityOf prog p ∨
-      (priorityOf prog p = priorityOf prog q ∧ p.id ≤ q.id))
+  prog.pds.toList.insertionSort (bootLE prog)
+
+theorem bootOrder_perm (prog : Program) : (bootOrder prog).Perm prog.pds.toList :=
+  List.perm_insertionSort _ _
+
+theorem bootOrder_nodup (prog : Program) : (bootOrder prog).Nodup :=
+  (bootOrder_perm prog).nodup_iff.mpr (Finset.nodup_toList _)
+
+theorem mem_bootOrder {prog : Program} {p : PDId} : p ∈ bootOrder prog ↔ p ∈ prog.pds := by
+  rw [(bootOrder_perm prog).mem_iff, Finset.mem_toList]
+
+/-- With distinct priorities the boot order is strictly decreasing. -/
+theorem InitWf.bootOrder_sorted {prog : Program} (hinit : InitWf prog) :
+    (bootOrder prog).Pairwise fun p q => priorityOf prog q < priorityOf prog p := by
+  have hle : (bootOrder prog).Pairwise (bootLE prog) := List.pairwise_insertionSort _ _
+  have hne : (bootOrder prog).Pairwise (· ≠ ·) := bootOrder_nodup prog
+  refine (hle.and hne).imp_of_mem ?_
+  intro a b ha hb ⟨hab, hne⟩
+  exact lt_of_le_of_ne hab fun h =>
+    hne (hinit.prioDistinct a (mem_bootOrder.mp ha) b (mem_bootOrder.mp hb) h.symm)
+
+/-- Two arrangements of the same elements, both strictly sorted, coincide. -/
+theorem eq_of_perm_of_pairwise {α : Type*} {r : α → α → Prop}
+    (asymm : ∀ a b, r a b → r b a → False) :
+    ∀ {l₁ l₂ : List α}, l₁.Perm l₂ → l₁.Pairwise r → l₂.Pairwise r → l₁ = l₂
+  | [], _, hp, _, _ => hp.nil_eq
+  | a :: t₁, [], hp, _, _ => absurd hp.symm.nil_eq (by simp)
+  | a :: t₁, b :: t₂, hp, h₁, h₂ => by
+      have hab : a = b := by
+        by_contra hne
+        have ha : a ∈ b :: t₂ := hp.subset (List.mem_cons_self ..)
+        have hb : b ∈ a :: t₁ := hp.symm.subset (List.mem_cons_self ..)
+        rw [List.mem_cons] at ha hb
+        rcases ha with rfl | ha
+        · exact hne rfl
+        rcases hb with rfl | hb
+        · exact hne rfl
+        exact asymm a b (List.rel_of_pairwise_cons h₁ hb) (List.rel_of_pairwise_cons h₂ ha)
+      subst hab
+      rw [eq_of_perm_of_pairwise asymm hp.cons_inv h₁.of_cons h₂.of_cons]
+
+/-- **The boot order is fixed**: any priority-sorted arrangement of the
+    declared PDs is `bootOrder`. -/
+theorem InitWf.bootOrder_unique {prog : Program} (hinit : InitWf prog) {l : List PDId}
+    (hperm : l.Perm prog.pds.toList)
+    (hs : l.Pairwise fun p q => priorityOf prog q < priorityOf prog p) :
+    l = bootOrder prog :=
+  eq_of_perm_of_pairwise (fun _ _ h₁ h₂ => lt_asymm h₁ h₂)
+    (hperm.trans (bootOrder_perm prog).symm) hs hinit.bootOrder_sorted
 
 /-- **MK-Init.** The constructors of `ps` run in order, each from the empty
     store over the buffers the previous ones left; when all have run, every
