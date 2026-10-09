@@ -5,14 +5,7 @@ import CoreFi.Context
 import CoreFi.Llts
 import CoreFi.SyncOffers
 import CoreFi.Glts
-import CoreFi.Ccfg
-import CoreFi.Ccfg.Flatten
 import CoreFi.Microkit
-import CoreFi.Ccfg.Located
-import CoreFi.Ccfg.FlattenFwd
-import CoreFi.Ccfg.FlattenBwd
-import CoreFi.Ccfg.Det
-import CoreFi.Ccfg.Correct
 import CoreFi.WellFormed
 import CoreFi.Invariants
 import CoreFi.Metatheory.Preservation
@@ -38,7 +31,7 @@ freedom and per-label determinism — from well-formedness and reachability
 alone. Beside the glts, the alts abstraction of each llts (`Alts`), its
 refinement (`Refinement`) and the refinement of the alts composition by the
 glts (`CompositionRefinement`). No sorries; every theorem depends only on
-Lean's three standard axioms. The remaining roadmap is the XTA track.
+Lean's three standard axioms. This branch carries the semantics and its abstraction only; the Ccfg and its flattening live on `main`.
 
 ## Simplified memory model
 
@@ -57,13 +50,6 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Syntax` | §4            | Deep Expr/BExpr, Evt, Proc, Chan (capacity), Program; guardedness |
 | `CoreFi/Llts`   | §5.3          | Local state ⟨ρ, σ, γ⟩; Λ^p with guarded labels; Table 1 effect; Table 2 rules |
 | `CoreFi/Glts`   | §Global Composition | The glts ζ = \|\|\|ₚ llts_p: ⟨(ρ_p,σ_p)_p, Γ⟩ (Γ-as-view, G-Coh by construction); `GlobalLabel` with `comp p a`; `GlobalState.invocation` (MK-Restart: a terminated residual restarts as the fresh body, folded into the next step); `Ileave` (`liftLabel`) + `G-Sync` over invocations |
-| `CoreFi/Ccfg`   | §Unification (Ccfg table) | Ccfg `(ℓ₀, X, E)`: head, exits, edges `(ℓ, g, e, ℓ')`; interpretation `Ccfg.Step` over ⟨ℓ, σ, γ⟩ (one invocation), `AtExit`, `Step.fires` |
-| `CoreFi/Ccfg/Flatten` | §Unification (Ccfg table) | `Proc.flatten` per the table (guards pend onto the next edge, default as an event-less edge, tail `X` as a back-edge, a prefix or `;` joins a skip-like continuation or operand and a tail variable); `Proc.flatten_silent_guarded` (every silent edge carries a guard); `Orchestration.notifiedCcfg`/`initCcfg` |
-| `CoreFi/Ccfg/Located` | §Unification (flattening correctness) | `Located G env ρ ℓᵢ ℓₒ g E` (term at a location, owning edges `E`), `Owns`, `Silent`; `flatten_located`/`toCcfg_located` (the flattening is located, exactly); `Located.env_congr`, `Located.subst` (μ-unfolding keeps the location) |
-| `CoreFi/Ccfg/FlattenFwd` | §Unification (flattening correctness) | `FlattenWf` bundle; `canStep_iff_branches`, `default_fallthrough_iff` (the fallthrough guard is Ext-Default's premise); `Located.terminated_silent`; `Located.fwd` — forward simulation llts → Ccfg, labels through `base` |
-| `CoreFi/Ccfg/FlattenBwd` | §Unification (flattening correctness) | `StepVia`, `step_loop_decomp`; open-term bundle `OpenWf`, `localTr_subst_exact`, `FlattenWf.step`; `Located.silent_terminated`; `Located.bwd` — backward simulation Ccfg → llts by first edge |
-| `CoreFi/Ccfg/Correct` | §Unification (thm:lowering), per invocation | `IRel` (residual located at the graph's location, exactly); `IRel.fwd`/`IRel.bwd`; `invocation_isBisimulation` (a `Cslib.LTS.IsBisimulation`, labels by event); `flattenWf_of_wellFormed`, `defaultHeads_localHead_view`; `parked_invocation_correct` (any reachable configuration, a parked PD), `boot_invocation_correct` |
-| `CoreFi/Ccfg/Det` | §Unification (Wf3 on the Ccfg) | `Ccfg.Det` (pairwise-exclusive edges per location); `Ccfg.det` — the interpretation is deterministic per event (`Det.via_eq`: same event, same first edge); `flatten_heads` (head edges ↔ branches), `Proc.flatten_det`, `Proc.toCcfg_det`, `Orchestration.notifiedCcfg_det`, `notifiedCcfg_det_of_wf3` |
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
 | `CoreFi/Microkit` | §4 Entry Points | MicroKit platform structure: `recvHeaded` notified bodies, `Proc.straight`, environment-sourced channels (`Program.envChan`, `ChanEndpointsWf`) |
