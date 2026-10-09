@@ -12,7 +12,7 @@ that needs the metatheory — offer determinism from well-formedness and the
 global sync determinism theorem — lives in `CoreFi/Metatheory/SyncDeterminismWf.lean`
 and `CoreFi/Metatheory/DeterminismGlobal.lean`, which sit *above* `DeadlockFree`/`Glts`.
 The Ext-Default/sync tension (an offer does not witness `canStep`) and its
-resolution by Wf3's sync clause are documented in `WellFormed.lean`
+resolution by Wf2's sync clause are documented in `WellFormed.lean`
 (`defaultSyncFree`) and `Metatheory/SyncDeterminismWf.lean`'s header.
 
 The paper's G-Sync rule fires a synchronous rendezvous `c.v` when the sender's
@@ -68,7 +68,7 @@ inductive SendOffer (env : FnEnv) (N : ChanId → ℕ) :
   /-- Ext-Default: with both branches stuck (same stratified negative premises
       as `LocalTr.extDefault`), the default's offer is exposed. NB an offer
       does *not* witness `canStep`: a stuck branch may itself be offering —
-      which is why Wf3's sync clause (`defaultSyncFree`) forbids sync events
+      which is why Wf2's sync clause (`defaultSyncFree`) forbids sync events
       heading the branches of a default choice. -/
   | extDefault {ρ₁ ρ₂ ρ_d : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
       (h₁ : ¬ canStep N σ γ ρ₁) (h₂ : ¬ canStep N σ γ ρ₂)

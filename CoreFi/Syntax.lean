@@ -15,7 +15,7 @@ where `evt ::= α | c?x | c!e`.
 ## Design notes
 
 * **Expressions are deep-embedded** (`Expr`, `BExpr`) so that guards can
-  appear on labels (`[b]ℓ`) and Wf3 can inspect them. Evaluation is over
+  appear on labels (`[b]ℓ`) and Wf2 can inspect them. Evaluation is over
   `(σ, γ)`: an expression may read a value held in a channel buffer in place,
   never the communication state of a channel.
 * **No ✓ label, no `Stop` term.** Termination is the predicate `terminated`
@@ -96,7 +96,7 @@ def Expr.eval (σ : LocalStore) (γ : ChanView) : Expr → Val
   | .bufNth c i => (((γ.lookup c).getD []).getD i "")
 
 /-- Boolean guard syntax. Deep-embedded so guards can appear on labels (`[b]ℓ`)
-    and be inspected by Wf3 (disjointness/exhaustiveness). -/
+    and be inspected by Wf2 (disjointness/exhaustiveness). -/
 inductive BExpr : Type where
   | tt  : BExpr
   | ff  : BExpr
@@ -153,8 +153,7 @@ inductive ChanKind : Type where
   | .async => false
   | .sync  => true
 
-/-- A declared channel. `capacity` is the buffer bound N_c (async; Wf1 requires
-    `N_c ≥ 1`). Sync channels have no buffer; their capacity field is unused. -/
+/-- A declared channel. `capacity` is the buffer bound N_c (async). Sync channels have no buffer; their capacity field is unused. -/
 structure Chan where
   id       : ChanId
   kind     : ChanKind

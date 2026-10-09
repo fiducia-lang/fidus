@@ -7,7 +7,7 @@ The paper states (thm:determinism): in a well-formed system, for every
 reachable global configuration and every label `ℓ ∈ Σ_g`, at most one
 `ℓ`-successor. Its proof has two ingredients: *routing* (a computation-event
 label names its PD; a channel label's channel identifies the unique stepping
-PD or endpoint pair) and *(Wf3) branch disjointness* (at most one branch of
+PD or endpoint pair) and *(Wf2) branch disjointness* (at most one branch of
 that PD fires).
 
 * **Routing** — `localTr_send_mentions` / `localTr_recv_mentions`: a

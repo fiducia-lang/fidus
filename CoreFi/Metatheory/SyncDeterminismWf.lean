@@ -12,7 +12,7 @@ receive offers of the same value agree on the continuation.
 Offers are structural and do **not** witness `canStep`: a branch under a `default` may be stuck yet still *offer*, so
 `Ext-Default`'s negative premises do not separate a branch offer from a
 default-arm offer the way they separate steps. This is exactly what the sync
-clause of Wf3 (`defaultSyncFree`, `WellFormed.lean`) rules out: no branch
+clause of Wf2 (`defaultSyncFree`, `WellFormed.lean`) rules out: no branch
 under a `default` heads a sync-channel event, so on a **sync** channel a
 default choice offers only through its default arm. Offer determinism is
 thus proved here from `LocalWf` plus `defaultSyncFree` at the declared sync
@@ -330,7 +330,7 @@ theorem branchWf_recvOffer :
   | .rvar _, h, _, _, _, _, _, _ => h.elim
   | .extChoiceDefault _ _ _, h, _, _, _, _, _, _ => h.elim
 
-/-- Two send offers on one channel from a Wf3-disjoint branch tree agree on
+/-- Two send offers on one channel from a Wf2-disjoint branch tree agree on
     value and continuation: same leaf (a `here`), or two branches with head
     `c!` and both guards true, against `branchesDisjoint`. -/
 theorem branchTree_sendOffer_det {ρ : Proc} (hb : branchWf ρ)
@@ -419,7 +419,7 @@ theorem no_branch_recvOffer_sync {ρ₁ ρ₂ ρ_d : Proc}
 -- ───────────────────────────────────────────────────────────────────
 
 /-- A terminated `LocalWf`, sync-free term makes no send offer on a sync
-    channel (offer analogue of `terminated_no_localTr`, from Wf3 alone). -/
+    channel (offer analogue of `terminated_no_localTr`, from Wf2 alone). -/
 theorem terminated_no_sendOffer_wf {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
     (h : SendOffer env N s c v s') :
     LocalWf s.proc → defaultSyncFree isSync s.proc → isSync c →
@@ -578,7 +578,7 @@ end SyncFree
 -- The determinism invariant along global runs
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The sync clause of Wf3 at a term, relative to the declared sync channels. -/
+/-- The sync clause of Wf2 at a term, relative to the declared sync channels. -/
 abbrev SyncFree (prog : Program) (ρ : Proc) : Prop :=
   defaultSyncFree (fun c => c ∈ prog.syncChans) ρ
 

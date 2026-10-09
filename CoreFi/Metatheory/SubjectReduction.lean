@@ -10,7 +10,7 @@ reachable state (`localWf_preserved`):
 * `closed` — no free recursion variables;
 * `allMuGuarded` — every μ-binder's body is guarded;
 * `musClosed` — every μ-subterm is closed under its own binder;
-* `choicesWf` — Wf3's per-node choice discipline (event-headed branches,
+* `choicesWf` — Wf2's per-node choice discipline (event-headed branches,
   disjointness, exhaustiveness for plain choices).
 
 The bundle is what the Deadlock-Freedom trichotomy consumes at every
@@ -234,7 +234,7 @@ theorem branchesExhaustive_subst {x : Var} {A : Proc} {bs : List (BExpr × Proc)
 
 mutual
 
-/-- Wf3's choice discipline survives substitution of a `choicesWf`,
+/-- Wf2's choice discipline survives substitution of a `choicesWf`,
     `musClosed` term. -/
 theorem choicesWf_subst {x : Var} {A : Proc} (hA : choicesWf A) (hmA : A.musClosed) :
     ∀ ρ : Proc, ρ.musClosed → choicesWf ρ → choicesWf (substProc x A ρ)
@@ -293,7 +293,7 @@ end
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The local well-formedness bundle at a state: closed, μ-guarded, μ-closed,
-    with Wf3's choice discipline. Established at the body by well-formedness
+    with Wf2's choice discipline. Established at the body by well-formedness
     and preserved by every step (`localWf_preserved`). -/
 def LocalWf (ρ : Proc) : Prop :=
   ρ.closed ∧ ρ.allMuGuarded ∧ ρ.musClosed ∧ choicesWf ρ
