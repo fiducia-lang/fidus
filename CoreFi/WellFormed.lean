@@ -6,13 +6,11 @@ import Mathlib.Logic.Relation
 /-!
 # Well-formedness
 
-The paper's `def:well-formed`: three checked conditions, one grammar fact and
+The paper's `def:well-formed`: two checked conditions, one grammar fact and
 the platform structure of `Microkit.lean`, bundled as `WellFormed`.
 
-* **Wf1** (channel engagement): a declared sender's body sends on the
-  channel, the receiver's body receives on it, and async capacity is ≥ 1.
-* **Wf2** (acyclic dependency): the wait relation `dependsOn` is acyclic.
-* **Wf3** (choice partition): over the ⊤-convention branches of every
+* **Wf1** (acyclic dependency): the wait relation `dependsOn` is acyclic.
+* **Wf2** (choice partition): over the ⊤-convention branches of every
   external choice (`branchesOf`), branches with the same head event have
   mutually exclusive guards; a plain choice is exhaustive; branches are
   event-headed (`branchWf`); a standalone guard is ill-formed. **Default
@@ -40,18 +38,7 @@ abbrev Program.allPDs (prog : Program) (Q : Orchestration → Prop) : Prop :=
 abbrev Program.allChans (prog : Program) (Q : ChanId → Chan → Prop) : Prop :=
   ∀ (c : ChanId) (ch : Chan), prog.channels.lookup c = some ch → Q c ch
 
--- ── Wf1: Channel engagement ─────────────────────────────────────────
-
-/-- Wf1: a declared sender's body sends on the channel (an environment
-    channel has no sender body), the receiver's body receives on it, and an
-    async channel has capacity ≥ 1. -/
-def Wf1 (prog : Program) : Prop :=
-  prog.allChans fun c ch =>
-    (ch.sender ∈ prog.pds → mentionsSend c (bodyOf prog ch.sender)) ∧
-    mentionsRecv c (bodyOf prog ch.receiver) ∧
-    (c ∈ prog.asyncChans → 1 ≤ prog.capacity c)
-
--- ── Wf2: Acyclic channel dependency ─────────────────────────────────
+-- ── Wf1: Acyclic channel dependency ─────────────────────────────────
 
 /-- `p` may wait on `q`: the receiver of any channel waits on its sender, and
     the sender of a sync channel also waits on its receiver, since a
@@ -66,11 +53,11 @@ def dependsOn (prog : Program) (p q : PDId) : Prop :=
         (ch.kind = .sync ∧ p = ch.sender ∧ q = ch.receiver)
     | none    => False
 
-/-- Wf2: `dependsOn` is acyclic. -/
-def Wf2 (prog : Program) : Prop :=
+/-- Wf1: `dependsOn` is acyclic. -/
+def Wf1 (prog : Program) : Prop :=
   ∀ p, ¬ Relation.TransGen (dependsOn prog) p p
 
--- ── Wf3: Choice partition ───────────────────────────────────────────
+-- ── Wf2: Choice partition ───────────────────────────────────────────
 
 /-- The branches of a choice tree with their firing conditions, under the
     ⊤-guard convention: an unguarded branch is `[⊤]`-guarded and nested
@@ -118,7 +105,7 @@ def branchesExhaustive (bs : List (BExpr × Proc)) : Prop :=
 
 mutual
 
-/-- Wf3 at every choice of a term. A standalone guard is ill-formed (false,
+/-- Wf2 at every choice of a term. A standalone guard is ill-formed (false,
     it blocks for ever). A plain choice is disjoint and exhaustive over its
     ⊤-convention branches; a default choice need only be disjoint. -/
 def choicesWf : Proc → Prop
@@ -148,11 +135,11 @@ def branchWf : Proc → Prop
 
 end
 
-/-- Wf3: every choice of every notified body is partition-correct. -/
-def Wf3 (prog : Program) : Prop :=
+/-- Wf2: every choice of every notified body is partition-correct. -/
+def Wf2 (prog : Program) : Prop :=
   prog.allPDs fun pd => choicesWf pd.notifiedBody
 
--- ── Wf3, default clause ─────────────────────────────────────────────
+-- ── Wf2, default clause ─────────────────────────────────────────────
 
 /-- Every branch head directly under a `default` satisfies `P`. -/
 def defaultHeads (P : Option EvtHead → Prop) : Proc → Prop
@@ -187,7 +174,7 @@ def localHead (isSync : ChanId → Prop) : Option EvtHead → Prop
   | some (.send c) => ¬ isSync c
   | _              => False
 
-/-- **Wf3, default clause**: every branch directly under a `default` of a
+/-- **Wf2, default clause**: every branch directly under a `default` of a
     notified body has a local head, at the declared sync channels, so that
     the negative premises of Ext-Default are decided by the guards alone. -/
 def DefaultsLocal (prog : Program) : Prop :=
@@ -247,14 +234,13 @@ def ChanUsageWf (prog : Program) : Prop :=
 
 -- ── WellFormed ────────────────────────────────────────────────────────
 
-/-- A well-formed CoreFi system: Wf1–Wf3 with the default clause, the
+/-- A well-formed CoreFi system: Wf1 and Wf1 with the default clause, the
     grammar fact, the declaration facts, and the MicroKit platform structure
     (`Microkit.lean`). Capacities come from the declarations
     (`prog.capacity`). -/
 structure WellFormed (prog : Program) : Prop where
   wf1 : Wf1 prog
   wf2 : Wf2 prog
-  wf3 : Wf3 prog
   defaultsLocal : DefaultsLocal prog
   /-- Every notified body is in the image of the surface grammar. -/
   notifiedGrammatical : prog.allPDs fun pd => pd.notifiedBody.grammatical

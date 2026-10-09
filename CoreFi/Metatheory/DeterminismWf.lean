@@ -4,11 +4,11 @@ import CoreFi.Metatheory.SubjectReduction
 import CoreFi.Metatheory.DeadlockFree
 
 /-!
-# Local determinism from well-formedness (the Wf3 bridge)
+# Local determinism from well-formedness (the Wf2 bridge)
 
 Per-base-label determinism of local steps, proved from the *syntactic*
 well-formedness bundle `LocalWf` — closed,
-μ-guarded, μ-closed, `choicesWf` (Wf3) — which is what `WellFormed` gives of
+μ-guarded, μ-closed, `choicesWf` (Wf2) — which is what `WellFormed` gives of
 every notified body and what subject reduction (`localWf_step`) carries along
 every run.
 
@@ -19,12 +19,12 @@ current state and whose head event is the step's base event, and the step is
 that leaf's own event step. Two same-base steps from one choice therefore hit
 either the same leaf — where the event rules are deterministic (`leaf_det`) —
 or two distinct collected branches with the same head and both guards true,
-which Wf3's `branchesDisjoint` forbids (`branchTree_det`).
+which Wf2's `branchesDisjoint` forbids (`branchTree_det`).
 
 Nested choices under guards are handled at the *top* of the tree, where
 `branchesDisjoint` is stated over the flattened branches: a nested node may
 be non-disjoint in states its enclosing guard excludes, so a per-node
-semantic disjointness predicate does not follow from Wf3, and determinism is
+semantic disjointness predicate does not follow from Wf2, and determinism is
 derived from the syntax directly.
 
 At a reachable configuration a declared PD's invocation — its residual, or
@@ -151,11 +151,11 @@ theorem leaf_det {ρ : Proc} {σ : LocalStore} {γ : ChanView} {l₁ l₂ : Loca
     | divStep => cases h₂ with | divStep => rfl
 
 -- ───────────────────────────────────────────────────────────────────
--- Branch-tree determinism from Wf3's disjointness
+-- Branch-tree determinism from Wf2's disjointness
 -- ───────────────────────────────────────────────────────────────────
 
 /-- **Determinism of a well-formed choice.** Two same-base steps from an
-    event-headed tree whose flattened branches are pairwise disjoint (Wf3)
+    event-headed tree whose flattened branches are pairwise disjoint (Wf2)
     coincide: they hit the same leaf (then `leaf_det`), or two distinct
     branches with the same head event and both guards true, which
     `branchesDisjoint` forbids. -/
@@ -205,7 +205,7 @@ theorem LocalWf.recGuarded {ρ : Proc} (h : LocalWf ρ) : ρ.recGuarded :=
 /-- **Local determinism from well-formedness** (`thm:determinism`, local
     ingredient): from a `LocalWf` state, two steps with the same base label
     have the same successor. Choice nodes are closed by `branchTree_det`
-    (Wf3's flattened disjointness), a branch never fires alongside the default
+    (Wf2's flattened disjointness), a branch never fires alongside the default
     escape (`canStep_of_localTr` against Ext-Default's negative premises),
     `Seq`/`Seq-Term` never clash (`terminated_no_localTr`), and μ-unfolding
     preserves the bundle (`LocalWf.unfold`). -/
@@ -231,7 +231,7 @@ theorem local_det_wf {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
           injection hq₂ with hv hq₂
           rw [hv, hq₂]
   | guardT _ _ _ =>
-      -- A standalone guard is not `choicesWf` (Wf3 forbids it).
+      -- A standalone guard is not `choicesWf` (Wf2 forbids it).
       exact (hwf.2.2.2 : choicesWf (.guard _ _)).elim
   | @extL ρ₁ ρ₁' ρ₂ σ σ' γ γ' l hstep _ =>
       obtain ⟨hb₁, hb₂, hd, -⟩ : choicesWf (.extChoice ρ₁ ρ₂) := hwf.2.2.2

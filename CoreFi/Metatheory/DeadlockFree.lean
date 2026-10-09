@@ -21,7 +21,7 @@ PDs.
 ## Proof structure
 
 1. **Blocked trichotomy** (`blocked_trichotomy`): a shallowly-guarded process
-   with Wf3-disciplined choices, each of whose mentioned send channels is
+   with Wf2-disciplined choices, each of whose mentioned send channels is
    buffered within capacity (async) or entry-less (sync), either `canStep`s,
    is `terminated`, waits on a receive (`waitsOn`) or holds a ready send-offer
    on an entry-less channel (`waitsOnSend`, a blocked rendezvous sender).
@@ -39,7 +39,7 @@ PDs.
 4. **Core** (`waitsEnv_of_quiet`): if every declared PD is quiet, each waits —
    receive-side with no message, or sync-send-side with no buffer entry. If no
    receive-wait faces the environment, every wait yields a `dependsOn` edge
-   inside `pds`, and a finite edge-total set has a cycle, against Wf2.
+   inside `pds`, and a finite edge-total set has a cycle, against Wf1.
    `deadlock_freedom` discharges quietness by lifting a local step to an
    `Ileave` step.
 -/
@@ -359,13 +359,13 @@ theorem branches_disabled {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
   | .extChoiceDefault _ _ _, hb, _, _ => hb.elim
 
 /-- **Blocked trichotomy** — now *four* dispositions. A shallowly-guarded
-    process with Wf3-disciplined choices, each of whose mentioned send channels
+    process with Wf2-disciplined choices, each of whose mentioned send channels
     is either buffered within capacity (async) or entry-less (declared sync),
     either steps, has successfully finished, waits on a receive, or holds a
     ready send-offer on an entry-less channel (a blocked sync rendezvous
     sender). The blocking primitives are an empty-buffer receive and a
     bufferless send: computations and `Ω` always step, buffered sends never
-    block (Send/Loss), false-guard branch trees are rescued by Wf3
+    block (Send/Loss), false-guard branch trees are rescued by Wf2
     exhaustiveness (plain choice) or the default escape. -/
 theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
     ∀ ρ : Proc, ρ.recGuarded → choicesWf ρ →
@@ -472,7 +472,7 @@ theorem WellFormed.bodyWf {prog : Program} (hwf : WellFormed prog) {p : PDId}
     {pd : Orchestration} (hpd : prog.orchestrations.lookup p = some pd) :
     LocalWf pd.notifiedBody :=
   ⟨hwf.notifiedClosed p pd hpd, hwf.notifiedGuarded p pd hpd,
-   hwf.notifiedMusClosed p pd hpd, hwf.wf3 p pd hpd⟩
+   hwf.notifiedMusClosed p pd hpd, hwf.wf2 p pd hpd⟩
 
 theorem bodyOf_eq {prog : Program} {p : PDId} {pd : Orchestration}
     (hpd : prog.orchestrations.lookup p = some pd) :
@@ -906,7 +906,7 @@ def WaitsOnEnv (prog : Program) (gs : GlobalState) (p : PDId) (c : ChanId) : Pro
     sync-send-side with no buffer entry (`DFInv.invocation_waits`); if no receive-wait faces the environment,
     every wait yields a `dependsOn` edge inside `pds` — receive-waits point at
     the declared sender, sync send-waits at the declared receiver — and a
-    finite edge-total set has a cycle, against Wf2.
+    finite edge-total set has a cycle, against Wf1.
 
     `deadlock_freedom` discharges the quietness hypothesis by lifting a local
     step to an `Ileave` step. -/
@@ -967,8 +967,8 @@ theorem waitsEnv_of_quiet {prog : Program} {gs : GlobalState}
   · -- No environment waiter: every waited channel yields a dependency edge
     -- inside pds — receive-waits point at the declared sender (as before);
     -- sync send-waits point at the declared receiver, the NEW
-    -- sender→receiver edge of the strengthened Wf2 (`dependsOn`). A finite
-    -- non-empty edge-total set has a cycle, against Wf2.
+    -- sender→receiver edge of the strengthened Wf1 (`dependsOn`). A finite
+    -- non-empty edge-total set has a cycle, against Wf1.
     exfalso
     push_neg at henv
     have hedge : ∀ p ∈ prog.pds, ∃ q ∈ prog.pds, dependsOn prog p q := by
@@ -1004,7 +1004,7 @@ theorem waitsEnv_of_quiet {prog : Program} {gs : GlobalState}
           exact Finmap.mem_keys.mpr (Finmap.mem_iff.mpr ⟨_, hch⟩)
         · simp only [hch]
           exact Or.inr ⟨hkind, hsend.symm, trivial⟩
-    obtain ⟨pstar, hpstar, hsink⟩ := dag_has_sink prog.pds hne hwf.wf2
+    obtain ⟨pstar, hpstar, hsink⟩ := dag_has_sink prog.pds hne hwf.wf1
     obtain ⟨q, hq, hdep⟩ := hedge pstar hpstar
     exact hsink q hq hdep
 

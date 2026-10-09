@@ -40,7 +40,7 @@ An absorbed hidden step must be **committed** (`CommittedTau`): it is its
 state's only enabled move, so absorbing it never resolves a choice; a
 choice-resolving hidden step stays an explicit Collapse or Collapse-G
 big-step. When the guards of every choice partition the state space, as
-(Wf3) makes them, every hidden step is committed.
+(Wf2) makes them, every hidden step is committed.
 
 The channel label λ of the Seq rules may itself be guarded
 (`AltsLabel.isChan`), so a guarded channel event emitted by Guard-T is a
@@ -167,7 +167,7 @@ inductive AltsTr (env : FnEnv) (N : ChanId → ℕ) :
       following channel event, producing `[b]·λ` (guard merge). The
       committedness premise plays the same role as in Seq-Pre: a guarded
       hidden step may be merged only when it is its state's sole enabled
-      move (true whenever the choice's guards partition, e.g. Wf3-style
+      move (true whenever the choice's guards partition, e.g. Wf2-style
       exclusive branches); otherwise it stays an explicit `[b]τ̂`
       (Collapse-G). -/
   | seqG {s s₁ s' b lab}
