@@ -20,7 +20,7 @@ the platform structure of `Microkit.lean`, bundled as `WellFormed`.
   computation event or an async send, the heads whose enabledness the local
   semantics decides, so that Ext-Default's negative premises are local.
   Determinism consumes its sync consequence, no sync head
-  (`defaultSyncFree`); the flattening's simulations carry the clause itself.
+  (`defaultSyncFree`).
 * **Grammar** (`Proc.grammatical`): a notified body is closed, uses guarded
   recursion, its inner loops recurse only to themselves, and it is
   tail-recursive.
@@ -188,9 +188,8 @@ def localHead (isSync : ChanId → Prop) : Option EvtHead → Prop
   | _              => False
 
 /-- **Wf3, default clause**: every branch directly under a `default` of a
-    notified body has a local head, at the declared sync channels. The C
-    backend rejects the same shapes; the Ccfg flattens the negative premises
-    to the pure guard `¬(b_P ∨ b_Q)` (`Ccfg/Flatten.lean`). -/
+    notified body has a local head, at the declared sync channels, so that
+    the negative premises of Ext-Default are decided by the guards alone. -/
 def DefaultsLocal (prog : Program) : Prop :=
   prog.allPDs fun pd => defaultHeads (localHead (· ∈ prog.syncChans)) pd.notifiedBody
 
@@ -218,8 +217,8 @@ theorem localHead_mono {isSync isSync' : ChanId → Prop} (h : ∀ c, isSync' c 
 -- ── Grammar ─────────────────────────────────────────────────────────
 
 /-- No recursion variable inside the left operand of a `;`: a named process
-    is called only in tail position, so a self-reference is a back-edge to
-    its loop head and the Ccfg is finite (`Ccfg/Flatten.lean`). -/
+    is called only in tail position, so a self-reference returns to its
+    loop head and no return stack is needed. -/
 def Proc.tailRec : Proc → Prop
   | .skip | .div | .rvar _       => True
   | .evtPfx _ k                  => k.tailRec

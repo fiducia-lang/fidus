@@ -83,7 +83,7 @@ inductive PrimEvent : Type where
   deriving DecidableEq, Repr
 
 /-- The name of Ω's designated computation event `hang ∈ Σ_α` (rule Div); the
-    one spelling, which the head function and the Ccfg edge reuse. -/
+    one spelling, which the head function reuses. -/
 abbrev hangName : Var := "hang"
 
 /-- The paper's label set Λ^p = Σ^p ∪ { [b]ℓ }: plain or guard-annotated events.
