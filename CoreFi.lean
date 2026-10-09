@@ -22,6 +22,9 @@ import CoreFi.Metatheory.SyncDeterminismWf
 import CoreFi.Metatheory.SubjectReduction
 import CoreFi.Metatheory.DeadlockFree
 import CoreFi.Boot
+import CoreFi.Alts
+import CoreFi.Refinement
+import CoreFi.CompositionRefinement
 
 /-!
 # CoreFi — Lean 4 mechanisation
@@ -32,8 +35,10 @@ domain (`Llts`), the glts composed directly from them (`Glts`: `Ileave` +
 `G-Sync`, computation events as labels of Σ_g, no τ), well-formedness
 (`WellFormed`), and the theorems over the glts — preservation, deadlock
 freedom and per-label determinism — from well-formedness and reachability
-alone. No sorries; every theorem depends only on Lean's three standard
-axioms. The remaining roadmap is the XTA track.
+alone. Beside the glts, the alts abstraction of each llts (`Alts`), its
+refinement (`Refinement`) and the refinement of the alts composition by the
+glts (`CompositionRefinement`). No sorries; every theorem depends only on
+Lean's three standard axioms. The remaining roadmap is the XTA track.
 
 ## Simplified memory model
 
@@ -71,6 +76,9 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Metatheory/DeterminismGlobal` | thm:determinism | routing, `UndeclaredSkip`; `global_det_comp/send/recv/sync`, `global_det`, `determinism` from `WellFormed` alone |
 | `CoreFi/Metatheory/SubjectReduction` | — | `LocalWf` bundle (closed ∧ allMuGuarded ∧ musClosed ∧ choicesWf) preserved by every local step |
 | `CoreFi/Metatheory/DeadlockFree` | thm:deadlock-freedom | blocked trichotomy (canStep ∨ terminated ∨ waitsOn ∨ waitsOnSend); bundle + mention invariants of every residual (`DFInv`), carried to the invocation (`DFInv.invocation_localWf`, `invocation_waits`); `waitsEnv_of_quiet` core; `deadlock_freedom`/`progress` over `GlobalTr` |
+| `CoreFi/Alts` | §Abstraction | `AltsLabel` {τ, [b]τ, ℓ, [b]ℓ}; `hideLabel`; the hidden llts `HideTr`, committed τ-steps; big-step `AltsTr` (Collapse, Collapse-G, Seq-Pre, Seq-G); Σ_c-projection `obsTraceL`/`obsTraceA` |
+| `CoreFi/Refinement` | §Abstraction, thm:refinement, lem:alts-completeness | every alts big-step unfolds to an llts run with the same Σ_c-projection and conversely; `refinement_trace_eq`: the Σ_c-trace sets of an llts and its alts coincide |
+| `CoreFi/CompositionRefinement` | §Abstraction, cor:composition-refinement | the alts composition `GlobalTrA` (Ileave over alts big-steps of the invocations, G-Sync verbatim); `composition_traces_eq`: its Σ_c-trace set is the glts's at every configuration carrying the bundle (`DFInv`, `UndeclaredSkip`), hence at every reachable one; `composition_refinement`, `composition_completeness` |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
