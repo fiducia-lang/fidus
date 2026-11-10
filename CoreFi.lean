@@ -27,6 +27,7 @@ import CoreFi.Ring.Queue
 import CoreFi.Ring.Ends
 import CoreFi.Ring.Linearizable
 import CoreFi.Ring.Refines
+import CoreFi.Ring.Recheck
 
 /-!
 # CoreFi — Lean 4 mechanisation
@@ -81,6 +82,7 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Ring/Ends` | — (fic's runtime ring) | `endsLTS`: the ring's sender and receiver, one step per access to shared memory, interleaved under any scheduler (`fi_send`, `fi_recv`, park, wake, run), with ghost counters; `Tracks` (the indices are Lamport's counters mod `2N`, `EndsTr.tracks`); `EndsTr.empty_asked` (a receive that finds nothing leaves the receiver asking); `Asking` (the signalling protocol, `EndsTr.asking`); `Asking.owes`, `no_lost_wakeup`, `reachable_no_lost_wakeup` |
 | `CoreFi/Ring/Linearizable` | — (fic's runtime ring) | `contents` (Lamport's state function: the slots from the oldest value to the newest); `Linked`; `EndsTr.refines` (one step of the ends is one step of the queue, or none, with each call's linearization point); `run_refines`, `linearizable` (a run of the ends, internal steps dropped, is a run of the queue); `ends_fifo`; `stands_simulation` (the same as a `Cslib.Simulation` of the saturated sum `ringLTS`) |
 | `CoreFi/Ring/Refines` | rules Send, Loss, Recv | The queue is the llts's buffer `γ(c)`: `localTr_send_queue`, `localTr_recv_queue` (any step that sends or receives on `c` acts on the buffer as the queue's Send, Loss or Recv); at a prefix, exactly: `send_step`, `recv_step`, `recv_blocked_iff` (a receive is blocked exactly when the queue's step is `empty`) |
+| `CoreFi/Ring/Recheck` | — (fic's runtime ring) | The receiver's second load is needed: `blindLTS` (a receiver that may ask and return without looking again), `blind_loses_a_wakeup` (a run of it to the state `no_lost_wakeup` rules out) |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
