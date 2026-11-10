@@ -23,6 +23,7 @@ import CoreFi.Metatheory.SubjectReduction
 import CoreFi.Metatheory.DeadlockFree
 import CoreFi.Boot
 import CoreFi.Ring.Arithmetic
+import CoreFi.Ring.Queue
 
 /-!
 # CoreFi — Lean 4 mechanisation
@@ -73,6 +74,7 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Metatheory/SubjectReduction` | — | `LocalWf` bundle (closed ∧ allMuGuarded ∧ musClosed ∧ choicesWf) preserved by every local step |
 | `CoreFi/Metatheory/DeadlockFree` | thm:deadlock-freedom | blocked trichotomy (canStep ∨ terminated ∨ waitsOn ∨ waitsOnSend); bundle + mention invariants of every residual (`DFInv`), carried to the invocation (`DFInv.invocation_localWf`, `invocation_waits`); `waitsEnv_of_quiet` core; `deadlock_freedom`/`progress` over `GlobalTr` |
 | `CoreFi/Ring/Arithmetic` | — (fic's runtime ring) | The ring's indices mod `2N` against Lamport's unbounded counters: `len` is the count (`len_mod`, with the empty and full tests), `advance` the counter's `+ 1` (`advance_mod`), `slotIdx` the counter mod `N` (`slotIdx_mod`) |
+| `CoreFi/Ring/Queue` | §2.5 (Send, Loss, Recv), as the ring's specification | `queueLTS`: a FIFO queue of at most `N` values, its steps Send, Loss, Recv and a receive that finds nothing (`Op`, with `τ` for the implementation); `QueueTr.det`, `send_or_loss`, `not_send_and_loss`; `queue_bounded`; `fifo` (what went in is what came out, in order, then what is held) |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
