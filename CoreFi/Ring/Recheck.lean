@@ -9,7 +9,7 @@ the one after it stores its request, and a wake-up is lost.
 
 `BlindTr` is the two ends with one more step, `blind`: a receiver that found
 nothing stores its request and returns at once, without looking again.
-`blind_loses_a_wakeup` is a run of it, on a ring of two slots, that ends
+`blind_loses_a_wakeup` is a run of it, on a ring of any size, that ends
 with the receiver parked, a value in the ring, the sender done, and no
 notification pending: the state `no_lost_wakeup` rules out.
 
@@ -18,6 +18,10 @@ The run: the first value is sent, notified and taken. The receiver loads
 second value and swaps the signal word, which holds no request yet, so it
 does not notify. The receiver then stores its request, returns and parks.
 With the second load it would have seen the value.
+
+The value then waits for as long as the sender sends nothing more: the
+request stands, so the next send would notify, and nothing else on this ring
+will.
 -/
 
 namespace CoreFi.Ring
@@ -44,19 +48,22 @@ private theorem step {N : ℕ} {s s' s'' : Ends α} {μ : Op α} {μs : List (Op
     (blindLTS α N).MTr s (μ :: μs) s'' :=
   .stepL (BlindTr.ends h) rest
 
-/-- **Without the second load a wake-up is lost.** On a ring of two slots,
+/-- **Without the second load a wake-up is lost.** On a ring of any size,
     from a zeroed ring: the receiver found nothing and has parked, a value
     is in the ring, the sender is done, and no notification is pending. -/
-theorem blind_loses_a_wakeup (slots : ℕ → α) (v w : α) :
-    ∃ s μs, (blindLTS α 2).MTr (Ends.init slots) μs s ∧
+theorem blind_loses_a_wakeup {N : ℕ} (hN : 0 < N) (slots : ℕ → α) (v w : α) :
+    ∃ s μs, (blindLTS α N).MTr (Ends.init slots) μs s ∧
       s.asked = true ∧ s.awake = false ∧ s.deqs < s.enqs ∧ s.spc = .idle ∧
       s.pend = false := by
+  -- After one value each way, both indices are `advance N 0`, which is not 0.
+  have hne : advance N 0 ≠ 0 := by unfold advance; split <;> omega
+  have hlen : len N (advance N 0) (advance N 0) = 0 := by simp [len]
   apply Exists.intro
   apply Exists.intro
   refine And.intro ?_ ?_
   · -- The first value: sent, notified, the receiver woken, the value taken.
     apply step
-    · exact EndsTr.room (v := v) rfl (by simp [Ends.init, len])
+    · exact EndsTr.room (v := v) rfl (by simpa [Ends.init, len] using hN)
     apply step
     · exact EndsTr.write rfl
     apply step
@@ -68,17 +75,17 @@ theorem blind_loses_a_wakeup (slots : ℕ → α) (v w : α) :
     apply step
     · exact EndsTr.wake rfl rfl
     apply step
-    · exact EndsTr.loadFound rfl rfl (by simp [Ends.init, len, advance])
+    · exact EndsTr.loadFound rfl rfl (by simpa [Ends.init, len] using hne)
     apply step
     · exact EndsTr.copy rfl
     apply step
     · exact EndsTr.take rfl
     -- The receiver finds nothing.
     apply step
-    · exact EndsTr.loadEmpty rfl rfl (by simp [Ends.init, len, advance])
+    · exact EndsTr.loadEmpty rfl rfl (by simpa [Ends.init] using hlen)
     -- The second value goes in; the signal word holds no request.
     apply step
-    · exact EndsTr.room (v := w) rfl (by simp [Ends.init, len, advance])
+    · exact EndsTr.room (v := w) rfl (by simpa [Ends.init, hlen] using hN)
     apply step
     · exact EndsTr.write rfl
     apply step
