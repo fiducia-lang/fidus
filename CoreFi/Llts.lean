@@ -421,7 +421,7 @@ theorem recGuarded_subst {x : Var} {ρsub : Proc} :
       · subst hxy; simpa [substProc] using hg
       · have hbeq : ¬ (x == y) := by simpa [beq_iff_eq] using hxy
         show (substProc x ρsub (.mu y ρ')).recGuarded
-        rw [substProc, if_neg hbeq]
+        rw [substProc, ite_eq_right hbeq]
         exact ih hg
 
 /-- Under `recGuarded`, substituting a recursion variable does not change
@@ -491,7 +491,7 @@ theorem canStep_terminated_subst {N : ChanId → ℕ} {σ : LocalStore} {γ : Ch
       · subst hxy; simp [substProc]
       · have hbeq : ¬ (x == y) := by simpa [beq_iff_eq] using hxy
         obtain ⟨hc, ht⟩ := ih hg
-        simp only [substProc, if_neg hbeq]
+        simp only [substProc, ite_eq_right hbeq]
         exact ⟨hc, ht⟩
 
 theorem canStep_subst {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
