@@ -275,19 +275,19 @@ def Proc.eventful : Bool → Proc → Prop
 theorem Proc.flatten_silent_guarded (env : LoopEnv) :
     ∀ (ρ : Proc) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ρ.eventful g.isSome →
       ∀ e ∈ (ρ.flatten env ℓᵢ ℓₒ g n).1, e.evt = none → e.guard ≠ none
-  | .skip, ℓᵢ, ℓₒ, g, n, hev, e, he, _ => by
+  | .skip, ℓᵢ, ℓₒ, g, n, hevt, e, he, _ => by
       simp only [flatten, List.mem_singleton] at he; subst he
       cases g <;> simp_all [eventful]
-  | .rvar y, ℓᵢ, ℓₒ, g, n, hev, e, he, _ => by
+  | .rvar y, ℓᵢ, ℓₒ, g, n, hevt, e, he, _ => by
       simp only [flatten] at he
       split at he
       · simp only [List.mem_singleton] at he; subst he
         cases g <;> simp_all [eventful]
       · simp at he
-  | .div, ℓᵢ, ℓₒ, g, n, _, e, he, hev => by
+  | .div, ℓᵢ, ℓₒ, g, n, _, e, he, hevt => by
       simp only [flatten, List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> simp at hev
-  | .evtPfx ev k, ℓᵢ, ℓₒ, g, n, hev, e, he, hnone => by
+      rcases he with rfl | rfl <;> simp at hevt
+  | .evtPfx evt k, ℓᵢ, ℓₒ, g, n, hevt, e, he, hnone => by
       rcases Proc.evtPfx_cases env k with hs | ⟨hs, y, ℓ_h, rfl, hy⟩ | ⟨hs, y, rfl, hy⟩ | ⟨hs, hr⟩
       · rw [Proc.flatten_evtPfx_skip env hs] at he
         simp only [List.mem_singleton] at he; subst he; simp at hnone
@@ -296,7 +296,7 @@ theorem Proc.flatten_silent_guarded (env : LoopEnv) :
       · rw [Proc.flatten_evtPfx_rvar_none env hy] at he
         simp only [List.mem_singleton] at he; subst he; simp at hnone
       · have hk : k.eventful false := by
-          rcases hev with h | ⟨y, h⟩ | hk
+          rcases hevt with h | ⟨y, h⟩ | hk
           · rw [hs] at h; cases h
           · exact absurd h (hr y)
           · exact hk
@@ -305,50 +305,50 @@ theorem Proc.flatten_silent_guarded (env : LoopEnv) :
         rcases he with rfl | he
         · simp at hnone
         · exact Proc.flatten_silent_guarded env k n ℓₒ none (n + 1) hk e he hnone
-  | .guard b ρ, ℓᵢ, ℓₒ, g, n, hev, e, he, hnone =>
-      Proc.flatten_silent_guarded env ρ ℓᵢ ℓₒ (pendGuard g b) n (by cases g <;> exact hev) e he hnone
-  | .extChoice ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n, hev, e, he, hnone => by
+  | .guard b ρ, ℓᵢ, ℓₒ, g, n, hevt, e, he, hnone =>
+      Proc.flatten_silent_guarded env ρ ℓᵢ ℓₒ (pendGuard g b) n (by cases g <;> exact hevt) e he hnone
+  | .extChoice ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n, hevt, e, he, hnone => by
       simp only [flatten, List.mem_append] at he
       rcases he with he | he
-      · exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ ℓₒ g n hev.1 e he hnone
-      · exact Proc.flatten_silent_guarded env ρ₂ ℓᵢ ℓₒ g _ hev.2 e he hnone
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, ℓᵢ, ℓₒ, g, n, hev, e, he, hnone => by
-      obtain ⟨h₁, h₂, hd⟩ := hev
+      · exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ ℓₒ g n hevt.1 e he hnone
+      · exact Proc.flatten_silent_guarded env ρ₂ ℓᵢ ℓₒ g _ hevt.2 e he hnone
+  | .extChoiceDefault ρ₁ ρ₂ ρ_d, ℓᵢ, ℓₒ, g, n, hevt, e, he, hnone => by
+      obtain ⟨h₁, h₂, hd⟩ := hevt
       simp only [flatten, List.mem_append] at he
       rcases he with (he | he) | he
       · exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ ℓₒ g n h₁ e he hnone
       · exact Proc.flatten_silent_guarded env ρ₂ ℓᵢ ℓₒ g _ h₂ e he hnone
       · exact Proc.flatten_silent_guarded env ρ_d ℓᵢ ℓₒ _ _ (by cases g <;> exact hd) e he hnone
-  | .seq ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n, hev, e, he, hnone => by
+  | .seq ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n, hevt, e, he, hnone => by
       rcases Proc.seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
         | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
       · rw [Proc.flatten_seq_skipL env hs₁] at he
-        simp only [eventful, hs₁, if_true] at hev
-        exact Proc.flatten_silent_guarded env ρ₂ ℓᵢ ℓₒ g n hev e he hnone
+        simp only [eventful, hs₁, if_true] at hevt
+        exact Proc.flatten_silent_guarded env ρ₂ ℓᵢ ℓₒ g n hevt e he hnone
       · rw [Proc.flatten_seq_skipR env hs₁ hs₂] at he
-        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false, if_true] at hev
-        exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ ℓₒ g n hev e he hnone
+        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false, if_true] at hevt
+        exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ ℓₒ g n hevt e he hnone
       · rw [Proc.flatten_seq_rvar env hs₁ hy] at he
-        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false] at hev
-        exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ ℓ_h g n hev.1 e he hnone
+        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false] at hevt
+        exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ ℓ_h g n hevt.1 e he hnone
       · rw [Proc.flatten_seq_rvar_none env hs₁ hy] at he
-        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false] at hev
-        exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ n g (n + 1) hev.1 e he hnone
+        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false] at hevt
+        exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ n g (n + 1) hevt.1 e he hnone
       · rw [Proc.flatten_seq_gen env hs₁ hs₂ hr] at he
-        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false] at hev
+        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false] at hevt
         simp only [List.mem_append] at he
         rcases he with he | he
-        · exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ n g (n + 1) hev.1 e he hnone
+        · exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ n g (n + 1) hevt.1 e he hnone
         · exact Proc.flatten_silent_guarded env ρ₂ n ℓₒ none _
-            (hev.2.resolve_left (fun ⟨y, h⟩ => hr y h)) e he hnone
-  | .mu y ρ, ℓᵢ, ℓₒ, g, n, hev, e, he, hnone => by
+            (hevt.2.resolve_left (fun ⟨y, h⟩ => hr y h)) e he hnone
+  | .mu y ρ, ℓᵢ, ℓₒ, g, n, hevt, e, he, hnone => by
       cases g with
-      | none => exact Proc.flatten_silent_guarded _ ρ ℓᵢ ℓₒ none n hev e he hnone
+      | none => exact Proc.flatten_silent_guarded _ ρ ℓᵢ ℓₒ none n hevt e he hnone
       | some g =>
         simp only [flatten, List.mem_cons] at he
         rcases he with rfl | he
         · simp
-        · exact Proc.flatten_silent_guarded _ ρ n ℓₒ none (n + 1) hev e he hnone
+        · exact Proc.flatten_silent_guarded _ ρ n ℓₒ none (n + 1) hevt e he hnone
 
 -- ───────────────────────────────────────────────────────────────────
 -- Entry points (MicroKit)

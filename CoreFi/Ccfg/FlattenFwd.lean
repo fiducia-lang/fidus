@@ -431,19 +431,19 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
       intro ℓ hℓ; simp only at hℓ; subst hℓ; exact hLs _ ((hL _).mpr (Or.inr rfl))
   | @evtComp a blk k σ γ =>
     intro env ℓᵢ ℓₒ g E L hloc _ hwf _ hg
-    exact hloc.fwd_evt hwf hg (fun _ he hev hg' => ⟨_, .comp he hev hg', by rw [edgeLabel_base]; rfl⟩)
+    exact hloc.fwd_evt hwf hg (fun _ he hevt hg' => ⟨_, .comp he hevt hg', by rw [edgeLabel_base]; rfl⟩)
   | @evtSend c ex k σ γ q hq hlt =>
     intro env ℓᵢ ℓₒ g E L hloc _ hwf _ hg
     exact hloc.fwd_evt hwf hg
-      (fun _ he hev hg' => ⟨_, .send he hev hg' hq hlt, by rw [edgeLabel_base]; rfl⟩)
+      (fun _ he hevt hg' => ⟨_, .send he hevt hg' hq hlt, by rw [edgeLabel_base]; rfl⟩)
   | @evtLoss c ex k σ γ q hq hfull =>
     intro env ℓᵢ ℓₒ g E L hloc _ hwf _ hg
     exact hloc.fwd_evt hwf hg
-      (fun _ he hev hg' => ⟨_, .loss he hev hg' hq hfull, by rw [edgeLabel_base]; rfl⟩)
+      (fun _ he hevt hg' => ⟨_, .loss he hevt hg' hq hfull, by rw [edgeLabel_base]; rfl⟩)
   | @evtRecv c x k σ γ v q' hq =>
     intro env ℓᵢ ℓₒ g E L hloc _ hwf _ hg
     exact hloc.fwd_evt hwf hg
-      (fun _ he hev hg' => ⟨_, .recv he hev hg' hq, by rw [edgeLabel_base]; rfl⟩)
+      (fun _ he hevt hg' => ⟨_, .recv he hevt hg' hq, by rw [edgeLabel_base]; rfl⟩)
   | @guardT b ρ' ρ'' σ σ' γ γ' l hb hstep' ih =>
     intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
