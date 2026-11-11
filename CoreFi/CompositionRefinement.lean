@@ -59,10 +59,10 @@ def GlobalLabel.obsC : GlobalLabel → Option GlobalLabel
 /-- The global label of an alts big-step of any PD: silent big-steps are
     silent, a channel label lifts as in Σ_g. -/
 def glabelA : AltsLabel → GlobalLabelA
-  | .ev    (.send c v) => some (.send c v)
-  | .gev _ (.send c v) => some (.send c v)
-  | .ev    (.recv c v) => some (.recv c v)
-  | .gev _ (.recv c v) => some (.recv c v)
+  | .evt    (.send c v) => some (.send c v)
+  | .gevt _ (.send c v) => some (.send c v)
+  | .evt    (.recv c v) => some (.recv c v)
+  | .gevt _ (.recv c v) => some (.recv c v)
   | _                  => none
 
 /-- A primitive event as a global label of PD `p`. -/
@@ -104,8 +104,8 @@ theorem agmerge_isChan {b : BExpr} {lab : AltsLabel} (h : lab.isChan) :
   cases lab with
   | tau => simp [AltsLabel.isChan] at h
   | gtau _ => simp [AltsLabel.isChan] at h
-  | ev ℓ => rcases ℓ with a | ⟨c, v⟩ | ⟨c, v⟩ <;> simp_all [agmerge, AltsLabel.isChan]
-  | gev _ ℓ => rcases ℓ with a | ⟨c, v⟩ | ⟨c, v⟩ <;> simp_all [agmerge, AltsLabel.isChan]
+  | evt ℓ => rcases ℓ with a | ⟨c, v⟩ | ⟨c, v⟩ <;> simp_all [agmerge, AltsLabel.isChan]
+  | gevt _ ℓ => rcases ℓ with a | ⟨c, v⟩ | ⟨c, v⟩ <;> simp_all [agmerge, AltsLabel.isChan]
 
 /-- Every alts big-step is silent or a channel label. -/
 theorem AltsTr.silent_or_chan {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState}
@@ -240,7 +240,7 @@ theorem altsTr_to_localMTr_cons {N : ChanId → ℕ} {s s' : LocalState} {lab : 
       · exact ⟨l, _, [], hl, .refl, by simp [obsTraceL_cons, hlobs]⟩
       · obtain ⟨a, hloc⟩ := tauStep_to_localTr hhead.1
         obtain ⟨μs, hmtr, hobs⟩ := tauChain_to_localMTr (hrest.mono fun _ _ h => h.1)
-        have h0 : (LocalLabel.ev (PrimEvent.comp a)).obsC = none := rfl
+        have h0 : (LocalLabel.evt (PrimEvent.comp a)).obsC = none := rfl
         exact ⟨_, s₂, μs ++ [l], hloc, LTS.MTr.comp _ hmtr (.stepL hl .refl),
           by simp [obsTraceL_cons, hobs, hlobs, h0]⟩
   | seqG head _ step _ =>

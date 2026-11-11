@@ -200,18 +200,18 @@ def liftLabel (p : PDId) (l : LocalLabel) : GlobalLabel :=
     liftLabel p (gmerge b l) = liftLabel p l := by
   simp [liftLabel, gmerge_base]
 
-@[simp] theorem liftLabel_ev_comp (p : PDId) (a : Var) :
-    liftLabel p (.ev (.comp a)) = .comp p a := rfl
-@[simp] theorem liftLabel_ev_send (p : PDId) (c : ChanId) (v : Val) :
-    liftLabel p (.ev (.send c v)) = .send c v := rfl
-@[simp] theorem liftLabel_ev_recv (p : PDId) (c : ChanId) (v : Val) :
-    liftLabel p (.ev (.recv c v)) = .recv c v := rfl
-@[simp] theorem liftLabel_gev_comp (p : PDId) (b : BExpr) (a : Var) :
-    liftLabel p (.gev b (.comp a)) = .comp p a := rfl
-@[simp] theorem liftLabel_gev_send (p : PDId) (b : BExpr) (c : ChanId) (v : Val) :
-    liftLabel p (.gev b (.send c v)) = .send c v := rfl
-@[simp] theorem liftLabel_gev_recv (p : PDId) (b : BExpr) (c : ChanId) (v : Val) :
-    liftLabel p (.gev b (.recv c v)) = .recv c v := rfl
+@[simp] theorem liftLabel_evt_comp (p : PDId) (a : Var) :
+    liftLabel p (.evt (.comp a)) = .comp p a := rfl
+@[simp] theorem liftLabel_evt_send (p : PDId) (c : ChanId) (v : Val) :
+    liftLabel p (.evt (.send c v)) = .send c v := rfl
+@[simp] theorem liftLabel_evt_recv (p : PDId) (c : ChanId) (v : Val) :
+    liftLabel p (.evt (.recv c v)) = .recv c v := rfl
+@[simp] theorem liftLabel_gevt_comp (p : PDId) (b : BExpr) (a : Var) :
+    liftLabel p (.gevt b (.comp a)) = .comp p a := rfl
+@[simp] theorem liftLabel_gevt_send (p : PDId) (b : BExpr) (c : ChanId) (v : Val) :
+    liftLabel p (.gevt b (.send c v)) = .send c v := rfl
+@[simp] theorem liftLabel_gevt_recv (p : PDId) (b : BExpr) (c : ChanId) (v : Val) :
+    liftLabel p (.gevt b (.recv c v)) = .recv c v := rfl
 
 /-- The lift never produces a rendezvous label. -/
 theorem liftLabel_ne_sync (p : PDId) (l : LocalLabel) (c : ChanId) (v : Val) :
