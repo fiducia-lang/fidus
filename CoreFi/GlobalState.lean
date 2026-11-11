@@ -10,9 +10,9 @@ the channel-buffer view `γ_p` is **not stored**: it is `Γ` at the moment a
 step runs (`invocationState`), and the step's result view is written back as the
 new `Γ` (`setLocalFrom`). (G-Coh) therefore holds by construction.
 
-The write-back and its algebra are here; the invocation a step reads
-(`invocationState`) is MicroKit's, in `Microkit/Restart.lean`, and the rules
-are in `Glts.lean`.
+The write-back and its algebra are here, and the initial configuration
+(`initGlobalState`); the invocation a step reads (`invocationState`) is
+MicroKit's, in `Microkit/Scheduler.lean`, and the rules are in `Glts.lean`.
 -/
 
 namespace CoreFi
@@ -84,5 +84,21 @@ theorem GlobalState.setLocalFrom_localStateOf_self
   | mk proc store chan =>
       simp only [GlobalState.setLocalFrom, GlobalState.localStateOf]
       congr 1 <;> funext p' <;> by_cases h : p' = p <;> simp [h]
+
+-- ───────────────────────────────────────────────────────────────────
+-- Initial configuration
+-- ───────────────────────────────────────────────────────────────────
+
+/-- Post-constructor local stores, one per PD (the store after `init` runs). -/
+abbrev InitStoreFn := PDId → LocalStore
+
+/-- Initial global configuration: every PD is parked, its residual `Skip`,
+    so its first step is its body's (MK-Restart); the stores are the
+    post-constructor ones and channel buffers start at `Γ₀` (possibly
+    non-empty if constructors enqueue). -/
+def initGlobalState (initStore : InitStoreFn) (Γ₀ : ChanState) : GlobalState where
+  proc  := fun _ => .skip
+  store := initStore
+  chan  := Γ₀
 
 end CoreFi

@@ -80,10 +80,10 @@ Item 1 is a blocker for 2 and 4. Items 3 and 4 cross-cite via the llts-label fra
 | What is CoreFi's syntax? | `CoreFi/Syntax.lean` |
 | What does a local PD step look like? | `CoreFi/Llts.lean` |
 | How are channels and PDs composed? | `CoreFi/Glts.lean` (the rules), over the configuration in `CoreFi/GlobalState.lean` |
-| What is MicroKit's, and not the calculus's? | `CoreFi/Microkit/`: `Platform.lean` (the entry points' facts), `Restart.lean` (MK-Restart: the invocation a PD is in), `Boot.lean` (MK-Init) |
+| What is MicroKit's, and not the calculus's? | `CoreFi/Microkit/`: `Entry.lean` (the entry points' facts), `Scheduler.lean` (the scheduler's rules: MK-Restart, the invocation a PD is in, and MK-Init, the boot), `Boot.lean` (what is proved of the boot) |
 | What is the Ccfg and how is it interpreted? | `CoreFi/Ccfg.lean` |
 | How is a term flattened to a Ccfg, and why is that correct? | `CoreFi/Ccfg/Flatten.lean`; `Located.lean`, `FlattenFwd.lean`, `FlattenBwd.lean`, `Correct.lean` (the bisimulation), `Det.lean` in the same folder |
-| How does the system boot, and where does G₀ come from? | `CoreFi/Microkit/Boot.lean` (MK-Init: the constructors run in priority order from empty buffers) |
-| What does "well-formed" mean? | `CoreFi/WellFormed.lean`, `CoreFi/Declaration.lean`; MicroKit platform facts in `CoreFi/Microkit/Platform.lean` |
+| How does the system boot, and where does G₀ come from? | `CoreFi/Microkit/Scheduler.lean` (MK-Init: the constructors run in priority order from empty buffers); its properties in `CoreFi/Microkit/Boot.lean` |
+| What does "well-formed" mean? | `CoreFi/WellFormed.lean`, `CoreFi/Declaration.lean`; MicroKit platform facts in `CoreFi/Microkit/Entry.lean` |
 | Existing metatheory | `CoreFi/Metatheory/Preservation.lean`, `CoreFi/Metatheory/DeadlockFree.lean`, `CoreFi/Metatheory/DeterminismWf.lean` + `Metatheory/SyncDeterminismWf.lean` + `Metatheory/DeterminismGlobal.lean` (`determinism`), `CoreFi/Metatheory/SubjectReduction.lean` |
 | Paper | `corefi.pdf` |
