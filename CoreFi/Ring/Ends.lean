@@ -13,7 +13,7 @@ separate matter (Lê et al., SBAC-PAD 2013).
 
 ## The shared words
 
-`head` and `tail` (indices mod `2N`, `Index.lean`), the slots, the signal
+`head` and `tail` (indices mod `2N`, `Arithmetic.lean`), the slots, the signal
 word (`signalled = false`: the receiver asks to be notified, so a zeroed ring
 starts out asking), and Microkit's pending notification `pend`.
 
@@ -38,6 +38,21 @@ The receiver also returns to the kernel (`park`), where a pending
 notification wakes it (`wake`). `fi_ready` is step 1's load alone and changes
 nothing, so it has no step here.
 
+## The scheduler
+
+Which end runs next is not decided here: the steps interleave freely, and
+the kernel may run a parked receiver for a reason this ring does not show
+(`run`), as when another of its channels is notified. Every scheduler's runs
+are among these, so what holds of every run here holds under any scheduler.
+
+## What the receiver owes
+
+The protocol notifies a receiver only if its last receive on this ring found
+nothing. One that takes a value and returns to the kernel, or returns without
+trying, leaves no request standing: the signal word stays set and later sends
+do not notify. So a receiver must receive until it finds nothing before it
+parks, and `no_lost_wakeup` is stated for one that has (`asked`).
+
 ## Ghost state
 
 `enqs` and `deqs` count the values ever sent and received: Lamport's
@@ -50,9 +65,12 @@ again nor been woken since. No step reads them.
 * `Tracks`, `EndsTr.tracks`: the indices are the counters mod `2N` and the
   counters stay `N` apart at most; the sender writes a slot only with room,
   the receiver reads one only when a value is there.
+* `EndsTr.empty_asked`: a receive that finds nothing leaves the receiver
+  asking, as its second try never finds the ring empty (`Tracks.second_found`).
 * `Asking`, `EndsTr.asking`: the signalling protocol's invariant.
-* `no_lost_wakeup`: a receiver that found nothing is owed a notification for
-  any value that arrives after: once the sender is done, it is pending.
+* `Asking.owes`, `no_lost_wakeup`: a receiver that found nothing is owed a
+  notification for any value that arrives after: it is pending, or the sender
+  is about to raise it; once the sender is done, it is pending.
 * `reachable_tracks`, `reachable_no_lost_wakeup`: both hold of every state
   reached from a zeroed ring.
 -/
@@ -96,9 +114,9 @@ inductive RecvPc (α : Type) where
   | .write _ | .publish _ => True
   | _ => False
 
-/-- The receiver has decided there is a value and not yet taken it. -/
+/-- The receiver has seen a value and not yet taken it. -/
 @[simp] def RecvPc.taking : RecvPc α → Prop
-  | .copy | .take _ => True
+  | .retract | .second | .copy | .take _ => True
   | _ => False
 
 /-- The ring and its two ends. -/
@@ -205,6 +223,10 @@ inductive EndsTr (N : ℕ) : Ends α → Op α → Ends α → Prop where
   /-- The kernel delivers the pending notification. -/
   | wake {s : Ends α} (hawake : s.awake = false) (hpend : s.pend = true) :
       EndsTr N s .τ { s with awake := true, pend := false, asked := false }
+  /-- The kernel runs the receiver for a reason this ring does not show, as
+      when another of its channels is notified. -/
+  | run {s : Ends α} (hawake : s.awake = false) :
+      EndsTr N s .τ { s with awake := true }
 
 /-- The ring's two ends as an LTS. -/
 def endsLTS (α : Type) (N : ℕ) : LTS (Ends α) (Op α) :=
@@ -215,8 +237,8 @@ def endsLTS (α : Type) (N : ℕ) : LTS (Ends α) (Op α) :=
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The indices are the counters mod `2N`, the counters at most `N` apart;
-    a sender that decided there is room has room, a receiver that decided
-    there is a value has one. -/
+    a sender that decided there is room has room, a receiver that has seen
+    a value has one. -/
 structure Tracks (N : ℕ) (s : Ends α) : Prop where
   head : s.head = s.deqs % (2 * N)
   tail : s.tail = s.enqs % (2 * N)
@@ -226,7 +248,7 @@ structure Tracks (N : ℕ) (s : Ends α) : Prop where
   some : s.rpc.taking → s.deqs < s.enqs
 
 /-- The code's count is the counters' difference. -/
-theorem Tracks.held_eq {N : ℕ} {s : Ends α} (hN : 0 < N) (inv : Tracks N s) :
+theorem Tracks.len_eq {N : ℕ} {s : Ends α} (hN : 0 < N) (inv : Tracks N s) :
     len N s.tail s.head = s.enqs - s.deqs := by
   rw [inv.head, inv.tail]
   exact len_mod hN inv.le inv.bound
@@ -237,13 +259,29 @@ theorem Tracks.init {N : ℕ} (slots : ℕ → α) : Tracks N (Ends.init slots) 
 /-- Every step keeps the indices on the counters. -/
 theorem EndsTr.tracks {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
     (h : EndsTr N s μ s') (inv : Tracks N s) : Tracks N s' := by
-  have hheld := inv.held_eq hN
+  have hlen := inv.len_eq hN
   have hT : advance N s.tail = (s.enqs + 1) % (2 * N) := by
     rw [inv.tail]; exact advance_mod hN _
   have hH : advance N s.head = (s.deqs + 1) % (2 * N) := by
     rw [inv.head]; exact advance_mod hN _
   obtain ⟨hh, ht, hle, hb, hroom, hsome⟩ := inv
   cases h <;> constructor <;> simp_all <;> omega
+
+/-- The receiver's second try finds the value its second load saw. -/
+theorem Tracks.second_found {N : ℕ} {s : Ends α} (hN : 0 < N) (inv : Tracks N s)
+    (hpc : s.rpc = .second) : len N s.tail s.head ≠ 0 := by
+  have := inv.some (by simp [hpc])
+  rw [inv.len_eq hN]
+  omega
+
+/-- A receive that finds nothing leaves the receiver asking: it is the second
+    load that found nothing (`recheckEmpty`), never the second try
+    (`secondEmpty`). -/
+theorem EndsTr.empty_asked {N : ℕ} (hN : 0 < N) {s s' : Ends α}
+    (h : EndsTr N s .empty s') (inv : Tracks N s) : s'.asked = true := by
+  cases h with
+  | recheckEmpty => rfl
+  | secondEmpty hpc hempty => exact absurd hempty (inv.second_found hN hpc)
 
 -- ───────────────────────────────────────────────────────────────────
 -- The signalling protocol
@@ -270,7 +308,7 @@ theorem Asking.init (slots : ℕ → α) : Asking (Ends.init slots) := by
 /-- Every step keeps the protocol's invariant. -/
 theorem EndsTr.asking {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
     (h : EndsTr N s μ s') (trk : Tracks N s) (inv : Asking s) : Asking s' := by
-  have hheld := trk.held_eq hN
+  have hlen := trk.len_eq hN
   have hle := trk.le
   obtain ⟨hbusy, hidle, howed, hseen⟩ := inv
   cases h <;> constructor
