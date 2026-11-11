@@ -117,6 +117,10 @@ theorem Located.to_head {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L} {σ : LocalStore
         | exact .seq_skipL ‹_› ‹_›
         | exact .seq_skipR ‹_› ‹_›
         | exact .seq_rvar ‹_› ‹_› ‹_› ‹_›
+        | (apply LocatedH.evtPfx_skip <;> assumption)
+        | (apply LocatedH.evtPfx_rvar <;> assumption)
+        | (apply LocatedH.evtPfx <;> assumption)
+        | (apply LocatedH.seq <;> assumption)
         | (constructor <;> assumption),
       fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
 
