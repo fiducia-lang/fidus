@@ -14,10 +14,10 @@ This module turns the remark into a proof. The three functions below have the
 code's shapes (a compare, not a `%`, where the code has one), and each is shown
 to compute on the indices what Lamport's counters give:
 
-* `held` is the count `T - H` (`held_mod`), so the code's tests for a full
-  and an empty ring are Lamport's (`held_mod_eq_zero`, `held_mod_full`);
+* `len` is the count `T - H` (`len_mod`), so the code's tests for a full
+  and an empty ring are Lamport's (`len_mod_eq_zero`, `len_mod_full`);
 * `advance` is the counter's `+ 1` (`advance_mod`);
-* `slot` is the counter mod `N` (`slot_mod`), as `N` divides `2N`.
+* `slotIdx` is the counter mod `N` (`slotIdx_mod`), as `N` divides `2N`.
 
 Nothing here depends on the rest of CoreFi.
 -/
@@ -25,7 +25,7 @@ Nothing here depends on the rest of CoreFi.
 namespace CoreFi.Ring
 
 /-- The count of values held, `(t - h) mod 2N` by a compare (`Ring::len`). -/
-def held (N t h : ℕ) : ℕ :=
+def len (N t h : ℕ) : ℕ :=
   if h ≤ t then t - h else t + 2 * N - h
 
 /-- The next index, `(i + 1) mod 2N` by a compare (`Ring::advance`). -/
@@ -33,7 +33,7 @@ def advance (N i : ℕ) : ℕ :=
   if 2 * N - 1 ≤ i then 0 else i + 1
 
 /-- The slot of an index (`Ring::msg_at`). -/
-def slot (N i : ℕ) : ℕ :=
+def slotIdx (N i : ℕ) : ℕ :=
   i % N
 
 /-- A sum of two residues wraps at most once. -/
@@ -45,28 +45,28 @@ private theorem add_mod_of_lt {m x d : ℕ} (hx : x < m) (hd : d < m) :
     rw [Nat.mod_eq_sub_mod (by omega)]
     exact Nat.mod_eq_of_lt (by omega)
 
-/-- `held` on the indices is the count of Lamport's counters. -/
-theorem held_mod {N H T : ℕ} (hN : 0 < N) (hle : H ≤ T) (hbound : T ≤ H + N) :
-    held N (T % (2 * N)) (H % (2 * N)) = T - H := by
+/-- `len` on the indices is the count of Lamport's counters. -/
+theorem len_mod {N H T : ℕ} (hN : 0 < N) (hle : H ≤ T) (hbound : T ≤ H + N) :
+    len N (T % (2 * N)) (H % (2 * N)) = T - H := by
   have hh : H % (2 * N) < 2 * N := Nat.mod_lt _ (by omega)
   have ht : T % (2 * N) = (H % (2 * N) + (T - H)) % (2 * N) := by
     rw [Nat.mod_add_mod]
     congr 1
     omega
   rw [ht, add_mod_of_lt hh (by omega)]
-  unfold held
+  unfold len
   split <;> split <;> omega
 
 /-- The receiver's test: the ring is empty when the counters agree. -/
-theorem held_mod_eq_zero {N H T : ℕ} (hN : 0 < N) (hle : H ≤ T) (hbound : T ≤ H + N) :
-    held N (T % (2 * N)) (H % (2 * N)) = 0 ↔ T = H := by
-  rw [held_mod hN hle hbound]
+theorem len_mod_eq_zero {N H T : ℕ} (hN : 0 < N) (hle : H ≤ T) (hbound : T ≤ H + N) :
+    len N (T % (2 * N)) (H % (2 * N)) = 0 ↔ T = H := by
+  rw [len_mod hN hle hbound]
   omega
 
 /-- The sender's test: the ring is full when the counters are `N` apart. -/
-theorem held_mod_full {N H T : ℕ} (hN : 0 < N) (hle : H ≤ T) (hbound : T ≤ H + N) :
-    N ≤ held N (T % (2 * N)) (H % (2 * N)) ↔ T = H + N := by
-  rw [held_mod hN hle hbound]
+theorem len_mod_full {N H T : ℕ} (hN : 0 < N) (hle : H ≤ T) (hbound : T ≤ H + N) :
+    N ≤ len N (T % (2 * N)) (H % (2 * N)) ↔ T = H + N := by
+  rw [len_mod hN hle hbound]
   omega
 
 /-- `advance` on an index is the counter's `+ 1`. -/
@@ -82,12 +82,12 @@ theorem advance_lt {N i : ℕ} (hN : 0 < N) (hi : i < 2 * N) : advance N i < 2 *
   unfold advance
   split <;> omega
 
-/-- `slot` on an index is the counter mod `N`. -/
-theorem slot_mod (N X : ℕ) : slot N (X % (2 * N)) = X % N :=
+/-- `slotIdx` on an index is the counter mod `N`. -/
+theorem slotIdx_mod (N X : ℕ) : slotIdx N (X % (2 * N)) = X % N :=
   Nat.mod_mod_of_dvd X (Nat.dvd_mul_left N 2)
 
 /-- A slot is in the ring. -/
-theorem slot_lt {N : ℕ} (hN : 0 < N) (i : ℕ) : slot N i < N :=
+theorem slotIdx_lt {N : ℕ} (hN : 0 < N) (i : ℕ) : slotIdx N i < N :=
   Nat.mod_lt i hN
 
 end CoreFi.Ring
