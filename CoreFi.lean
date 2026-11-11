@@ -23,6 +23,7 @@ import CoreFi.Metatheory.SubjectReduction
 import CoreFi.Metatheory.DeadlockFree
 import CoreFi.Boot
 import CoreFi.Ring.Arithmetic
+import CoreFi.Ring.Queue
 
 /-!
 # CoreFi — Lean 4 mechanisation
@@ -58,7 +59,7 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Ccfg/Located` | §Unification (flattening correctness) | `Located G env ρ ℓᵢ ℓₒ g E` (term at a location, owning edges `E`), `Owns`, `Silent`; `flatten_located`/`toCcfg_located` (the flattening is located, exactly); `Located.env_congr`, `Located.subst` (μ-unfolding keeps the location) |
 | `CoreFi/Ccfg/FlattenFwd` | §Unification (flattening correctness) | `FlattenWf` bundle; `canStep_iff_branches`, `default_fallthrough_iff` (the fallthrough guard is Ext-Default's premise); `Located.terminated_silent`; `Located.fwd` — forward simulation llts → Ccfg, labels through `base` |
 | `CoreFi/Ccfg/FlattenBwd` | §Unification (flattening correctness) | `StepVia`, `step_loop_decomp`; open-term bundle `OpenWf`, `localTr_subst_exact`, `FlattenWf.step`; `Located.silent_terminated`; `Located.bwd` — backward simulation Ccfg → llts by first edge |
-| `CoreFi/Ccfg/Correct` | §Unification (thm:lowering), per invocation | `IRel` (residual located at the graph's location, exactly); `IRel.fwd`/`IRel.bwd`; `invocation_isBisimulation` (a `Cslib.LTS.IsBisimulation`, labels by event); `flattenWf_of_wellFormed`, `defaultHeads_localHead_view`; `parked_invocation_correct` (any reachable configuration, a parked PD), `boot_invocation_correct` |
+| `CoreFi/Ccfg/Correct` | §Unification (thm:flattening), per invocation | `IRel` (residual located at the graph's location, exactly); `IRel.fwd`/`IRel.bwd`; `invocation_isBisimulation` (a `Cslib.LTS.IsBisimulation`, labels by event); `flattenWf_of_wellFormed`, `defaultHeads_localHead_view`; `parked_invocation_correct` (any reachable configuration, a parked PD), `boot_invocation_correct` |
 | `CoreFi/Ccfg/Det` | §Unification (Wf3 on the Ccfg) | `Ccfg.Det` (pairwise-exclusive edges per location); `Ccfg.det` — the interpretation is deterministic per event (`Det.via_eq`: same event, same first edge); `flatten_heads` (head edges ↔ branches), `Proc.flatten_det`, `Proc.toCcfg_det`, `Orchestration.notifiedCcfg_det`, `notifiedCcfg_det_of_wf3` |
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
@@ -73,6 +74,7 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Metatheory/SubjectReduction` | — | `LocalWf` bundle (closed ∧ allMuGuarded ∧ musClosed ∧ choicesWf) preserved by every local step |
 | `CoreFi/Metatheory/DeadlockFree` | thm:deadlock-freedom | blocked trichotomy (canStep ∨ terminated ∨ waitsOn ∨ waitsOnSend); bundle + mention invariants of every residual (`DFInv`), carried to the invocation (`DFInv.invocation_localWf`, `invocation_waits`); `waitsEnv_of_quiet` core; `deadlock_freedom`/`progress` over `GlobalTr` |
 | `CoreFi/Ring/Arithmetic` | — (fic's runtime ring) | The ring's indices mod `2N` against Lamport's unbounded counters: `len` is the count (`len_mod`, with the empty and full tests), `advance` the counter's `+ 1` (`advance_mod`), `slotIdx` the counter mod `N` (`slotIdx_mod`) |
+| `CoreFi/Ring/Queue` | rules Send, Loss, Recv, as the ring's specification | `queueLTS`: a FIFO queue of at most `N` values, its steps Send, Loss, Recv and a receive that finds nothing (`Op`, with `τ` for the implementation); `QueueTr.det`, `send_or_loss`, `not_send_and_loss`, `recv_iff`, `empty_iff`; `queue_bounded`; `fifo`, `fifo_empty` (what went in is what came out, in order, then what is held) |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
