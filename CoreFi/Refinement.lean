@@ -66,7 +66,7 @@ set_option linter.unnecessarySeqFocus false in
 /-- A single hidden τ-step is backed by a computation-event llts step. -/
 theorem tauStep_to_localTr {s s' : LocalState}
     (h : TauStep env N s s') :
-    ∃ a, LocalTr env N s (.ev (.comp a)) s' := by
+    ∃ a, LocalTr env N s (.evt (.comp a)) s' := by
   obtain ⟨l, hl, heq⟩ := h
   rcases l with ℓ | ⟨b, ℓ⟩ <;> rcases ℓ with a | c | c <;>
     simp_all [hideLabel] <;> exact ⟨a, hl⟩
@@ -87,7 +87,7 @@ theorem tauChain_to_localMTr {s s' : LocalState}
   | head hstep _ ih =>
       obtain ⟨a, hloc⟩ := tauStep_to_localTr hstep
       obtain ⟨μs, hmtr, hobs⟩ := ih
-      exact ⟨(.ev (.comp a)) :: μs, .stepL hloc hmtr,
+      exact ⟨(.evt (.comp a)) :: μs, .stepL hloc hmtr,
         by simp [hobs, LocalLabel.obsC, LocalLabel.base]⟩
 
 end Unfold

@@ -57,21 +57,21 @@ open Cslib
 -- Alts labels
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Alts label set: `τ | [b]τ | ℓ | [b]ℓ`. The `ev`/`gev` constructors carry
+/-- Alts label set: `τ | [b]τ | ℓ | [b]ℓ`. The `evt`/`gevt` constructors carry
     channel events only in derivable transitions (Hide removes computation
     events); `isChan` states it. -/
 inductive AltsLabel : Type where
   | tau                              : AltsLabel
   | gtau (b : BExpr)                 : AltsLabel
-  | ev   (ℓ : PrimEvent)             : AltsLabel
-  | gev  (b : BExpr) (ℓ : PrimEvent) : AltsLabel
+  | evt   (ℓ : PrimEvent)             : AltsLabel
+  | gevt  (b : BExpr) (ℓ : PrimEvent) : AltsLabel
   deriving DecidableEq, Repr
 
 /-- λ is a (possibly guarded) channel event — the `Λ_c` side-condition of the
     Seq rules, guarded channel labels included. -/
 def AltsLabel.isChan : AltsLabel → Prop
-  | .ev  (.send _ _) | .ev  (.recv _ _) => True
-  | .gev _ (.send _ _) | .gev _ (.recv _ _) => True
+  | .evt  (.send _ _) | .evt  (.recv _ _) => True
+  | .gevt _ (.send _ _) | .gevt _ (.recv _ _) => True
   | _ => False
 
 /-- λ̂ is *silent* (`τ̂` / `[b]τ̂`): it carries no observable event. Silent
@@ -84,10 +84,10 @@ def AltsLabel.silent : AltsLabel → Prop
 /-- Hide / Hide-G as a total label translation: computation events become τ
     (guard preserved); channel events pass through unchanged. -/
 def hideLabel : LocalLabel → AltsLabel
-  | .ev    (.comp _) => .tau
-  | .gev b (.comp _) => .gtau b
-  | .ev  ℓ           => .ev ℓ
-  | .gev b ℓ         => .gev b ℓ
+  | .evt    (.comp _) => .tau
+  | .gevt b (.comp _) => .gtau b
+  | .evt  ℓ           => .evt ℓ
+  | .gevt b ℓ         => .gevt b ℓ
 
 /-- Every hidden label is silent or a channel event. -/
 theorem hideLabel_silent_or_chan (l : LocalLabel) :
@@ -100,8 +100,8 @@ theorem hideLabel_silent_or_chan (l : LocalLabel) :
 def agmerge (b : BExpr) : AltsLabel → AltsLabel
   | .tau      => .gtau b
   | .gtau b'  => .gtau (.and b b')
-  | .ev ℓ     => .gev b ℓ
-  | .gev b' ℓ => .gev (.and b b') ℓ
+  | .evt ℓ     => .gevt b ℓ
+  | .gevt b' ℓ => .gevt (.and b b') ℓ
 
 -- ───────────────────────────────────────────────────────────────────
 -- The hidden llts p^τ (lem:hide-refinement)
@@ -204,8 +204,8 @@ def LocalLabel.obsC (l : LocalLabel) : Option PrimEvent :=
 def AltsLabel.obsC : AltsLabel → Option PrimEvent
   | .tau     => none
   | .gtau _  => none
-  | .ev ℓ    => some ℓ
-  | .gev _ ℓ => some ℓ
+  | .evt ℓ    => some ℓ
+  | .gevt _ ℓ => some ℓ
 
 /-- Σ_c-trace of a label sequence (drops silent/computation labels, erases
     guards). -/
@@ -235,14 +235,14 @@ theorem localTr_chan_to_alts {l}
 
 /-- A computation event becomes a big-step τ̂ (Hide then Collapse). -/
 theorem localTr_comp_to_alts {a}
-    (h : LocalTr env N s (.ev (.comp a)) s') :
+    (h : LocalTr env N s (.evt (.comp a)) s') :
     AltsTr env N s .tau s' :=
   .collapse (.single ⟨_, h, rfl⟩)
 
 /-- A guarded computation event becomes a big-step `[b]τ̂`
     (Hide-G then Collapse-G, zero-step body). -/
 theorem localTr_gcomp_to_alts {b a}
-    (h : LocalTr env N s (.gev b (.comp a)) s') :
+    (h : LocalTr env N s (.gevt b (.comp a)) s') :
     AltsTr env N s (.gtau b) s' :=
   .collapseG ⟨_, h, rfl⟩ .refl
 
@@ -251,12 +251,12 @@ theorem altsTr_of_localTr {l}
     (h : LocalTr env N s l s') :
     AltsTr env N s (hideLabel l) s' := by
   match l with
-  | .ev (.comp a)      => exact localTr_comp_to_alts h
-  | .gev b (.comp a)   => exact localTr_gcomp_to_alts h
-  | .ev (.send c v)    => exact localTr_chan_to_alts h trivial
-  | .ev (.recv c v)    => exact localTr_chan_to_alts h trivial
-  | .gev b (.send c v) => exact localTr_chan_to_alts h trivial
-  | .gev b (.recv c v) => exact localTr_chan_to_alts h trivial
+  | .evt (.comp a)      => exact localTr_comp_to_alts h
+  | .gevt b (.comp a)   => exact localTr_gcomp_to_alts h
+  | .evt (.send c v)    => exact localTr_chan_to_alts h trivial
+  | .evt (.recv c v)    => exact localTr_chan_to_alts h trivial
+  | .gevt b (.send c v) => exact localTr_chan_to_alts h trivial
+  | .gevt b (.recv c v) => exact localTr_chan_to_alts h trivial
 
 /-- Every llts step has an alts counterpart with the same Σ_c-projection:
     the alts loses no observable behaviour rule-by-rule. -/
