@@ -1,14 +1,21 @@
-import CoreFi.Llts
+import CoreFi.Glts
 import CoreFi.Ring.Queue
 
 /-!
 # The queue is the llts's channel buffer
 
 The queue the ring implements (`Queue.lean`) is the buffer `γ(c)` of
-CoreFi's local semantics (`Llts.lean`, paper §2.5): on a channel `c` with
-buffer `q` and bound `N c`, a send prefix steps exactly as the queue's Send
-or Loss, and a receive prefix exactly as its Recv; a receive is blocked
-exactly when the queue's `empty` is its step.
+CoreFi's local semantics (`Llts.lean`). On a channel `c` with buffer `q` and
+bound `N c`:
+
+* **Any step.** A step that sends on `c` acts on the buffer as the queue's
+  Send or Loss, and one that receives on `c` as its Recv, wherever in the term
+  the event is and whatever guards it (`localTr_send_queue`,
+  `localTr_recv_queue`).
+* **At a prefix, exactly.** A send prefix steps exactly as the queue's Send or
+  Loss, and a receive prefix exactly as its Recv (`send_step`, `recv_step`);
+  a receive is blocked exactly when the queue's `empty` is its step
+  (`recv_blocked_iff`).
 
 With `Linearizable.lean` this closes the chain from the code to the
 semantics: the ring's two ends implement the queue, and the queue's steps
@@ -19,18 +26,6 @@ here: the llts has no notion of them, and the queue has none either.
 -/
 
 namespace CoreFi.Ring
-
-/-- Send, read off its outcome. -/
-theorem send_iff {α : Type} {N : ℕ} {q q' : List α} {v : α} :
-    QueueTr N q (.send v) q' ↔ q.length < N ∧ q' = q ++ [v] :=
-  ⟨fun h => by cases h with | send hroom => exact ⟨hroom, rfl⟩,
-   by rintro ⟨hroom, rfl⟩; exact .send hroom⟩
-
-/-- Loss, read off its outcome. -/
-theorem loss_iff {α : Type} {N : ℕ} {q q' : List α} {v : α} :
-    QueueTr N q (.loss v) q' ↔ q.length = N ∧ q' = q :=
-  ⟨fun h => by cases h with | loss hfull => exact ⟨hfull, rfl⟩,
-   by rintro ⟨hfull, rfl⟩; exact .loss hfull⟩
 
 variable {env : FnEnv} {N : ChanId → ℕ} {c : ChanId} {k : Proc} {σ : LocalStore}
   {γ : ChanView} {q : List Val} {l : LocalLabel} {s' : LocalState}
@@ -90,5 +85,65 @@ theorem recv_blocked_iff {x : ℕ} (hq : γ.lookup c = some q) :
     obtain ⟨rfl, _⟩ := empty_iff.mp he
     obtain ⟨v, q', hr, _⟩ := (recv_step hq).mp h
     cases hr
+
+-- ───────────────────────────────────────────────────────────────────
+-- Any step of any term
+-- ───────────────────────────────────────────────────────────────────
+
+/-- **Any send.** A step whose event is a send on `c`, guarded or not and
+    anywhere in the term, acts on the buffer of `c` as the queue's Send or
+    Loss. -/
+theorem localTr_send_queue {s : LocalState} {v : Val}
+    (h : LocalTr env N s l s') (hl : l.base = .send c v) (hq : s.view.lookup c = some q) :
+    ∃ q', (QueueTr (N c) q (.send v) q' ∧ s'.view = s.view.insert c q') ∨
+      (QueueTr (N c) q (.loss v) q' ∧ s'.view = s.view) := by
+  induction h with
+  | evtSend hq' hlt =>
+    simp only [LocalLabel.base, PrimEvent.send.injEq] at hl
+    obtain ⟨rfl, rfl⟩ := hl
+    obtain rfl : _ = q := Option.some.inj (hq'.symm.trans hq)
+    exact ⟨_, .inl ⟨.send hlt, rfl⟩⟩
+  | evtLoss hq' hfull =>
+    simp only [LocalLabel.base, PrimEvent.send.injEq] at hl
+    obtain ⟨rfl, rfl⟩ := hl
+    obtain rfl : _ = q := Option.some.inj (hq'.symm.trans hq)
+    exact ⟨_, .inr ⟨.loss hfull, rfl⟩⟩
+  | guardT _ _ ih => exact ih (by rwa [gmerge_base] at hl) hq
+  | divStep => simp [LocalLabel.base] at hl
+  | evtComp => simp [LocalLabel.base] at hl
+  | evtRecv _ => simp [LocalLabel.base] at hl
+  | extL _ ih => exact ih hl hq
+  | extR _ ih => exact ih hl hq
+  | extDefaultL _ ih => exact ih hl hq
+  | extDefaultR _ ih => exact ih hl hq
+  | extDefault _ _ _ ih => exact ih hl hq
+  | seqStep _ ih => exact ih hl hq
+  | seqTerm _ _ ih => exact ih hl hq
+  | muUnfold _ ih => exact ih hl hq
+
+/-- **Any receive.** A step whose event is a receive on `c`, guarded or not
+    and anywhere in the term, acts on the buffer of `c` as the queue's Recv. -/
+theorem localTr_recv_queue {s : LocalState} {v : Val}
+    (h : LocalTr env N s l s') (hl : l.base = .recv c v) (hq : s.view.lookup c = some q) :
+    ∃ q', QueueTr (N c) q (.recv v) q' ∧ s'.view = s.view.insert c q' := by
+  induction h with
+  | evtRecv hq' =>
+    simp only [LocalLabel.base, PrimEvent.recv.injEq] at hl
+    obtain ⟨rfl, rfl⟩ := hl
+    obtain rfl : _ = q := Option.some.inj (hq'.symm.trans hq)
+    exact ⟨_, .recv, rfl⟩
+  | guardT _ _ ih => exact ih (by rwa [gmerge_base] at hl) hq
+  | divStep => simp [LocalLabel.base] at hl
+  | evtComp => simp [LocalLabel.base] at hl
+  | evtSend _ _ => simp [LocalLabel.base] at hl
+  | evtLoss _ _ => simp [LocalLabel.base] at hl
+  | extL _ ih => exact ih hl hq
+  | extR _ ih => exact ih hl hq
+  | extDefaultL _ ih => exact ih hl hq
+  | extDefaultR _ ih => exact ih hl hq
+  | extDefault _ _ _ ih => exact ih hl hq
+  | seqStep _ ih => exact ih hl hq
+  | seqTerm _ _ ih => exact ih hl hq
+  | muUnfold _ ih => exact ih hl hq
 
 end CoreFi.Ring

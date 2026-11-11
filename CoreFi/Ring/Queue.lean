@@ -26,8 +26,9 @@ on this machine.
   implementation's internal steps; the queue has none.
 * `QueueTr.det`, `send_or_loss`, `not_send_and_loss`: a label has one
   outcome, and a send is Send or Loss by the room, never both.
-* `recv_iff`, `empty_iff`: a receive takes the front value and only that, and
-  finds nothing exactly on the empty queue.
+* `send_iff`, `loss_iff`, `recv_iff`, `empty_iff`: each step read off its
+  outcome. A receive takes the front value and only that, and finds nothing
+  exactly on the empty queue.
 * `QueueTr.length_le`, `queue_bounded`: a step, and so a run, from a queue
   within `N` stays within `N`.
 * `fifo`, `fifo_empty`: along a run, the values that went in are those taken
@@ -102,6 +103,18 @@ theorem not_send_and_loss {N : ℕ} {q q₁ q₂ : List α} {v w : α}
   cases h₁ with
   | send hroom => cases h₂ with
     | loss hfull => omega
+
+/-- Send, read off its outcome. -/
+theorem send_iff {N : ℕ} {q q' : List α} {v : α} :
+    QueueTr N q (.send v) q' ↔ q.length < N ∧ q' = q ++ [v] :=
+  ⟨fun h => by cases h with | send hroom => exact ⟨hroom, rfl⟩,
+   by rintro ⟨hroom, rfl⟩; exact .send hroom⟩
+
+/-- Loss, read off its outcome. -/
+theorem loss_iff {N : ℕ} {q q' : List α} {v : α} :
+    QueueTr N q (.loss v) q' ↔ q.length = N ∧ q' = q :=
+  ⟨fun h => by cases h with | loss hfull => exact ⟨hfull, rfl⟩,
+   by rintro ⟨hfull, rfl⟩; exact .loss hfull⟩
 
 /-- A receive takes the front value, and only that. -/
 theorem recv_iff {N : ℕ} {q q' : List α} {v : α} :
