@@ -29,10 +29,11 @@ starts out asking), and Microkit's pending notification `pend`.
 
 1. Load `tail`. If the ring holds a value (`loadFound`), read the slot of
    `head` (`copy`) and store the advanced `head` (`take`): **Recv**.
-2. Else (`loadEmpty`) ask: store `false` to the signal word (`ask`), and load
-   `tail` again. Still empty (`recheckEmpty`): return, having found nothing.
-   A value arrived meanwhile (`recheckFound`): withdraw the request
-   (`retract`) and receive as in 1 (`secondFound`).
+2. Else (`loadEmpty`) ask: store `false` to the signal word (`ask`), and
+   re-check, loading `tail` again. Still empty (`recheckEmpty`): return,
+   having found nothing. A value arrived meanwhile (`recheckFound`): withdraw
+   the request (`retract`) and reprocess, receiving as in 1
+   (`reprocessFound`).
 
 The receiver also returns to the kernel (`park`), where a pending
 notification wakes it (`wake`). `fi_ready` is step 1's load alone and changes
@@ -53,6 +54,24 @@ trying, leaves no request standing: the signal word stays set and later sends
 do not notify. So a receiver must receive until it finds nothing before it
 parks, and `no_lost_wakeup` is stated for one that has (`asked`).
 
+## The echo server's protocol
+
+This is the signalling protocol of sDDF's queues, as the echo server runs it,
+and the names here follow it:
+
+| Echo server (sDDF) | `ring.rs` | Here |
+|---|---|---|
+| the drain loop ends: the queue is empty | the first `deq` returns `false` | `loadEmpty` |
+| `net_request_signal_active` | `signalled = 0` | `ask` |
+| the re-check, `net_queue_empty_active` | `is_empty()` in `request_signal` | `recheckEmpty`, `recheckFound` |
+| `net_cancel_signal_active`, `reprocess = true` | `signalled = 1`, then `deq` again | `retract`, `reprocessFound` |
+| sender: `net_require_signal`, cancel, notify | `take_signal`, a swap | `claimAsked`, `claimQuiet`, `notify` |
+
+The re-check closes one gap: a value that arrives after the receiver last
+found the ring empty and before it stores its request meets no request, so
+its sender does not notify. `Recheck.lean` shows that without the re-check
+that value's wake-up is lost.
+
 ## Ghost state
 
 `enqs` and `deqs` count the values ever sent and received: Lamport's
@@ -66,7 +85,8 @@ again nor been woken since. No step reads them.
   counters stay `N` apart at most; the sender writes a slot only with room,
   the receiver reads one only when a value is there.
 * `EndsTr.empty_asked`: a receive that finds nothing leaves the receiver
-  asking, as its second try never finds the ring empty (`Tracks.second_found`).
+  asking, as reprocessing never finds the ring empty
+  (`Tracks.reprocess_found`).
 * `Asking`, `EndsTr.asking`: the signalling protocol's invariant.
 * `Asking.owes`, `no_lost_wakeup`: a receiver that found nothing is owed a
   notification for any value that arrives after: it is pending, or the sender
@@ -98,12 +118,12 @@ inductive RecvPc (α : Type) where
   | idle
   /-- Found nothing: about to store its request. -/
   | ask
-  /-- Asked: about to load `tail` again. -/
+  /-- Asked: about to re-check, loading `tail` again. -/
   | recheck
   /-- A value arrived: about to withdraw the request. -/
   | retract
-  /-- Withdrew: about to receive. -/
-  | second
+  /-- Withdrew: about to reprocess, receiving again. -/
+  | reprocess
   /-- About to read the slot of `head`. -/
   | copy
   /-- Read `v`: about to store the advanced `head`. -/
@@ -116,7 +136,7 @@ inductive RecvPc (α : Type) where
 
 /-- The receiver has seen a value and not yet taken it. -/
 @[simp] def RecvPc.taking : RecvPc α → Prop
-  | .retract | .second | .copy | .take _ => True
+  | .retract | .reprocess | .copy | .take _ => True
   | _ => False
 
 /-- The ring and its two ends. -/
@@ -191,23 +211,24 @@ inductive EndsTr (N : ℕ) : Ends α → Op α → Ends α → Prop where
   /-- The receiver stores its request. -/
   | ask {s : Ends α} (hpc : s.rpc = .ask) :
       EndsTr N s .τ { s with signalled := false, rpc := .recheck }
-  /-- The receiver loads `tail` again: still nothing. It found nothing. -/
+  /-- The receiver re-checks, loading `tail` again: still nothing. It found
+      nothing. -/
   | recheckEmpty {s : Ends α} (hpc : s.rpc = .recheck)
       (hempty : len N s.tail s.head = 0) :
       EndsTr N s .empty { s with rpc := .idle, asked := true }
-  /-- The receiver loads `tail` again: a value arrived. -/
+  /-- The receiver re-checks, loading `tail` again: a value arrived. -/
   | recheckFound {s : Ends α} (hpc : s.rpc = .recheck)
       (hfound : len N s.tail s.head ≠ 0) :
       EndsTr N s .τ { s with rpc := .retract }
   /-- The receiver withdraws its request. -/
   | retract {s : Ends α} (hpc : s.rpc = .retract) :
-      EndsTr N s .τ { s with signalled := true, rpc := .second }
-  /-- The receiver's second try loads `tail`: nothing there. -/
-  | secondEmpty {s : Ends α} (hpc : s.rpc = .second)
+      EndsTr N s .τ { s with signalled := true, rpc := .reprocess }
+  /-- The receiver reprocesses and loads `tail`: nothing there. -/
+  | reprocessEmpty {s : Ends α} (hpc : s.rpc = .reprocess)
       (hempty : len N s.tail s.head = 0) :
       EndsTr N s .empty { s with rpc := .idle }
-  /-- The receiver's second try loads `tail`: a value is there. -/
-  | secondFound {s : Ends α} (hpc : s.rpc = .second)
+  /-- The receiver reprocesses and loads `tail`: a value is there. -/
+  | reprocessFound {s : Ends α} (hpc : s.rpc = .reprocess)
       (hfound : len N s.tail s.head ≠ 0) :
       EndsTr N s .τ { s with rpc := .copy }
   /-- The receiver reads the slot of `head`. -/
@@ -267,21 +288,21 @@ theorem EndsTr.tracks {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
   obtain ⟨hh, ht, hle, hb, hroom, hsome⟩ := inv
   cases h <;> constructor <;> simp_all <;> omega
 
-/-- The receiver's second try finds the value its second load saw. -/
-theorem Tracks.second_found {N : ℕ} {s : Ends α} (hN : 0 < N) (inv : Tracks N s)
-    (hpc : s.rpc = .second) : len N s.tail s.head ≠ 0 := by
+/-- Reprocessing, the receiver finds the value its re-check saw. -/
+theorem Tracks.reprocess_found {N : ℕ} {s : Ends α} (hN : 0 < N) (inv : Tracks N s)
+    (hpc : s.rpc = .reprocess) : len N s.tail s.head ≠ 0 := by
   have := inv.some (by simp [hpc])
   rw [inv.len_eq hN]
   omega
 
-/-- A receive that finds nothing leaves the receiver asking: it is the second
-    load that found nothing (`recheckEmpty`), never the second try
-    (`secondEmpty`). -/
+/-- A receive that finds nothing leaves the receiver asking: it is the
+    re-check that found nothing (`recheckEmpty`), never the reprocessing
+    (`reprocessEmpty`). -/
 theorem EndsTr.empty_asked {N : ℕ} (hN : 0 < N) {s s' : Ends α}
     (h : EndsTr N s .empty s') (inv : Tracks N s) : s'.asked = true := by
   cases h with
   | recheckEmpty => rfl
-  | secondEmpty hpc hempty => exact absurd hempty (inv.second_found hN hpc)
+  | reprocessEmpty hpc hempty => exact absurd hempty (inv.reprocess_found hN hpc)
 
 -- ───────────────────────────────────────────────────────────────────
 -- The signalling protocol

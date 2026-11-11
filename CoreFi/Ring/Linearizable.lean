@@ -17,7 +17,7 @@ linearization point; every other step is internal (`Op.τ`):
 | a send that goes in | Send | the store of `tail` (`publish`) |
 | a send on a full ring | Loss | the load of `head` (`full`) |
 | a receive | Recv | the store of `head` (`take`) |
-| a receive that finds nothing | `empty` | the second load of `tail` (`recheckEmpty`) |
+| a receive that finds nothing | `empty` | the re-check of `tail` (`recheckEmpty`) |
 
 So the model of a system may take each of them as one atomic step.
 
@@ -176,10 +176,10 @@ theorem EndsTr.refines {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | retract hpc =>
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
-  | secondEmpty hpc hempty =>
-    -- The second try never finds the ring empty.
-    exact absurd hempty (trk.second_found hN hpc)
-  | secondFound hpc hfound =>
+  | reprocessEmpty hpc hempty =>
+    -- Reprocessing never finds the ring empty.
+    exact absurd hempty (trk.reprocess_found hN hpc)
+  | reprocessFound hpc hfound =>
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | copy hpc =>
     have hslot : slotIdx N s.head = s.deqs % N := by rw [trk.head]; exact slotIdx_mod N _
