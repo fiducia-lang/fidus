@@ -4,12 +4,13 @@ import Cslib.Foundations.Semantics.LTS.Basic
 # The queue a ring implements
 
 What a buffered channel's ring is to its two ends: a FIFO queue of at most
-`N` values, with CoreFi's three channel rules as its steps (paper §2.5,
+`N` values, with CoreFi's three channel rules as its steps (the llts's, in
 `Llts.lean`):
 
-* **Send**: with room, the value joins the back.
-* **Loss**: on a full queue the value is dropped and nothing changes.
-* **Recv**: the front value leaves.
+* **Send** (`evtSend`): with room, the value joins the back.
+* **Loss** (`evtLoss`): on a full queue the value is dropped and nothing
+  changes.
+* **Recv** (`evtRecv`): the front value leaves.
 
 and a fourth, `empty`, for a receive that finds nothing, which the llts has
 no step for (the receive is not enabled) but the runtime's `fi_recv` reports.
@@ -25,10 +26,13 @@ on this machine.
   implementation's internal steps; the queue has none.
 * `QueueTr.det`, `send_or_loss`, `not_send_and_loss`: a label has one
   outcome, and a send is Send or Loss by the room, never both.
-* `queue_bounded`: a run from a queue within `N` stays within `N`.
-* `fifo`: along a run, the values that went in are those taken out, in
-  order, followed by those still held. Nothing is duplicated, reordered or
-  invented; a value is missing only by Loss.
+* `recv_iff`, `empty_iff`: a receive takes the front value and only that, and
+  finds nothing exactly on the empty queue.
+* `QueueTr.length_le`, `queue_bounded`: a step, and so a run, from a queue
+  within `N` stays within `N`.
+* `fifo`, `fifo_empty`: along a run, the values that went in are those taken
+  out, in order, followed by those still held. Nothing is duplicated,
+  reordered or invented; a value is missing only by Loss.
 -/
 
 namespace CoreFi.Ring
