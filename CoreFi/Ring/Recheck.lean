@@ -36,8 +36,8 @@ inductive BlindTr (N : ℕ) : Ends α → Op α → Ends α → Prop where
   /-- A step of the two ends. -/
   | ends {s s' : Ends α} {μ : Op α} (h : EndsTr N s μ s') : BlindTr N s μ s'
   /-- The receiver stores its request and returns without the re-check. -/
-  | blind {s : Ends α} (hpc : s.rpc = .ask) :
-      BlindTr N s .empty { s with signalled := false, rpc := .idle, asked := true }
+  | blind {s : Ends α} (hpc : s.rpc = .request) :
+      BlindTr N s .empty { s with signalled := false, rpc := .idle, requested := true }
 
 /-- The two ends with the blind receiver as an LTS. -/
 def blindLTS (α : Type) (N : ℕ) : LTS (Ends α) (Op α) :=
@@ -54,7 +54,7 @@ private theorem step {N : ℕ} {s s' s'' : Ends α} {μ : Op α} {μs : List (Op
     is in the ring, the sender is done, and no notification is pending. -/
 theorem blind_loses_a_wakeup {N : ℕ} (hN : 0 < N) (slots : ℕ → α) (v w : α) :
     ∃ s μs, (blindLTS α N).MTr (Ends.init slots) μs s ∧
-      s.asked = true ∧ s.awake = false ∧ s.deqs < s.enqs ∧ s.spc = .idle ∧
+      s.requested = true ∧ s.awake = false ∧ s.deqs < s.enqs ∧ s.spc = .idle ∧
       s.pend = false := by
   -- After one value each way, both indices are `advance N 0`, which is not 0.
   have hne : advance N 0 ≠ 0 := by unfold advance; split <;> omega
@@ -70,7 +70,7 @@ theorem blind_loses_a_wakeup {N : ℕ} (hN : 0 < N) (slots : ℕ → α) (v w : 
     apply step
     · exact EndsTr.publish rfl
     apply step
-    · exact EndsTr.claimAsked rfl rfl
+    · exact EndsTr.required rfl rfl
     apply step
     · exact EndsTr.notify rfl
     apply step
@@ -92,8 +92,8 @@ theorem blind_loses_a_wakeup {N : ℕ} (hN : 0 < N) (slots : ℕ → α) (v w : 
     apply step
     · exact EndsTr.publish rfl
     apply step
-    · exact EndsTr.claimQuiet rfl rfl
-    -- The receiver asks without the re-check, and parks.
+    · exact EndsTr.notRequired rfl rfl
+    -- The receiver requests a signal without the re-check, and parks.
     apply LTS.MTr.stepL
     · exact BlindTr.blind rfl
     apply step

@@ -153,9 +153,9 @@ theorem EndsTr.refines {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
     show QueueTr N (contents N s) (.send v) (window s.slots N s.deqs (s.enqs + 1 - s.deqs))
     rw [hk, window_succ, hat, hw v hpc]
     exact .send (by simp only [contents, window_length]; omega)
-  | claimAsked hpc hsig =>
+  | required hpc hsig =>
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
-  | claimQuiet hpc hsig =>
+  | notRequired hpc hsig =>
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | notify hpc =>
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
@@ -163,7 +163,7 @@ theorem EndsTr.refines {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | loadFound hpc hawake hfound =>
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
-  | ask hpc =>
+  | request hpc =>
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | recheckEmpty hpc hempty =>
     refine ⟨⟨htr, by simp_all, by simp_all⟩, .inr ?_⟩
@@ -174,7 +174,7 @@ theorem EndsTr.refines {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
     exact .empty
   | recheckFound hpc hfound =>
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
-  | retract hpc =>
+  | cancel hpc =>
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | reprocessEmpty hpc hempty =>
     -- Reprocessing never finds the ring empty.
