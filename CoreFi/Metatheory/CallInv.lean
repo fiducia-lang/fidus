@@ -14,7 +14,8 @@ progress (`GlobalState.calls`, `Microkit/Call.lean`):
   thread's outermost callee by the thread's own PD, each inner one by the
   callee below it.
 * `unique`: a PD's `protected` runs on one thread at most.
-* `settled`: a thread's innermost run is not over.
+* `settled`, `settledProc`: no run that is over is left. A thread's
+  innermost call is on, and a `notified` residual is `Skip` or its run is on.
 
 The first three are `CallsWf`; a step and an entry keep them
 (`CallsWf.setRun`, `CallsWf.enter`), and settling adds the fourth
@@ -82,22 +83,29 @@ structure CallsWf (prog : Program) (gs : GlobalState) : Prop where
   linked : ∀ p, Linked prog p (gs.calls p)
   unique : ∀ p₁ p₂, ∀ f₁ ∈ gs.calls p₁, ∀ f₂ ∈ gs.calls p₂, f₁.pd = f₂.pd → p₁ = p₂
 
-/-- **The invariant of the calls.** -/
+/-- **The invariant of the runs.** The calls are well-formed, and no run
+    that is over is left: a thread's innermost call is on, and a `notified`
+    residual is `Skip` or its run is on. -/
 structure CallInv (prog : Program) (gs : GlobalState) : Prop extends CallsWf prog gs where
   settled : ∀ p f rest, gs.calls p = f :: rest →
     ¬ returned prog.capacity (gs.store f.pd) gs.chan f.proc
+  settledProc : ∀ p, gs.proc p = .skip ∨
+    ¬ returned prog.capacity (gs.store p) gs.chan (gs.proc p)
 
-/-- With no call in progress the invariant holds. -/
-theorem callInv_of_no_calls {prog : Program} {gs : GlobalState} (h : ∀ p, gs.calls p = []) :
+/-- With no call in progress and no `notified` run over, the invariant
+    holds. -/
+theorem callInv_of_no_calls {prog : Program} {gs : GlobalState} (h : ∀ p, gs.calls p = [])
+    (hs : ∀ p, gs.proc p = .skip ∨ ¬ returned prog.capacity (gs.store p) gs.chan (gs.proc p)) :
     CallInv prog gs where
   frames p f hf := by rw [h p] at hf; simp at hf
   linked p := by rw [h p]; trivial
   unique p₁ _ f₁ hf₁ := by rw [h p₁] at hf₁; simp at hf₁
   settled p f rest hc := by rw [h p] at hc; simp at hc
+  settledProc := hs
 
 theorem callInv_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) :
     CallInv prog (initGlobalState initStore Γ₀) :=
-  callInv_of_no_calls fun _ => rfl
+  callInv_of_no_calls (fun _ => rfl) (fun _ => .inl rfl)
 
 namespace CallsWf
 
@@ -111,6 +119,7 @@ theorem settle (h : CallsWf prog gs) : CallInv prog (gs.settle prog) where
   unique p₁ p₂ f₁ hf₁ f₂ hf₂ :=
     h.unique p₁ p₂ f₁ (GlobalState.mem_settle_calls hf₁) f₂ (GlobalState.mem_settle_calls hf₂)
   settled _ _ _ hc := GlobalState.settle_head (gs := gs) hc
+  settledProc p := GlobalState.settle_proc_settled prog gs p
 
 /-- **A step keeps the calls well-formed**, when its target has the bundle
     and mentions no more: the innermost frame is rewritten in place. -/

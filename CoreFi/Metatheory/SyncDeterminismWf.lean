@@ -630,11 +630,18 @@ theorem detInv_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanStat
 theorem detInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} (hwf : WellFormed prog)
     (h : GlobalTr prog env gs α gs') (hinv : DetInv prog gs) : DetInv prog gs' := by
+  -- Settling leaves a residual as it is or resets it to `Skip`.
+  have hsettle : ∀ (gs₁ : GlobalState) (q : PDId),
+      LocalWf (gs₁.proc q) ∧ SyncFree prog (gs₁.proc q) →
+      LocalWf ((gs₁.settle prog).proc q) ∧ SyncFree prog ((gs₁.settle prog).proc q) := by
+    intro gs₁ q hq
+    rcases GlobalState.settle_proc_cases prog gs₁ q with h | h <;> rw [h]
+    · exact ⟨localWf_skip, trivial⟩
+    · exact hq
   cases h with
   | @ileave p₀ l sp' gs hruns hloc =>
-    refine ⟨fun q hq => ?_, fun q g hg => ?_⟩
-    · show LocalWf ((gs.setRun p₀ sp').proc q) ∧ SyncFree prog ((gs.setRun p₀ sp').proc q)
-      cases hc : gs.calls p₀ with
+    refine ⟨fun q hq => hsettle _ q ?_, fun q g hg => ?_⟩
+    · cases hc : gs.calls p₀ with
       | cons f rest => rw [GlobalState.setRun_proc_of_cons hc]; exact hinv.procs q hq
       | nil =>
         rw [GlobalState.setRun_of_nil hc]
@@ -655,7 +662,7 @@ theorem detInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
         exact ⟨localWf_step hloc hk,
           defaultSyncFree_localTr hloc hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
   | @gSync c ch v p₀ ss' sr' gs hch hkind hΓ hne hruns hsender hidle hs hr =>
-    refine ⟨fun q hq => ?_, fun q g hg => ?_⟩
+    refine ⟨fun q hq => hsettle _ q ?_, fun q g hg => ?_⟩
     · show LocalWf ((gs.setRun p₀ ss').proc q) ∧ SyncFree prog ((gs.setRun p₀ ss').proc q)
       cases hc : gs.calls p₀ with
       | cons f rest => rw [GlobalState.setRun_proc_of_cons hc]; exact hinv.procs q hq

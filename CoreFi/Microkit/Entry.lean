@@ -13,9 +13,11 @@ about `notified` and the channels are fields of `WellFormed`
   no PD is in `notified` to meet it, so it never synchronises; and it
   returns, so it is straight-line (`Proc.straight`): no recursion, no Ω.
   The constructors define the initial configuration (MK-Init, `Scheduler.lean`).
-* `notified` is the kernel's dispatch: its body is receive-headed, and the
-  kernel re-invokes it once an invocation has ended (MK-Restart,
-  `GlobalState.invocation` in `Scheduler.lean`).
+* `notified` is the kernel's dispatch for a message: its body receives at
+  its head and nowhere else (`recvAtHead`), so an invocation takes its
+  message and runs to its end without waiting for another. The scheduler
+  invokes it afresh, for the next message, once that run is over
+  (MK-Restart, `Scheduler.lean`).
 * `protected` answers a protected procedure call: a send on a sync channel
   invokes the receiver's `protected`, and the sender waits until it returns
   (`Microkit/Call.lean`). Its body is `Skip`, or receive-headed with no
@@ -65,12 +67,24 @@ def recvHeaded : Proc → Prop
   | _                     => False
 
 /-- Receives at the head and nowhere else: receive-headed (`recvHeaded`), and
-    no receive after the head's. A `protected` body runs to completion. -/
+    no receive after the head's. An entry point runs to completion. -/
 def recvAtHead : Proc → Prop
   | .evtPfx (.recv _ _) k => ∀ c, ¬ mentionsRecv c k
   | .extChoice ρ₁ ρ₂      => recvAtHead ρ₁ ∧ recvAtHead ρ₂
   | .seq ρ₁ ρ₂            => recvAtHead ρ₁ ∧ ∀ c, ¬ mentionsRecv c ρ₂
   | .mu _ ρ               => recvAtHead ρ
   | _                     => False
+
+/-- Receiving at the head only is being receive-headed. -/
+theorem recvHeaded_of_recvAtHead : ∀ ρ : Proc, recvAtHead ρ → recvHeaded ρ
+  | .evtPfx (.recv _ _) _, _ => trivial
+  | .extChoice ρ₁ ρ₂, h => ⟨recvHeaded_of_recvAtHead ρ₁ h.1, recvHeaded_of_recvAtHead ρ₂ h.2⟩
+  | .seq ρ₁ _, h => recvHeaded_of_recvAtHead ρ₁ h.1
+  | .mu _ ρ, h => recvHeaded_of_recvAtHead ρ h
+  | .skip, h | .div, h | .rvar _, h => h.elim
+  | .evtPfx (.comp _ _) _, h => h.elim
+  | .evtPfx (.send _ _) _, h => h.elim
+  | .guard _ _, h => h.elim
+  | .extChoiceDefault _ _ _, h => h.elim
 
 end CoreFi
