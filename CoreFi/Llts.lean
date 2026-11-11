@@ -90,20 +90,20 @@ abbrev hangName : Var := "hang"
     The guard is an execution-time constraint, not a distinct observable
     the global composition lifts `[b]ℓ` as `ℓ` (`liftLabel`, `Glts.lean`). -/
 inductive LocalLabel : Type where
-  | ev  (ℓ : PrimEvent)             : LocalLabel
-  | gev (b : BExpr) (ℓ : PrimEvent) : LocalLabel
+  | evt  (ℓ : PrimEvent)             : LocalLabel
+  | gevt (b : BExpr) (ℓ : PrimEvent) : LocalLabel
   deriving DecidableEq, Repr
 
 /-- The underlying event of a label. -/
 def LocalLabel.base : LocalLabel → PrimEvent
-  | .ev ℓ    => ℓ
-  | .gev _ ℓ => ℓ
+  | .evt ℓ    => ℓ
+  | .gevt _ ℓ => ℓ
 
 /-- Guard merge `[b]·ℓ` (paper §5.3 ¶Notation): annotate, flattening nested
     guards by conjunction — `[b]·ℓ = [b]ℓ`, `[b]·([b']ℓ₀) = [b∧b']ℓ₀`. -/
 def gmerge (b : BExpr) : LocalLabel → LocalLabel
-  | .ev ℓ     => .gev b ℓ
-  | .gev b' ℓ => .gev (.and b b') ℓ
+  | .evt ℓ     => .gevt b ℓ
+  | .gevt b' ℓ => .gevt (.and b b') ℓ
 
 -- ───────────────────────────────────────────────────────────────────
 -- §5.3.3  Computation event semantics (paper Table 1: effect)
@@ -302,29 +302,29 @@ inductive LocalTr (env : FnEnv) (N : ChanId → ℕ) :
   -- ── Divergence ────────────────────────────────────────────────
   /-- Div: Ω emits the designated computation event `hang ∈ Σ_α` and spins. -/
   | divStep {σ γ} :
-      LocalTr env N ⟨.div, σ, γ⟩ (.ev (.comp hangName)) ⟨.div, σ, γ⟩
+      LocalTr env N ⟨.div, σ, γ⟩ (.evt (.comp hangName)) ⟨.div, σ, γ⟩
 
   -- ── Event prefixing ───────────────────────────────────────────
   /-- Evt: execute the event block atomically; `effect(α, σ, γ) = σ'`. -/
   | evtComp {a blk k σ γ} :
-      LocalTr env N ⟨.evtPfx (.comp a blk) k, σ, γ⟩ (.ev (.comp a))
+      LocalTr env N ⟨.evtPfx (.comp a blk) k, σ, γ⟩ (.evt (.comp a))
         ⟨k, Block.effect env blk σ γ, γ⟩
 
   /-- Send (async, `|γ(c)| < N_c`): evaluate `e` and enqueue. -/
   | evtSend {c e k σ γ q} (hq : γ.lookup c = some q) (hlt : q.length < N c) :
-      LocalTr env N ⟨.evtPfx (.send c e) k, σ, γ⟩ (.ev (.send c (e.eval σ γ)))
+      LocalTr env N ⟨.evtPfx (.send c e) k, σ, γ⟩ (.evt (.send c (e.eval σ γ)))
         ⟨k, σ, γ.insert c (q ++ [e.eval σ γ])⟩
 
   /-- Loss (async, `|γ(c)| = N_c`): the value is dropped silently and the
       sender advances — same label as Send, buffer unchanged (MicroKit lossy). -/
   | evtLoss {c e k σ γ q} (hq : γ.lookup c = some q) (hfull : q.length = N c) :
-      LocalTr env N ⟨.evtPfx (.send c e) k, σ, γ⟩ (.ev (.send c (e.eval σ γ)))
+      LocalTr env N ⟨.evtPfx (.send c e) k, σ, γ⟩ (.evt (.send c (e.eval σ γ)))
         ⟨k, σ, γ⟩
 
   /-- Recv (async, `γ(c) = v · q'`): dequeue the head and bind it to slot `x`.
       An empty buffer has no enabled transition — receive genuinely blocks. -/
   | evtRecv {c x k σ γ v q'} (hq : γ.lookup c = some (v :: q')) :
-      LocalTr env N ⟨.evtPfx (.recv c x) k, σ, γ⟩ (.ev (.recv c v))
+      LocalTr env N ⟨.evtPfx (.recv c x) k, σ, γ⟩ (.evt (.recv c v))
         ⟨k, storeUpdate σ x v, γ.insert c q'⟩
 
   -- (Sync channels: no local rule — deferred to G-Sync at the global level.

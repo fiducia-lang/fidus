@@ -27,7 +27,7 @@ namespace CoreFi
 def Edge.head (e : Edge) : Option EvtHead := e.evt.map Evt.head
 
 /-- An event edge's head is its event's. -/
-theorem Edge.head_of_evt {e : Edge} {ev : Evt} (h : e.evt = some ev) : e.head = some ev.head := by
+theorem Edge.head_of_evt {e : Edge} {evt : Evt} (h : e.evt = some evt) : e.head = some evt.head := by
   simp [Edge.head, h]
 
 /-- Two edges never fire together unless as different events: whenever both
@@ -66,39 +66,39 @@ theorem StepVia.guard {e σ γ l s'} (h : StepVia G env N e σ γ l s') : guardH
 theorem StepVia.head {e σ γ l s'} (h : StepVia G env N e σ γ l s') :
     e.head = none ∨ e.head = some l.base.head := by
   cases h with
-  | eps hev _ _ => exact Or.inl (by simp [Edge.head, hev])
-  | comp hev _ | send hev _ _ _ | loss hev _ _ _ | recv hev _ _ =>
-    exact Or.inr (by simp [Edge.head, hev, Evt.head, PrimEvent.head])
+  | eps hevt _ _ => exact Or.inl (by simp [Edge.head, hevt])
+  | comp hevt _ | send hevt _ _ _ | loss hevt _ _ _ | recv hevt _ _ =>
+    exact Or.inr (by simp [Edge.head, hevt, Evt.head, PrimEvent.head])
 
 /-- Two steps through one event edge are the same step; Send against Loss is
     settled by the buffer length. -/
-theorem StepVia.det_evt {e σ γ l₁ l₂ s₁ s₂} (hev : e.evt ≠ none)
+theorem StepVia.det_evt {e σ γ l₁ l₂ s₁ s₂} (hevt : e.evt ≠ none)
     (h₁ : StepVia G env N e σ γ l₁ s₁) (h₂ : StepVia G env N e σ γ l₂ s₂) :
     l₁ = l₂ ∧ s₁ = s₂ := by
   cases h₁ with
-  | eps hev₁ _ _ => exact absurd hev₁ hev
-  | comp hev₁ _ =>
+  | eps hevt₁ _ _ => exact absurd hevt₁ hevt
+  | comp hevt₁ _ =>
     cases h₂ with
-    | comp hev₂ _ => rw [hev₁] at hev₂; cases hev₂; exact ⟨rfl, rfl⟩
-    | send hev₂ _ _ _ | loss hev₂ _ _ _ | recv hev₂ _ _ | eps hev₂ _ _ =>
-      rw [hev₁] at hev₂; cases hev₂
-  | send hev₁ _ hq₁ hlt =>
+    | comp hevt₂ _ => rw [hevt₁] at hevt₂; cases hevt₂; exact ⟨rfl, rfl⟩
+    | send hevt₂ _ _ _ | loss hevt₂ _ _ _ | recv hevt₂ _ _ | eps hevt₂ _ _ =>
+      rw [hevt₁] at hevt₂; cases hevt₂
+  | send hevt₁ _ hq₁ hlt =>
     cases h₂ with
-    | send hev₂ _ hq₂ _ => rw [hev₁] at hev₂; cases hev₂; rw [hq₁] at hq₂; cases hq₂; exact ⟨rfl, rfl⟩
-    | loss hev₂ _ hq₂ hfull => rw [hev₁] at hev₂; cases hev₂; rw [hq₁] at hq₂; cases hq₂; omega
-    | comp hev₂ _ | recv hev₂ _ _ | eps hev₂ _ _ => rw [hev₁] at hev₂; cases hev₂
-  | loss hev₁ _ hq₁ hfull =>
+    | send hevt₂ _ hq₂ _ => rw [hevt₁] at hevt₂; cases hevt₂; rw [hq₁] at hq₂; cases hq₂; exact ⟨rfl, rfl⟩
+    | loss hevt₂ _ hq₂ hfull => rw [hevt₁] at hevt₂; cases hevt₂; rw [hq₁] at hq₂; cases hq₂; omega
+    | comp hevt₂ _ | recv hevt₂ _ _ | eps hevt₂ _ _ => rw [hevt₁] at hevt₂; cases hevt₂
+  | loss hevt₁ _ hq₁ hfull =>
     cases h₂ with
-    | loss hev₂ _ hq₂ _ => rw [hev₁] at hev₂; cases hev₂; rw [hq₁] at hq₂; cases hq₂; exact ⟨rfl, rfl⟩
-    | send hev₂ _ hq₂ hlt => rw [hev₁] at hev₂; cases hev₂; rw [hq₁] at hq₂; cases hq₂; omega
-    | comp hev₂ _ | recv hev₂ _ _ | eps hev₂ _ _ => rw [hev₁] at hev₂; cases hev₂
-  | recv hev₁ _ hq₁ =>
+    | loss hevt₂ _ hq₂ _ => rw [hevt₁] at hevt₂; cases hevt₂; rw [hq₁] at hq₂; cases hq₂; exact ⟨rfl, rfl⟩
+    | send hevt₂ _ hq₂ hlt => rw [hevt₁] at hevt₂; cases hevt₂; rw [hq₁] at hq₂; cases hq₂; omega
+    | comp hevt₂ _ | recv hevt₂ _ _ | eps hevt₂ _ _ => rw [hevt₁] at hevt₂; cases hevt₂
+  | recv hevt₁ _ hq₁ =>
     cases h₂ with
-    | recv hev₂ _ hq₂ => rw [hev₁] at hev₂; cases hev₂; rw [hq₁] at hq₂; cases hq₂; exact ⟨rfl, rfl⟩
-    | comp hev₂ _ | send hev₂ _ _ _ | loss hev₂ _ _ _ | eps hev₂ _ _ => rw [hev₁] at hev₂; cases hev₂
+    | recv hevt₂ _ hq₂ => rw [hevt₁] at hevt₂; cases hevt₂; rw [hq₁] at hq₂; cases hq₂; exact ⟨rfl, rfl⟩
+    | comp hevt₂ _ | send hevt₂ _ _ _ | loss hevt₂ _ _ _ | eps hevt₂ _ _ => rw [hevt₁] at hevt₂; cases hevt₂
 
 /-- A step through a silent edge continues from the edge's target. -/
-theorem StepVia.eps_inv {e σ γ l s'} (hev : e.evt = none) (h : StepVia G env N e σ γ l s') :
+theorem StepVia.eps_inv {e σ γ l s'} (hevt : e.evt = none) (h : StepVia G env N e σ γ l s') :
     Step G env N ⟨e.target, σ, γ⟩ l s' := by
   cases h <;> simp_all
 
@@ -113,12 +113,12 @@ theorem Det.via_eq (hdet : G.Det) {e e' σ γ l l' s s'} (he : e ∈ G.edges) (h
 
 /-- A step through an event edge and a step from its source with the same
     event are the same step. -/
-theorem Det.det_via (hdet : G.Det) {e σ γ l₁ l₂ s₁ s₂} {ev : Evt} (he : e ∈ G.edges)
-    (hev : e.evt = some ev) (h₁ : StepVia G env N e σ γ l₁ s₁)
+theorem Det.det_via (hdet : G.Det) {e σ γ l₁ l₂ s₁ s₂} {evt : Evt} (he : e ∈ G.edges)
+    (hevt : e.evt = some evt) (h₁ : StepVia G env N e σ γ l₁ s₁)
     (h₂ : Step G env N ⟨e.src, σ, γ⟩ l₂ s₂) (hb : l₁.base = l₂.base) : l₁ = l₂ ∧ s₁ = s₂ := by
   obtain ⟨e', he', hsrc, h₂'⟩ := h₂.via
   obtain rfl := hdet.via_eq he he' hsrc h₁ h₂' hb
-  exact h₁.det_evt (by simp [hev]) h₂'
+  exact h₁.det_evt (by simp [hevt]) h₂'
 
 /-- **The interpretation is deterministic per event** under `Ccfg.Det`: two
     steps from one state with the same event have the same label and target. -/
@@ -126,14 +126,14 @@ theorem det (hdet : G.Det) {s s₁ s₂ : CcfgState} {l₁ l₂ : LocalLabel}
     (h₁ : Step G env N s l₁ s₁) (h₂ : Step G env N s l₂ s₂) (hb : l₁.base = l₂.base) :
     l₁ = l₂ ∧ s₁ = s₂ := by
   induction h₁ generalizing l₂ s₂ with
-  | comp he hev hg => exact hdet.det_via he hev (.comp hev hg) h₂ hb
-  | send he hev hg hq hlt => exact hdet.det_via he hev (.send hev hg hq hlt) h₂ hb
-  | loss he hev hg hq hfull => exact hdet.det_via he hev (.loss hev hg hq hfull) h₂ hb
-  | recv he hev hg hq => exact hdet.det_via he hev (.recv hev hg hq) h₂ hb
-  | eps he hev hg hnext ih =>
+  | comp he hevt hg => exact hdet.det_via he hevt (.comp hevt hg) h₂ hb
+  | send he hevt hg hq hlt => exact hdet.det_via he hevt (.send hevt hg hq hlt) h₂ hb
+  | loss he hevt hg hq hfull => exact hdet.det_via he hevt (.loss hevt hg hq hfull) h₂ hb
+  | recv he hevt hg hq => exact hdet.det_via he hevt (.recv hevt hg hq) h₂ hb
+  | eps he hevt hg hnext ih =>
     obtain ⟨e', he', hsrc, h₂'⟩ := h₂.via
-    obtain rfl := hdet.via_eq he he' hsrc (.eps hev hg hnext) h₂' hb
-    exact ih (h₂'.eps_inv hev) hb
+    obtain rfl := hdet.via_eq he he' hsrc (.eps hevt hg hnext) h₂' hb
+    exact ih (h₂'.eps_inv hevt) hb
 
 end Ccfg
 
@@ -168,7 +168,7 @@ theorem pairwise_of_forall₂ {α β : Type*} {R : α → β → Prop} {S : β �
 /-- Edge `e` stands for branch `p` under pending guard `g`: same head event,
     and the edge's guard is the pending guard and the branch's merged guard. -/
 def HeadOf (g : Option BExpr) (e : Edge) (p : BExpr × Proc) : Prop :=
-  (∃ ev, e.evt = some ev ∧ some ev.head = evtHead p.2) ∧
+  (∃ evt, e.evt = some evt ∧ some evt.head = evtHead p.2) ∧
   (∀ σ γ, guardHolds σ γ e.guard ↔ guardHolds σ γ g ∧ p.1.eval σ γ = true)
 
 /-- The head edges of a branch tree, in order, stand for its collected
@@ -218,9 +218,9 @@ theorem Proc.flatten_heads (env : LoopEnv) :
 /-- Wf3's disjointness makes the head edges of a choice pairwise exclusive. -/
 theorem heads_excl {g : Option BExpr} {heads : List Edge} {bs : List (BExpr × Proc)}
     (hf : List.Forall₂ (HeadOf g) heads bs) (hd : branchesDisjoint bs) : heads.Pairwise edgeExcl := by
-  refine pairwise_of_forall₂ (fun e p e' p' ⟨⟨ev, hev, hh⟩, hg⟩ ⟨⟨ev', hev', hh'⟩, hg'⟩ hs => ?_) hf hd
+  refine pairwise_of_forall₂ (fun e p e' p' ⟨⟨evt, hevt, hh⟩, hg⟩ ⟨⟨evt', hevt', hh'⟩, hg'⟩ hs => ?_) hf hd
   intro σ γ hge hge'
-  refine ⟨ev.head, ev'.head, Edge.head_of_evt hev, Edge.head_of_evt hev', fun heq => ?_⟩
+  refine ⟨evt.head, evt'.head, Edge.head_of_evt hevt, Edge.head_of_evt hevt', fun heq => ?_⟩
   have hsame : evtHead p.2 = evtHead p'.2 := by rw [← hh, ← hh', heq]
   exact hs hsame σ γ ⟨((hg σ γ).mp hge).2, ((hg' σ γ).mp hge').2⟩
 
@@ -228,8 +228,8 @@ theorem heads_excl {g : Option BExpr} {heads : List Edge} {bs : List (BExpr × P
     edge of the `default` arm does, is exclusive with every branch edge. -/
 theorem head_excl_default {g : Option BExpr} {e : Edge} {p : BExpr × Proc} {bs : List (BExpr × Proc)}
     (h : HeadOf g e p) (hp : p ∈ bs) {g' : Option BExpr}
-    (hg' : ∀ σ γ, guardHolds σ γ g' → (defaultGuard bs).eval σ γ = true) {ev : Option Evt} {t : ℕ}
-    {src : ℕ} : edgeExcl e ⟨src, g', ev, t⟩ := by
+    (hg' : ∀ σ γ, guardHolds σ γ g' → (defaultGuard bs).eval σ γ = true) {evt : Option Evt} {t : ℕ}
+    {src : ℕ} : edgeExcl e ⟨src, g', evt, t⟩ := by
   intro σ γ hge hgd
   exfalso
   have hall := (defaultGuard_eval_iff bs).mp (hg' σ γ hgd)
@@ -337,7 +337,7 @@ theorem Proc.flatten_det (ρ : Proc) :
       obtain ⟨he'', hsrc⟩ := List.mem_filter.mp he'
       have hg' := Proc.flatten_head_guard env ρ_d ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂))) (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).2 (by omega) e' he''
         (by simpa using hsrc)
-      obtain ⟨src, g', ev, t⟩ := e'
+      obtain ⟨src, g', evt, t⟩ := e'
       exact head_excl_default hr hp (fun σ γ h => ((guardHolds_pendGuard g _).mp (hg' σ γ h)).2)
     simp only [Proc.flatten, List.filter_append]
     by_cases hℓi : ℓ = ℓᵢ
