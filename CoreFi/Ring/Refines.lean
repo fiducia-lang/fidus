@@ -35,7 +35,7 @@ variable {env : FnEnv} {N : ChanId → ℕ} {c : ChanId} {k : Proc} {σ : LocalS
     buffer unchanged; the label is the same. -/
 theorem send_step {e : Expr} (hq : γ.lookup c = some q) :
     LocalTr env N ⟨.evtPfx (.send c e) k, σ, γ⟩ l s' ↔
-      l = .ev (.send c (e.eval σ γ)) ∧ ∃ q',
+      l = .evt (.send c (e.eval σ γ)) ∧ ∃ q',
         (QueueTr (N c) q (.send (e.eval σ γ)) q' ∧ s' = ⟨k, σ, γ.insert c q'⟩) ∨
         (QueueTr (N c) q (.loss (e.eval σ γ)) q' ∧ s' = ⟨k, σ, γ⟩) := by
   constructor
@@ -58,7 +58,7 @@ theorem send_step {e : Expr} (hq : γ.lookup c = some q) :
     the queue's. -/
 theorem recv_step {x : ℕ} (hq : γ.lookup c = some q) :
     LocalTr env N ⟨.evtPfx (.recv c x) k, σ, γ⟩ l s' ↔
-      ∃ v q', QueueTr (N c) q (.recv v) q' ∧ l = .ev (.recv c v) ∧
+      ∃ v q', QueueTr (N c) q (.recv v) q' ∧ l = .evt (.recv c v) ∧
         s' = ⟨k, storeUpdate σ x v, γ.insert c q'⟩ := by
   constructor
   · intro h
