@@ -1,4 +1,5 @@
 import CoreFi.Ring.Ends
+import Cslib.Foundations.Semantics.LTS.Simulation
 
 /-!
 # The ring's two ends implement the queue
@@ -34,6 +35,10 @@ So the model of a system may take each of them as one atomic step.
   the empty queue.
 * `ends_fifo`: so the values the ends received are those sent, in order,
   then those still in the ring.
+* `ringLTS`, `Stands`, `stands_simulation`: the same in cslib's terms. On the
+  two systems side by side, a state and the queue it stands for are related
+  by a `Cslib.Simulation` of the saturated system: the queue simulates the
+  ends, internal steps apart.
 -/
 
 namespace CoreFi.Ring
@@ -172,12 +177,8 @@ theorem EndsTr.refines {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
   | retract hpc =>
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | secondEmpty hpc hempty =>
-    refine ⟨⟨htr, by simp_all, by simp_all⟩, .inr ?_⟩
-    have hk : s.enqs - s.deqs = 0 := by omega
-    show QueueTr N (window s.slots N s.deqs (s.enqs - s.deqs)) .empty
-      (window s.slots N s.deqs (s.enqs - s.deqs))
-    rw [hk]
-    exact .empty
+    -- The second try never finds the ring empty.
+    exact absurd hempty (trk.second_found hN hpc)
   | secondFound hpc hfound =>
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | copy hpc =>
@@ -258,5 +259,68 @@ theorem ends_fifo {N : ℕ} (hN : 0 < N) {slots : ℕ → α} {s : Ends α} {μs
     sent μs = received μs ++ contents N s := by
   have := fifo_empty (linearizable hN h)
   rwa [sent_visible, received_visible] at this
+
+-- ───────────────────────────────────────────────────────────────────
+-- As a simulation
+-- ───────────────────────────────────────────────────────────────────
+
+/-- The two ends and the queue, side by side. -/
+def ringLTS (α : Type) (N : ℕ) : LTS (Ends α ⊕ List α) (Op α) where
+  Tr
+    | .inl s, μ, .inl s' => EndsTr N s μ s'
+    | .inr q, μ, .inr q' => QueueTr N q μ q'
+    | _, _, _ => False
+
+/-- A state of the ends, and the queue it stands for. -/
+def Stands (N : ℕ) : Ends α ⊕ List α → Ends α ⊕ List α → Prop
+  | .inl s, .inr q => Linked N s ∧ q = contents N s
+  | _, _ => False
+
+/-- One step of the ends is a saturated step of the queue. -/
+private theorem stands_step {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
+    (h : EndsTr N s μ s') (inv : Linked N s) :
+    Linked N s' ∧ (ringLTS α N).STr (.inr (contents N s)) μ (.inr (contents N s')) := by
+  obtain ⟨inv', hcase⟩ := EndsTr.refines hN h inv
+  refine ⟨inv', ?_⟩
+  rcases hcase with ⟨rfl, heq⟩ | hq
+  · rw [heq]
+    exact .refl
+  · exact LTS.STr.single _ hq
+
+/-- A saturated step of the ends is a saturated step of the queue. -/
+private theorem stands_sTr {N : ℕ} (hN : 0 < N) {x x' : Ends α ⊕ List α} {μ : Op α}
+    (h : (ringLTS α N).STr x μ x') :
+    ∀ s, x = .inl s → Linked N s →
+      ∃ s', x' = .inl s' ∧ Linked N s' ∧
+        (ringLTS α N).STr (.inr (contents N s)) μ (.inr (contents N s')) := by
+  induction h with
+  | refl => exact fun s hx inv => ⟨s, hx, inv, .refl⟩
+  | @tr x₁ x₂ μ x₃ x₄ _ hstep _ ih₁ ih₃ =>
+    intro s hx inv
+    obtain ⟨s₂, rfl, inv₂, h₁⟩ := ih₁ s hx inv
+    match x₃, hstep with
+    | .inl s₃, hstep =>
+      obtain ⟨inv₃, h₂⟩ := stands_step hN hstep inv₂
+      obtain ⟨s₄, rfl, inv₄, h₃⟩ := ih₃ s₃ rfl inv₃
+      exact ⟨s₄, rfl, inv₄, LTS.STr.comp _ h₁ h₂ h₃⟩
+
+/-- **Linearizability, as a simulation.** The queue simulates the ends,
+    internal steps apart: `Stands` is a `Cslib.Simulation` of the saturated
+    system. -/
+theorem stands_simulation {N : ℕ} (hN : 0 < N) :
+    Simulation (ringLTS α N).saturate (Stands (α := α) N) := by
+  intro x y hr μ x' htr
+  rcases x with s | q₁ <;> rcases y with s₂ | q
+  · exact hr.elim
+  · obtain ⟨inv, rfl⟩ := hr
+    obtain ⟨s', rfl, inv', h⟩ := stands_sTr hN htr s rfl inv
+    exact ⟨.inr (contents N s'), h, inv', rfl⟩
+  · exact hr.elim
+  · exact hr.elim
+
+/-- A zeroed ring stands for the empty queue. -/
+theorem stands_init {N : ℕ} (slots : ℕ → α) :
+    Stands N (.inl (Ends.init slots)) (.inr []) :=
+  ⟨Linked.init slots, by simp [contents, Ends.init, window]⟩
 
 end CoreFi.Ring
