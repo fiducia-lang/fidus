@@ -1,6 +1,5 @@
-import CoreFi.Microkit.Scheduler
+import CoreFi.Microkit.Call
 import CoreFi.SyncOffers
-import CoreFi.WaitsOn
 
 /-!
 # Global Composition: the glts `ζ = |||ₚ llts_p`
@@ -10,22 +9,30 @@ between — over the shared global channel store `Γ` (paper §Global
 Composition, Table tab:sos-compose).
 
 The global configuration `⟨ (ρ_p, σ_p)_p , Γ ⟩` and the write-back of a step's
-result are in `GlobalState.lean`. The invocation a PD is in (MK-Restart) is
-MicroKit's, in `Microkit/Scheduler.lean`; the rules read it (`invocationState`).
+result are in `GlobalState.lean`. Two things the rules read are MicroKit's:
+the invocation a PD is in (MK-Restart, `Microkit/Scheduler.lean`), and what
+a PD's thread runs when a send on a sync channel is a protected procedure
+call (`Microkit/Call.lean`).
 
 ## Rules
 
-* **Ileave** — lift *any* local step of one PD's invocation: a computation event, or an
-  asynchronous Send/Loss/Recv (the buffer logic is already discharged in the
-  local rule over the view `Γ`). The global label erases the guard and
-  qualifies a computation event by its PD (`liftLabel`), so the per-PD
-  alphabets are disjoint as the paper assumes. Sync channels have no buffer
-  entry in `Γ` (`GammaBufWf`), so the local Send/Recv rules cannot fire for
-  them — sync rendezvous is `G-Sync`'s alone.
-* **G-Sync** — synchronous rendezvous: both endpoints of a declared sync
-  channel offer the send and the receive at their enabled frontier, matched
-  on the *terms* (`SendOffer`/`RecvOffer`, `SyncOffers.lean`); label `c.v`;
-  `Γ` unchanged.
+* **Ileave** — lift *any* local step of what one PD's thread runs: its own
+  invocation, or the `protected` of the PD it is calling. A computation
+  event, or an asynchronous Send/Loss/Recv (the buffer logic is already
+  discharged in the local rule over the view `Γ`). The global label erases
+  the guard and qualifies a computation event by the PD whose code ran
+  (`liftLabel`), so the per-PD alphabets are disjoint as the paper assumes.
+  Sync channels have no buffer entry in `Γ` (`GammaBufWf`), so the local
+  Send/Recv rules cannot fire for them — a sync event is `G-Sync`'s alone.
+* **G-Sync** — a protected procedure call on a declared sync channel: a
+  thread running the sender's code offers the send, the receiver is idle,
+  and its `protected` body offers the receive, matched on the *terms*
+  (`SendOffer`/`RecvOffer`, `SyncOffers.lean`); label `c.v`; `Γ` unchanged.
+  The thread enters the receiver's `protected`, and the sender's code waits
+  below it until that run is over.
+
+Every step settles (`GlobalState.settle`): the runs that are over are
+dropped, so the return of a call has no label of its own.
 
 Computation events are labels of the glts, not hidden behind `τ`: the paper's
 Σ_g has no silent event, and neither has `GlobalLabel`.
@@ -112,42 +119,59 @@ theorem liftLabel_eq_recv {p : PDId} {l : LocalLabel} {c : ChanId} {v : Val}
 inductive GlobalTr (prog : Program) (env : FnEnv) :
     GlobalState → GlobalLabel → GlobalState → Prop where
 
-  /-- **Ileave**: lift any local step of one PD's invocation, read against the
-      current `Γ`; the result view is written back, the guard is erased from
-      the label and a computation event is qualified by its PD. With the
-      invocation of a terminated residual being a fresh body, this is also
-      MK-Restart. -/
+  /-- **Ileave**: lift any local step of what PD `p`'s thread runs, read
+      against the current `Γ`; the result is written back, the guard is
+      erased from the label and a computation event is qualified by the PD
+      whose code ran. With the invocation of a terminated residual being a
+      fresh body, this is also MK-Restart. -/
   | ileave {p : PDId} {l : LocalLabel} {sp' : LocalState} {gs : GlobalState}
-      (h : LocalTr env prog.capacity (gs.invocationState prog p) l sp') :
-      GlobalTr prog env gs (liftLabel p l) (gs.setLocalFrom p sp')
+      (hruns : gs.runs p)
+      (h : LocalTr env prog.capacity (gs.runState prog p) l sp') :
+      GlobalTr prog env gs (liftLabel (gs.runner p) l) ((gs.setRun p sp').settle prog)
 
-  /-- **G-Sync**: synchronous rendezvous. Both endpoints of a declared sync
-      channel simultaneously offer the send and the receive — readiness is
-      matched on the *terms* (`SendOffer`/`RecvOffer`), since sync channels
-      have no buffer (`c ∉ dom Γ`). The label is the rendezvous event `c.v`;
-      `Γ` is unchanged (offers preserve the view). A parked PD offers what
-      its fresh body offers (its invocation). -/
-  | gSync {c : ChanId} {ch : Chan} {v : Val} {ss' sr' : LocalState}
+  /-- **G-Sync**: a protected procedure call. PD `p`'s thread runs the code
+      of the sender of a declared sync channel, and that code offers the
+      send; the receiver is idle, and its `protected` body offers the
+      receive — readiness is matched on the *terms*
+      (`SendOffer`/`RecvOffer`), since sync channels have no buffer
+      (`c ∉ dom Γ`). The label is the event `c.v`; `Γ` is unchanged (offers
+      preserve the view). The thread enters the receiver's `protected`. -/
+  | gSync {c : ChanId} {ch : Chan} {v : Val} {p : PDId} {ss' sr' : LocalState}
       {gs : GlobalState}
       (hch : prog.channels.lookup c = some ch) (hkind : ch.kind = .sync)
       (hΓ : gs.chan.lookup c = none)
       (hne : ch.sender ≠ ch.receiver)
-      (hs : SendOffer env prog.capacity (gs.invocationState prog ch.sender) c v ss')
-      (hr : RecvOffer env prog.capacity (gs.invocationState prog ch.receiver) c v sr') :
+      (hruns : gs.runs p) (hsender : gs.runner p = ch.sender)
+      (hidle : gs.idle prog ch.receiver)
+      (hs : SendOffer env prog.capacity (gs.runState prog p) c v ss')
+      (hr : RecvOffer env prog.capacity
+        ⟨protectedOf prog ch.receiver, gs.store ch.receiver, gs.chan⟩ c v sr') :
       GlobalTr prog env gs (.sync c v)
-        ((gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr')
+        (((gs.setRun p ss').enter p ch.receiver sr').settle prog)
 
 open Cslib in
 /-- The glts as a CSLib `LTS`. -/
 def globalLTS (prog : Program) (env : FnEnv) : LTS GlobalState GlobalLabel :=
   ⟨GlobalTr prog env⟩
 
-/-- A local step of any PD's invocation is a global transition. -/
+/-- A local step of what a PD's thread runs is a global transition. -/
 theorem globalTr_of_localTr {prog : Program} {env : FnEnv} {gs : GlobalState}
-    {p : PDId} {l : LocalLabel} {sp' : LocalState}
+    {p : PDId} {l : LocalLabel} {sp' : LocalState} (hruns : gs.runs p)
+    (h : LocalTr env prog.capacity (gs.runState prog p) l sp') :
+    GlobalTr prog env gs (liftLabel (gs.runner p) l) ((gs.setRun p sp').settle prog) :=
+  .ileave hruns h
+
+/-- With no call in progress, a step of a PD's invocation is a step of the
+    glts: the thread runs its own `notified`, and settling drops nothing. -/
+theorem GlobalTr.of_invocation {prog : Program} {env : FnEnv} {gs : GlobalState}
+    {p : PDId} {l : LocalLabel} {sp' : LocalState} (hcalls : ∀ q, gs.calls q = [])
     (h : LocalTr env prog.capacity (gs.invocationState prog p) l sp') :
-    GlobalTr prog env gs (liftLabel p l) (gs.setLocalFrom p sp') :=
-  .ileave h
+    GlobalTr prog env gs (liftLabel p l) (gs.setLocalFrom p sp') := by
+  have hstep := GlobalTr.ileave (prog := prog) (env := env) (gs := gs) (p := p) (l := l)
+    (sp' := sp') (fun _ ⟨q, f, hf, _⟩ => by rw [hcalls q] at hf; simp at hf)
+    (by rw [GlobalState.runState_of_nil (hcalls p)]; exact h)
+  rwa [GlobalState.runner_of_nil (hcalls p), GlobalState.setRun_of_nil (hcalls p),
+    GlobalState.settle_of_no_calls (gs := gs.setLocalFrom p sp') hcalls] at hstep
 
 -- ───────────────────────────────────────────────────────────────────
 -- Reachability

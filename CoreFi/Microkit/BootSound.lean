@@ -204,7 +204,8 @@ theorem deadlock_freedom_boot {prog : Program} {env : FnEnv} {gs₀ gs : GlobalS
     (∃ α gs', GlobalTr prog env gs α gs') ∨
     (∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog gs p c) := by
   obtain ⟨store, Γ₀, rfl⟩ := hboot.exists_init
-  exact deadlock_freedom hwf hne hboot.invariants (dfInv_init prog store Γ₀) hreach
+  exact deadlock_freedom hwf hne hboot.invariants (dfInv_init prog store Γ₀)
+    (callInv_init prog store Γ₀) hreach
 
 /-- Determinism from well-formedness and the boot alone. -/
 theorem determinism_boot {prog : Program} {env : FnEnv} {gs₀ gs gs₁ gs₂ : GlobalState}
