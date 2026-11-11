@@ -228,6 +228,10 @@ structure Orchestration where
       body on the next notification — MK-Restart, a rule of the global
       composition (`GlobalState.invocation`, `Microkit/Scheduler.lean`), not of the term. -/
   notifiedBody : Proc
+  /-- Body of the `protected` entry point: what answers a protected procedure
+      call, a send on a sync channel this PD is the receiver of. `Skip` for a
+      PD that receives no sync channel. -/
+  protectedBody : Proc
   /-- Memory mappings: the region IDs accessible to this PD.
       Access rights ω are enforced by the seL4 kernel (capability-based),
       not tracked here (paper §5.1: separation of concerns). -/

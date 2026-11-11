@@ -4,6 +4,7 @@ import CoreFi.Declaration
 import CoreFi.Context
 import CoreFi.Llts
 import CoreFi.SyncOffers
+import CoreFi.Frontier
 import CoreFi.GlobalState
 import CoreFi.Microkit.Scheduler
 import CoreFi.Glts
@@ -65,8 +66,9 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Util`   | —             | Type aliases: Val = String, Var                 |
 | `CoreFi/Syntax` | §4            | Deep Expr/BExpr, Evt, Proc, Chan (capacity), Program; guardedness |
 | `CoreFi/Llts`   | §5.3          | Local state ⟨ρ, σ, γ⟩; Λ^p with guarded labels; Table 1 effect; Table 2 rules |
-| `CoreFi/GlobalState` | §Global Composition (def:global-store) | The global configuration ⟨(ρ_p,σ_p)_p, Γ⟩ (Γ-as-view, G-Coh by construction); `setLocalFrom` and the write-back algebra; `initGlobalState` |
-| `CoreFi/Microkit/Scheduler` | §Global Composition (MK-Restart, G₀) | MicroKit's scheduler, as definitions. MK-Restart: `bodyOf`, `GlobalState.invocation` (a terminated residual restarts as the fresh body, folded into the next step), `invocationState`. MK-Init: `emptyBuffers`, `InitRun` (a constructor's llts run to a terminated residual), `BootFrom`/`Boot` in `bootOrder` (by priority) |
+| `CoreFi/Frontier` | §5.3 | The offers at a term's enabled frontier, by `canStep`'s descent: receive-offers (`waitsOn`) and send-offers (`waitsOnSend`); an offer with its buffer premise met is a step, and an offer is a mention |
+| `CoreFi/GlobalState` | §Global Composition (def:global-store) | The global configuration ⟨(ρ_p,σ_p)_p, Γ⟩ (Γ-as-view, G-Coh by construction), with the protected procedure calls each PD's thread is in (`Frame`, `calls`; empty until G-Sync is a call); `setLocalFrom` and the write-back algebra; `initGlobalState` |
+| `CoreFi/Microkit/Scheduler` | §Global Composition (MK-Restart, G₀) | MicroKit's scheduler, as definitions. The entry points' bodies (`bodyOf`, `initOf`, `protectedOf`). MK-Restart: `GlobalState.invocation` (a terminated residual restarts as the fresh body, folded into the next step), `invocationState`. MK-Init: `emptyBuffers`, `InitRun` (a constructor's llts run to a terminated residual), `BootFrom`/`Boot` in `bootOrder` (by priority) |
 | `CoreFi/Glts`   | §Global Composition | The glts ζ = \|\|\|ₚ llts_p over `GlobalState`: `GlobalLabel` with `comp p a`; `Ileave` (`liftLabel`) + `G-Sync` over invocations (`Microkit/Scheduler`) |
 | `CoreFi/Ccfg`   | §Unification (Ccfg table) | Ccfg `(ℓ₀, X, E)`: head, exits, edges `(ℓ, g, e, ℓ')`; interpretation `Ccfg.Step` over ⟨ℓ, σ, γ⟩ (one invocation), `AtExit`, `Step.fires` |
 | `CoreFi/Ccfg/Flatten` | §Unification (Ccfg table) | `Proc.flatten` per the table (guards pend onto the next edge, default as an event-less edge, tail `X` as a back-edge, a prefix or `;` joins a skip-like continuation or operand and a tail variable); `Proc.flatten_silent_guarded` (every silent edge carries a guard); `Orchestration.notifiedCcfg`/`initCcfg` |

@@ -1,5 +1,6 @@
 import CoreFi.Microkit.Scheduler
 import CoreFi.SyncOffers
+import CoreFi.Frontier
 
 /-!
 # Global Composition: the glts `ζ = |||ₚ llts_p`
