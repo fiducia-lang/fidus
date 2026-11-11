@@ -226,7 +226,7 @@ structure Orchestration where
       invocation. A PD never retires: when the invocation ends (its residual
       is `terminated`, e.g. via `default Skip`) the kernel re-invokes the
       body on the next notification — MK-Restart, a rule of the global
-      composition (`GlobalState.invocation`, `Glts.lean`), not of the term. -/
+      composition (`GlobalState.invocation`, `Microkit/Restart.lean`), not of the term. -/
   notifiedBody : Proc
   /-- Memory mappings: the region IDs accessible to this PD.
       Access rights ω are enforced by the seL4 kernel (capability-based),

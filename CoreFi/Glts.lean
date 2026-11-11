@@ -1,4 +1,4 @@
-import CoreFi.Llts
+import CoreFi.Microkit.Restart
 import CoreFi.SyncOffers
 
 /-!
@@ -8,20 +8,9 @@ The global LTS composes the per-PD **llts** directly — no abstraction step in
 between — over the shared global channel store `Γ` (paper §Global
 Composition, Table tab:sos-compose).
 
-## Global configuration (def:global-store, def:global-lts)
-
-`⟨ (ρ_p, σ_p)_p , Γ ⟩` — each PD contributes a process term and local store;
-the channel-buffer view `γ_p` is **not stored**: it is `Γ` at the moment a
-step runs (`invocationState`), and the step's result view is written back as the
-new `Γ` (`setLocalFrom`). (G-Coh) therefore holds by construction.
-
-## Invocations (MK-Restart)
-
-A PD's process is the residual of its current invocation of `notified`. When
-that residual is `terminated` the PD has returned to the kernel, and its next
-step is the first step of a fresh run of its body (`GlobalState.invocation`):
-the kernel's re-invocation, folded into the next event as Σ_g has no silent
-label. Initially every PD is parked this way, its residual `Skip`.
+The global configuration `⟨ (ρ_p, σ_p)_p , Γ ⟩` and the write-back of a step's
+result are in `GlobalState.lean`. The invocation a PD is in (MK-Restart) is
+MicroKit's, in `Microkit/Restart.lean`; the rules read it (`invocationState`).
 
 ## Rules
 
@@ -44,129 +33,6 @@ Computation events are labels of the glts, not hidden behind `τ`: the paper's
 namespace CoreFi
 
 open Cslib
-
--- ───────────────────────────────────────────────────────────────────
--- Global channel store Γ
--- ───────────────────────────────────────────────────────────────────
-
-/-- Global channel-buffer state `Γ : ChanId ⇀ Val*` (async channels only;
-    sync channels are not in the domain). Reuses the local `ChanView` type. -/
-abbrev ChanState := ChanView
-
--- ───────────────────────────────────────────────────────────────────
--- Global configuration
--- ───────────────────────────────────────────────────────────────────
-
-/-- Global configuration `⟨ (ρ_p, σ_p)_p , Γ ⟩`. The per-PD channel view is not
-    stored; it is `Γ` when a step runs (G-Coh by construction). -/
-structure GlobalState where
-  proc  : PDId → Proc
-  store : PDId → LocalStore
-  chan  : ChanState
-
-/-- The local state of PD `p`, synthesised with `Γ` as its channel view. -/
-def GlobalState.localStateOf (gs : GlobalState) (p : PDId) : LocalState :=
-  ⟨gs.proc p, gs.store p, gs.chan⟩
-
-/-- The notified body of PD `p`, or `Skip` if undeclared. -/
-def bodyOf (prog : Program) (p : PDId) : Proc :=
-  (prog.orchestrations.lookup p).map (·.notifiedBody) |>.getD .skip
-
-open Classical in
-/-- **MK-Restart.** The invocation PD `p` is in: its residual, or — when that
-    has terminated, the PD having returned to the kernel — a fresh run of its
-    notified body. The restart is no step of its own (Σ_g has no silent
-    label): it is folded into the next step of the fresh body, as the kernel
-    folds the re-invocation into the next notification. -/
-noncomputable def GlobalState.invocation (prog : Program) (gs : GlobalState) (p : PDId) : Proc :=
-  if terminated prog.capacity (gs.store p) gs.chan (gs.proc p) then bodyOf prog p
-  else gs.proc p
-
-/-- The local state of `p`'s invocation, with `Γ` as its channel view. -/
-noncomputable def GlobalState.invocationState (prog : Program) (gs : GlobalState) (p : PDId) :
-    LocalState :=
-  ⟨gs.invocation prog p, gs.store p, gs.chan⟩
-
-theorem GlobalState.invocation_of_terminated {prog : Program} {gs : GlobalState} {p : PDId}
-    (ht : terminated prog.capacity (gs.store p) gs.chan (gs.proc p)) :
-    gs.invocation prog p = bodyOf prog p := by
-  simp [GlobalState.invocation, ht]
-
-theorem GlobalState.invocation_of_not_terminated {prog : Program} {gs : GlobalState} {p : PDId}
-    (ht : ¬ terminated prog.capacity (gs.store p) gs.chan (gs.proc p)) :
-    gs.invocation prog p = gs.proc p := by
-  simp [GlobalState.invocation, ht]
-
-/-- The two shapes of an invocation. -/
-theorem GlobalState.invocation_cases (prog : Program) (gs : GlobalState) (p : PDId) :
-    (terminated prog.capacity (gs.store p) gs.chan (gs.proc p) ∧
-      gs.invocation prog p = bodyOf prog p) ∨
-    (¬ terminated prog.capacity (gs.store p) gs.chan (gs.proc p) ∧
-      gs.invocation prog p = gs.proc p) := by
-  by_cases ht : terminated prog.capacity (gs.store p) gs.chan (gs.proc p)
-  · exact Or.inl ⟨ht, gs.invocation_of_terminated ht⟩
-  · exact Or.inr ⟨ht, gs.invocation_of_not_terminated ht⟩
-
-/-- An invocation is never terminated once the body is not: a terminated
-    residual restarts. -/
-theorem GlobalState.invocation_not_terminated {prog : Program} {gs : GlobalState} {p : PDId}
-    (hbody : ¬ terminated prog.capacity (gs.store p) gs.chan (bodyOf prog p)) :
-    ¬ terminated prog.capacity (gs.store p) gs.chan (gs.invocation prog p) := by
-  rcases gs.invocation_cases prog p with ⟨_, h⟩ | ⟨ht, h⟩ <;> rw [h]
-  · exact hbody
-  · exact ht
-
-@[simp] theorem GlobalState.invocationState_proc (prog : Program) (gs : GlobalState) (p : PDId) :
-    (gs.invocationState prog p).proc = gs.invocation prog p := rfl
-@[simp] theorem GlobalState.invocationState_store (prog : Program) (gs : GlobalState) (p : PDId) :
-    (gs.invocationState prog p).store = gs.store p := rfl
-@[simp] theorem GlobalState.invocationState_view (prog : Program) (gs : GlobalState) (p : PDId) :
-    (gs.invocationState prog p).view = gs.chan := rfl
-
-/-- Write back a local step's result `sp' = ⟨ρ', σ', Γ'⟩`: update `p`'s process
-    and store, and set the global `Γ` to the step's result view (`Γ ⊕ γ'^p` in
-    the paper: `Γ` with the touched channel updated for a channel step;
-    unchanged for a computation step). -/
-def GlobalState.setLocalFrom (gs : GlobalState) (p : PDId) (sp' : LocalState) :
-    GlobalState :=
-  { proc  := fun p' => if p' = p then sp'.proc  else gs.proc p',
-    store := fun p' => if p' = p then sp'.store else gs.store p',
-    chan  := sp'.view }
-
--- ── Write-back algebra ───────────────────────────────────────────────
-
-theorem GlobalState.setLocalFrom_proc_self (gs : GlobalState) (p : PDId)
-    (sp' : LocalState) : (gs.setLocalFrom p sp').proc p = sp'.proc := by
-  simp [GlobalState.setLocalFrom]
-
-theorem GlobalState.setLocalFrom_proc_ne (gs : GlobalState) {p q : PDId}
-    (sp' : LocalState) (hqp : q ≠ p) :
-    (gs.setLocalFrom p sp').proc q = gs.proc q := by
-  simp [GlobalState.setLocalFrom, hqp]
-
-/-- Reading back a written local state returns it (proc/store by the if-true
-    branch; the view is exactly the written-back `Γ`). -/
-@[simp] theorem GlobalState.localStateOf_setLocalFrom_self
-    (gs : GlobalState) (p : PDId) (sp' : LocalState) :
-    (gs.setLocalFrom p sp').localStateOf p = sp' := by
-  simp [GlobalState.setLocalFrom, GlobalState.localStateOf]
-
-/-- Two consecutive write-backs at the same PD collapse to the last one. -/
-theorem GlobalState.setLocalFrom_setLocalFrom_self
-    (gs : GlobalState) (p : PDId) (s₁ s₂ : LocalState) :
-    (gs.setLocalFrom p s₁).setLocalFrom p s₂ = gs.setLocalFrom p s₂ := by
-  simp only [GlobalState.setLocalFrom]
-  congr 1 <;> funext p' <;> by_cases h : p' = p <;> simp [h]
-
-/-- Writing back the local state just read is the identity (in particular the
-    view read out is exactly `Γ`, which is then written back unchanged). -/
-theorem GlobalState.setLocalFrom_localStateOf_self
-    (gs : GlobalState) (p : PDId) :
-    gs.setLocalFrom p (gs.localStateOf p) = gs := by
-  cases gs with
-  | mk proc store chan =>
-      simp only [GlobalState.setLocalFrom, GlobalState.localStateOf]
-      congr 1 <;> funext p' <;> by_cases h : p' = p <;> simp [h]
 
 -- ───────────────────────────────────────────────────────────────────
 -- Global labels Σ_g and the local→global label lift
