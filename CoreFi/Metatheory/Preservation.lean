@@ -67,28 +67,31 @@ theorem localTr_view_cases {s l s'} (h : LocalTr env N s l s') :
 -- ── Preservation over the direct composition ─────────────────────────
 
 /-- **thm:preservation**: `GammaBufWf` is preserved by every global transition.
-    `Ileave` writes back the stepping PD's result view, which differs from `Γ`
+    `Ileave` writes back the result view of the step, which differs from `Γ`
     by at most one bounded send or one recv on a buffered channel; `G-Sync`
-    leaves `Γ` unchanged. -/
+    leaves `Γ` unchanged; settling does not touch `Γ`. -/
 theorem preservation {prog : Program} {env : FnEnv} {gs gs' : GlobalState} {α : GlobalLabel}
     (hinv : Invariants prog prog.capacity gs)
     (htr  : GlobalTr prog env gs α gs') :
     Invariants prog prog.capacity gs' := by
   cases htr with
-  | @ileave p l sp' gs h =>
+  | @ileave p l sp' gs hruns h =>
       refine ⟨?_⟩
-      show GammaBufWf prog prog.capacity (gs.setLocalFrom p sp').chan
-      rw [show (gs.setLocalFrom p sp').chan = sp'.view from rfl]
+      show GammaBufWf prog prog.capacity ((gs.setRun p sp').settle prog).chan
+      rw [GlobalState.settle_chan, GlobalState.setRun_chan]
+      have hview : (gs.runState prog p).view = gs.chan := gs.runState_view prog p
       rcases localTr_view_cases h with heq | ⟨c, v, q, hlk, hroom, hins⟩ | ⟨c, v, q', hlk, hins⟩
-      · rw [heq]; exact hinv.gamWf
-      · rw [hins]; exact gammaBufWf_send hinv.gamWf hlk hroom
-      · rw [hins]; exact gammaBufWf_recv hinv.gamWf hlk
-  | @gSync c ch v ss' sr' gs hch hkind hΓ hne hs hr =>
+      · rw [heq, hview]; exact hinv.gamWf
+      · rw [hview] at hlk hins
+        rw [hins]; exact gammaBufWf_send hinv.gamWf hlk hroom
+      · rw [hview] at hlk hins
+        rw [hins]; exact gammaBufWf_recv hinv.gamWf hlk
+  | @gSync c ch v p ss' sr' gs hch hkind hΓ hne hruns hsender hidle hs hr =>
       refine ⟨?_⟩
-      show GammaBufWf prog prog.capacity
-        (((gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr').chan)
-      rw [show ((gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr').chan
-            = sr'.view from rfl, hr.view_eq]
+      have hchan : (((gs.setRun p ss').enter p ch.receiver sr').settle prog).chan = gs.chan := by
+        show (gs.setRun p ss').chan = gs.chan
+        rw [GlobalState.setRun_chan, hs.view_eq, GlobalState.runState_view]
+      rw [hchan]
       exact hinv.gamWf
 
 /-- All reachable configurations satisfy the invariant. -/
