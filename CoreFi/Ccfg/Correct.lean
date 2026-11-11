@@ -1,5 +1,5 @@
 import CoreFi.Ccfg.FlattenBwd
-import CoreFi.Boot
+import CoreFi.Microkit.Boot
 import Cslib.Foundations.Semantics.LTS.Bisimulation
 
 /-!

@@ -14,7 +14,7 @@ the one priority-sorted arrangement of the PDs (`InitWf.bootOrder_unique`).
 
 A constructor run (`InitRun`) is an llts run of `init` to a terminated
 residual. What MicroKit fixes about a constructor is `InitWf`: receive-free,
-sync-free and straight-line (`Proc.straight`, `Microkit.lean`). Straight-line
+sync-free and straight-line (`Proc.straight`, `Platform.lean`). Straight-line
 runs are bounded by the term's size (`straight_mtr_length`,
 `InitWf.initRun_bounded`); whether a run reaches a terminated residual — no
 guard stuck on a false condition — is the program's, as `Boot`'s existence.

@@ -15,7 +15,7 @@ about `notified` and the channels are fields of `WellFormed`
   The constructors define the initial configuration (`Boot.lean`).
 * `notified` is the kernel's dispatch: its body is receive-headed, and the
   kernel re-invokes it once an invocation has ended (MK-Restart,
-  `GlobalState.invocation` in `Glts.lean`).
+  `GlobalState.invocation` in `Restart.lean`).
 * A channel whose sender is not a PD is the environment's, an interrupt;
   every receiver is a PD.
 -/
