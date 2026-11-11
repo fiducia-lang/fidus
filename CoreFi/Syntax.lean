@@ -309,7 +309,9 @@ theorem Program.not_mem_asyncChans_of_sync {prog : Program} {c : ChanId}
     {ch : Chan} (hlook : prog.channels.lookup c = some ch)
     (hkind : ch.kind = .sync) :
     c ∉ prog.asyncChans := by
-  simp [asyncChans, Finset.mem_filter, asyncFilter, hlook, hkind]
+  simp only [asyncChans, Finset.mem_filter, not_and]
+  intro _
+  simp [asyncFilter, hlook, hkind, ChanKind.isAsync]
 
 -- ───────────────────────────────────────────────────────────────────
 -- Memory helpers (used by Context and Declaration)

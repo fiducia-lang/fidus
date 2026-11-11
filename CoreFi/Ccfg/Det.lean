@@ -36,10 +36,10 @@ def edgeExcl (e₁ e₂ : Edge) : Prop :=
   ∀ σ γ, guardHolds σ γ e₁.guard → guardHolds σ γ e₂.guard →
     ∃ h₁ h₂, e₁.head = some h₁ ∧ e₂.head = some h₂ ∧ h₁ ≠ h₂
 
-theorem edgeExcl_symm : Symmetric edgeExcl := by
-  intro e₁ e₂ h σ γ hg₂ hg₁
-  obtain ⟨h₁, h₂, hh₁, hh₂, hne⟩ := h σ γ hg₁ hg₂
-  exact ⟨h₂, h₁, hh₂, hh₁, hne.symm⟩
+instance : Std.Symm edgeExcl where
+  symm e₁ e₂ h σ γ hg₂ hg₁ := by
+    obtain ⟨h₁, h₂, hh₁, hh₂, hne⟩ := h σ γ hg₁ hg₂
+    exact ⟨h₂, h₁, hh₂, hh₁, hne.symm⟩
 
 /-- Wf3 on the graph. -/
 structure Ccfg.Det (G : Ccfg) : Prop where
@@ -47,7 +47,7 @@ structure Ccfg.Det (G : Ccfg) : Prop where
 
 theorem Ccfg.Det.of_edges {G : Ccfg} (h : G.Det) {e₁ e₂ : Edge} (h₁ : e₁ ∈ G.edges) (h₂ : e₂ ∈ G.edges)
     (hsrc : e₁.src = e₂.src) (hne : e₁ ≠ e₂) : edgeExcl e₁ e₂ :=
-  (h.excl e₁.src).forall edgeExcl_symm (List.mem_filter.mpr ⟨h₁, by simp⟩)
+  (h.excl e₁.src).forall (List.mem_filter.mpr ⟨h₁, by simp⟩)
     (List.mem_filter.mpr ⟨h₂, by simp [hsrc]⟩) hne
 
 -- ───────────────────────────────────────────────────────────────────
@@ -184,22 +184,22 @@ theorem Proc.flatten_heads (env : LoopEnv) :
         fun t => ⟨⟨e, rfl, (evtHead_evtPfx e k).symm⟩, fun σ γ => by simp [BExpr.eval]⟩
       rcases Proc.evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr⟩
       · rw [Proc.flatten_evtPfx_skip env hs]
-        simp only [branchesOf, List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
+        simp only [branchesOf, List.filter_cons, List.filter_nil, decide_eq_true_eq, ite_true]
         exact .cons (hhead' _) .nil
       · rw [Proc.flatten_evtPfx_rvar env hy]
-        simp only [branchesOf, List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
+        simp only [branchesOf, List.filter_cons, List.filter_nil, decide_eq_true_eq, ite_true]
         exact .cons (hhead' _) .nil
       · rw [Proc.flatten_evtPfx_rvar_none env hy]
-        simp only [branchesOf, List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
+        simp only [branchesOf, List.filter_cons, List.filter_nil, decide_eq_true_eq, ite_true]
         exact .cons (hhead' _) .nil
       rw [Proc.flatten_evtPfx_gen env hs hr]
-      simp only [List.filter_cons, decide_eq_true_eq, if_true, branchesOf]
+      simp only [List.filter_cons, decide_eq_true_eq, ite_true, branchesOf]
       rw [Proc.flatten_filter_src_eq_nil env k (by omega) (by omega)]
       exact .cons (hhead' _) .nil
   | .div, _, ℓᵢ, ℓₒ, g, n, hi => by
       simp only [Proc.flatten, branchesOf]
       have hneg : ¬ (n = ℓᵢ) := by omega
-      simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, hneg, if_true, if_false]
+      simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, hneg, ite_true, ite_false]
       exact .cons ⟨⟨hangEvt, rfl, rfl⟩, fun σ γ => by simp [BExpr.eval]⟩ .nil
   | .guard b ρ, h, ℓᵢ, ℓₒ, g, n, hi => by
       have ih := Proc.flatten_heads env ρ h ℓᵢ ℓₒ (pendGuard g b) n hi
@@ -286,7 +286,7 @@ theorem Proc.flatten_det (ρ : Proc) :
     have hwfk : choicesWf k := hwf.elim id id
     by_cases hℓi : ℓ = ℓᵢ
     · subst hℓi
-      simp only [decide_eq_true_eq, if_true]
+      simp only [decide_eq_true_eq, ite_true]
       rw [Proc.flatten_filter_src_eq_nil env k (by omega) (by omega)]
       exact List.pairwise_singleton _ _
     · have : ¬ ((⟨ℓᵢ, g, some e, n⟩ : Edge).src = ℓ) := by simp; exact Ne.symm hℓi
@@ -412,7 +412,7 @@ theorem Proc.flatten_det (ρ : Proc) :
       simp only [Proc.flatten, List.filter_cons]
       by_cases hℓi : ℓ = ℓᵢ
       · subst hℓi
-        simp only [decide_eq_true_eq, if_true]
+        simp only [decide_eq_true_eq, ite_true]
         rw [Proc.flatten_filter_src_eq_nil _ ρ (by omega) (by omega)]
         exact List.pairwise_singleton _ _
       · have : ¬ ((⟨ℓᵢ, some g, none, n⟩ : Edge).src = ℓ) := by simp; exact Ne.symm hℓi
