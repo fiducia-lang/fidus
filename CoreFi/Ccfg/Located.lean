@@ -105,7 +105,7 @@ inductive Located (G : Ccfg) :
 /-- `ℓ` reaches `ℓ'` through event-less edges whose guards hold. -/
 inductive Ccfg.Silent (G : Ccfg) : ℕ → ℕ → LocalStore → ChanView → Prop
   | refl {ℓ σ γ} : Ccfg.Silent G ℓ ℓ σ γ
-  | eps {e : Edge} {ℓ' σ γ} (he : e ∈ G.edges) (hev : e.evt = none)
+  | eps {e : Edge} {ℓ' σ γ} (he : e ∈ G.edges) (hevt : e.evt = none)
       (hg : guardHolds σ γ e.guard) (hnext : Ccfg.Silent G e.target ℓ' σ γ) :
       Ccfg.Silent G e.src ℓ' σ γ
 
@@ -115,14 +115,14 @@ theorem Silent.trans {G : Ccfg} {ℓ₁ ℓ₂ ℓ₃ σ γ} (h₁ : Silent G �
     (h₂ : Silent G ℓ₂ ℓ₃ σ γ) : Silent G ℓ₁ ℓ₃ σ γ := by
   induction h₁ with
   | refl => exact h₂
-  | eps he hev hg _ ih => exact .eps he hev hg (ih h₂)
+  | eps he hevt hg _ ih => exact .eps he hevt hg (ih h₂)
 
 /-- A step from `ℓ` through a silent prefix is a step of the prefix's target. -/
 theorem Step.of_silent {G : Ccfg} {env N ℓ ℓ' σ γ l s'} (hs : Silent G ℓ ℓ' σ γ)
     (h : Step G env N ⟨ℓ', σ, γ⟩ l s') : Step G env N ⟨ℓ, σ, γ⟩ l s' := by
   induction hs with
   | refl => exact h
-  | eps he hev hg _ ih => exact .eps he hev hg (ih h)
+  | eps he hevt hg _ ih => exact .eps he hevt hg (ih h)
 
 end Ccfg
 
@@ -293,7 +293,7 @@ theorem flatten_head_guard (env : LoopEnv) :
       rcases he with rfl | rfl
       · exact fun _ _ h => h
       · simp at hsrc; omega
-  | .evtPfx ev k, ℓᵢ, ℓₒ, g, n, hi, e, he, hsrc => by
+  | .evtPfx evt k, ℓᵢ, ℓₒ, g, n, hi, e, he, hsrc => by
       rcases evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr⟩
       · rw [flatten_evtPfx_skip env hs] at he
         simp only [List.mem_singleton] at he; subst he; exact fun _ _ h => h

@@ -39,21 +39,21 @@ namespace CoreFi
 /-- A step whose first edge is `e`. -/
 inductive Ccfg.StepVia (G : Ccfg) (env : FnEnv) (N : ChanId → ℕ) (e : Edge) :
     LocalStore → ChanView → LocalLabel → CcfgState → Prop
-  | comp {a blk σ γ} (hev : e.evt = some (.comp a blk)) (hg : guardHolds σ γ e.guard) :
+  | comp {a blk σ γ} (hevt : e.evt = some (.comp a blk)) (hg : guardHolds σ γ e.guard) :
       Ccfg.StepVia G env N e σ γ (edgeLabel e.guard (.comp a))
         ⟨e.target, Block.effect env blk σ γ, γ⟩
-  | send {c ex σ γ q} (hev : e.evt = some (.send c ex)) (hg : guardHolds σ γ e.guard)
+  | send {c ex σ γ q} (hevt : e.evt = some (.send c ex)) (hg : guardHolds σ γ e.guard)
       (hq : γ.lookup c = some q) (hlt : q.length < N c) :
       Ccfg.StepVia G env N e σ γ (edgeLabel e.guard (.send c (ex.eval σ γ)))
         ⟨e.target, σ, γ.insert c (q ++ [ex.eval σ γ])⟩
-  | loss {c ex σ γ q} (hev : e.evt = some (.send c ex)) (hg : guardHolds σ γ e.guard)
+  | loss {c ex σ γ q} (hevt : e.evt = some (.send c ex)) (hg : guardHolds σ γ e.guard)
       (hq : γ.lookup c = some q) (hfull : q.length = N c) :
       Ccfg.StepVia G env N e σ γ (edgeLabel e.guard (.send c (ex.eval σ γ))) ⟨e.target, σ, γ⟩
-  | recv {c x σ γ v q'} (hev : e.evt = some (.recv c x)) (hg : guardHolds σ γ e.guard)
+  | recv {c x σ γ v q'} (hevt : e.evt = some (.recv c x)) (hg : guardHolds σ γ e.guard)
       (hq : γ.lookup c = some (v :: q')) :
       Ccfg.StepVia G env N e σ γ (edgeLabel e.guard (.recv c v))
         ⟨e.target, storeUpdate σ x v, γ.insert c q'⟩
-  | eps {σ γ l s'} (hev : e.evt = none) (hg : guardHolds σ γ e.guard)
+  | eps {σ γ l s'} (hevt : e.evt = none) (hg : guardHolds σ γ e.guard)
       (hnext : Ccfg.Step G env N ⟨e.target, σ, γ⟩ l s') :
       Ccfg.StepVia G env N e σ γ l s'
 
@@ -65,44 +65,44 @@ theorem Step.via {ℓ σ γ l s'} (h : Step G env N ⟨ℓ, σ, γ⟩ l s') :
     ∃ e ∈ G.edges, e.src = ℓ ∧ StepVia G env N e σ γ l s' := by
   generalize hs : (⟨ℓ, σ, γ⟩ : CcfgState) = s at h
   cases h with
-  | comp he hev hg => cases hs; exact ⟨_, he, rfl, .comp hev hg⟩
-  | send he hev hg hq hlt => cases hs; exact ⟨_, he, rfl, .send hev hg hq hlt⟩
-  | loss he hev hg hq hfull => cases hs; exact ⟨_, he, rfl, .loss hev hg hq hfull⟩
-  | recv he hev hg hq => cases hs; exact ⟨_, he, rfl, .recv hev hg hq⟩
-  | eps he hev hg hnext => cases hs; exact ⟨_, he, rfl, .eps hev hg hnext⟩
+  | comp he hevt hg => cases hs; exact ⟨_, he, rfl, .comp hevt hg⟩
+  | send he hevt hg hq hlt => cases hs; exact ⟨_, he, rfl, .send hevt hg hq hlt⟩
+  | loss he hevt hg hq hfull => cases hs; exact ⟨_, he, rfl, .loss hevt hg hq hfull⟩
+  | recv he hevt hg hq => cases hs; exact ⟨_, he, rfl, .recv hevt hg hq⟩
+  | eps he hevt hg hnext => cases hs; exact ⟨_, he, rfl, .eps hevt hg hnext⟩
 
 theorem StepVia.toStep {e σ γ l s'} (he : e ∈ G.edges) (h : StepVia G env N e σ γ l s') :
     Step G env N ⟨e.src, σ, γ⟩ l s' := by
   cases h with
-  | comp hev hg => exact .comp he hev hg
-  | send hev hg hq hlt => exact .send he hev hg hq hlt
-  | loss hev hg hq hfull => exact .loss he hev hg hq hfull
-  | recv hev hg hq => exact .recv he hev hg hq
-  | eps hev hg hnext => exact .eps he hev hg hnext
+  | comp hevt hg => exact .comp he hevt hg
+  | send hevt hg hq hlt => exact .send he hevt hg hq hlt
+  | loss hevt hg hq hfull => exact .loss he hevt hg hq hfull
+  | recv hevt hg hq => exact .recv he hevt hg hq
+  | eps hevt hg hnext => exact .eps he hevt hg hnext
 
 /-- A step through an event edge is the local step of the prefix: the edge's
     guard holds, its target is reached, and the labels agree through `base`. -/
-theorem StepVia.evt {e σ γ l' ℓ' σ' γ'} {ev : Evt} {k : Proc} (hev : e.evt = some ev)
+theorem StepVia.evt {e σ γ l' ℓ' σ' γ'} {evt : Evt} {k : Proc} (hevt : e.evt = some evt)
     (h : StepVia G env N e σ γ l' ⟨ℓ', σ', γ'⟩) :
     guardHolds σ γ e.guard ∧ ℓ' = e.target ∧
-      ∃ l, LocalTr env N ⟨.evtPfx ev k, σ, γ⟩ l ⟨k, σ', γ'⟩ ∧ l.base = l'.base := by
+      ∃ l, LocalTr env N ⟨.evtPfx evt k, σ, γ⟩ l ⟨k, σ', γ'⟩ ∧ l.base = l'.base := by
   cases h with
-  | comp hev' hg =>
-    rw [hev] at hev'; cases hev'; exact ⟨hg, rfl, _, .evtComp, by rw [edgeLabel_base]; rfl⟩
-  | send hev' hg hq hlt =>
-    rw [hev] at hev'; cases hev'; exact ⟨hg, rfl, _, .evtSend hq hlt, by rw [edgeLabel_base]; rfl⟩
-  | loss hev' hg hq hfull =>
-    rw [hev] at hev'; cases hev'; exact ⟨hg, rfl, _, .evtLoss hq hfull, by rw [edgeLabel_base]; rfl⟩
-  | recv hev' hg hq =>
-    rw [hev] at hev'; cases hev'; exact ⟨hg, rfl, _, .evtRecv hq, by rw [edgeLabel_base]; rfl⟩
-  | eps hev' => rw [hev] at hev'; cases hev'
+  | comp hevt' hg =>
+    rw [hevt] at hevt'; cases hevt'; exact ⟨hg, rfl, _, .evtComp, by rw [edgeLabel_base]; rfl⟩
+  | send hevt' hg hq hlt =>
+    rw [hevt] at hevt'; cases hevt'; exact ⟨hg, rfl, _, .evtSend hq hlt, by rw [edgeLabel_base]; rfl⟩
+  | loss hevt' hg hq hfull =>
+    rw [hevt] at hevt'; cases hevt'; exact ⟨hg, rfl, _, .evtLoss hq hfull, by rw [edgeLabel_base]; rfl⟩
+  | recv hevt' hg hq =>
+    rw [hevt] at hevt'; cases hevt'; exact ⟨hg, rfl, _, .evtRecv hq, by rw [edgeLabel_base]; rfl⟩
+  | eps hevt' => rw [hevt] at hevt'; cases hevt'
 
 theorem Silent.via {ℓ ℓ' σ γ} (h : Silent G ℓ ℓ' σ γ) :
     ℓ = ℓ' ∨ ∃ e ∈ G.edges, e.src = ℓ ∧ e.evt = none ∧ guardHolds σ γ e.guard ∧
       Silent G e.target ℓ' σ γ := by
   cases h with
   | refl => exact Or.inl rfl
-  | eps he hev hg hnext => exact Or.inr ⟨_, he, rfl, hev, hg, hnext⟩
+  | eps he hevt hg hnext => exact Or.inr ⟨_, he, rfl, hevt, hg, hnext⟩
 
 end Ccfg
 
@@ -375,11 +375,11 @@ theorem Located.silent_terminated_of {G : Ccfg} {N : ChanId → ℕ} {σ : Local
       ¬ L X → guardHolds σ γ g ∧ terminated N σ γ ρ ∧ Ccfg.Silent G ℓₒ X σ γ)
     (hs : Ccfg.Silent G ℓ X σ γ) (hX : ¬ L X) :
     guardHolds σ γ g ∧ terminated N σ γ ρ ∧ Ccfg.Silent G ℓₒ X σ γ := by
-  rcases hs.via with rfl | ⟨e, he, hsrc, hev, hg, hs'⟩
+  rcases hs.via with rfl | ⟨e, he, hsrc, hevt, hg, hs'⟩
   · rcases h.start_mem hwf with hst | ⟨hsk, rfl, rfl, -⟩
     · exact absurd hst hX
     · exact ⟨trivial, Proc.isSkip_terminated _ hsk, .refl⟩
-  · exact hvia e (hown e he hsrc) hev hg hs' hX
+  · exact hvia e (hown e he hsrc) hevt hg hs' hX
 
 /-- The silent-path lemma, by the first edge: from a term's own edge `e`, an
     event-less one, a silent path to a location outside the footprint goes
@@ -394,73 +394,73 @@ theorem Located.silent_terminated_via {G : Ccfg} {N : ChanId → ℕ} {σ : Loca
   intro env ρ ℓᵢ ℓₒ g E L h
   induction h with
   | skip hne he hL =>
-    intro _ _ e he hev hg hs hX
+    intro _ _ e he hevt hg hs hX
     simp only [List.mem_singleton] at he; subst he
     exact ⟨hg, trivial, hs⟩
   | skip_here _ => intro _ _ e he; simp at he
-  | div _ _ _ _ _ _ => intro _ _ e he hev; simp only [List.mem_singleton] at he; subst he; simp at hev
+  | div _ _ _ _ _ _ => intro _ _ e he hevt; simp only [List.mem_singleton] at he; subst he; simp at hevt
   | rvar => intro hwf; exact (show False from hwf.recG).elim
-  | evtPfx_skip _ _ _ _ => intro _ _ e he hev; simp only [List.mem_singleton] at he; subst he; simp at hev
-  | evtPfx_rvar _ _ _ _ => intro _ _ e he hev; simp only [List.mem_singleton] at he; subst he; simp at hev
-  | evtPfx _ _ _ _ _ => intro _ _ e he hev; simp only [List.mem_singleton] at he; subst he; simp at hev
+  | evtPfx_skip _ _ _ _ => intro _ _ e he hevt; simp only [List.mem_singleton] at he; subst he; simp at hevt
+  | evtPfx_rvar _ _ _ _ => intro _ _ e he hevt; simp only [List.mem_singleton] at he; subst he; simp at hevt
+  | evtPfx _ _ _ _ _ => intro _ _ e he hevt; simp only [List.mem_singleton] at he; subst he; simp at hevt
   | eps hne he hk hown hL ih =>
-    intro hwf hcap e he' hev hg hs hX
+    intro hwf hcap e he' hevt hg hs hX
     simp only [List.mem_singleton] at he'; subst he'
     obtain ⟨-, ht, hs'⟩ := hk.silent_terminated_of hown hwf.choices (ih hwf hcap) hs
       (fun h => hX ((hL _).mpr (Or.inr h)))
     exact ⟨hg, ht, hs'⟩
   | @guard _ b ρ _ _ g _ _ _ ih =>
-    intro hwf hcap e he hev hg hs hX
-    obtain ⟨hpg, ht, hs'⟩ := ih hwf.guard_body hcap e he hev hg hs hX
+    intro hwf hcap e he hevt hg hs hX
+    obtain ⟨hpg, ht, hs'⟩ := ih hwf.guard_body hcap e he hevt hg hs hX
     obtain ⟨hg', hb⟩ := (guardHolds_pendGuard g b).mp hpg
     refine ⟨hg', ?_, hs'⟩
     rw [terminated]; exact ⟨hb, ht⟩
   | @extChoice _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ hL ih₁ ih₂ =>
-    intro hwf hcap e he hev hg hs hX
+    intro hwf hcap e he hevt hg hs hX
     have hb : branchWf ρ₁ ∧ branchWf ρ₂ := hwf.choices.elim (fun h => ⟨h.1, h.2.1⟩) id
     rcases List.mem_append.mp he with he | he
-    · obtain ⟨-, ht, -⟩ := ih₁ hwf.choice_left hcap e he hev hg hs (fun h => hX ((hL _).mpr (Or.inl h)))
+    · obtain ⟨-, ht, -⟩ := ih₁ hwf.choice_left hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inl h)))
       exact absurd ht (branchWf_not_terminated ρ₁ hb.1)
-    · obtain ⟨-, ht, -⟩ := ih₂ hwf.choice_right hcap e he hev hg hs (fun h => hX ((hL _).mpr (Or.inr h)))
+    · obtain ⟨-, ht, -⟩ := ih₂ hwf.choice_right hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inr h)))
       exact absurd ht (branchWf_not_terminated ρ₂ hb.2)
   | @default _ ρ₁ ρ₂ ρ_d _ _ g _ _ _ _ _ _ _ _ _ _ _ hL ih₁ ih₂ ih_d =>
-    intro hwf hcap e he hev hg hs hX
+    intro hwf hcap e he hevt hg hs hX
     obtain ⟨hb₁, hb₂, -, hwd⟩ := hwf.default_choices
     rcases List.mem_append.mp he with he | he
     · rcases List.mem_append.mp he with he | he
-      · obtain ⟨-, ht, -⟩ := ih₁ hwf.default_left hcap e he hev hg hs
+      · obtain ⟨-, ht, -⟩ := ih₁ hwf.default_left hcap e he hevt hg hs
           (fun h => hX ((hL _).mpr (Or.inl h)))
         exact absurd ht (branchWf_not_terminated ρ₁ hb₁)
-      · obtain ⟨-, ht, -⟩ := ih₂ hwf.default_right hcap e he hev hg hs
+      · obtain ⟨-, ht, -⟩ := ih₂ hwf.default_right hcap e he hevt hg hs
           (fun h => hX ((hL _).mpr (Or.inr (Or.inl h))))
         exact absurd ht (branchWf_not_terminated ρ₂ hb₂)
-    · obtain ⟨hpg, ht, hs'⟩ := ih_d hwf.default_arm hcap e he hev hg hs
+    · obtain ⟨hpg, ht, hs'⟩ := ih_d hwf.default_arm hcap e he hevt hg hs
         (fun h => hX ((hL _).mpr (Or.inr (Or.inr h))))
       obtain ⟨hg', hd⟩ := (guardHolds_pendGuard g _).mp hpg
       obtain ⟨h₁, h₂⟩ := (default_fallthrough_iff hb₁ hb₂ hwf.defaults.1 hcap).mp hd
       refine ⟨hg', ?_, hs'⟩
       rw [terminated]; exact ⟨h₁, h₂, ht⟩
   | @seq _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ _ _ h₂ hown _ hL ih₁ ih₂ =>
-    intro hwf hcap e he hev hg hs hX
-    obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left hcap e he hev hg hs (fun h => hX ((hL _).mpr (Or.inl h)))
+    intro hwf hcap e he hevt hg hs hX
+    obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inl h)))
     obtain ⟨-, ht₂, hs₂⟩ := h₂.silent_terminated_of hown (Or.inl hwf.seq_choices.2)
       (ih₂ hwf.seq_right hcap) hs₁ (fun h => hX ((hL _).mpr (Or.inr h)))
     refine ⟨hg', ?_, hs₂⟩
     rw [terminated]; exact ⟨ht₁, ht₂⟩
   | @seq_skipL _ ρ₁ ρ₂ _ _ _ _ _ hsk _ ih₂ =>
-    intro hwf hcap e he hev hg hs hX
-    obtain ⟨hg', ht₂, hs₂⟩ := ih₂ hwf.seq_right hcap e he hev hg hs hX
+    intro hwf hcap e he hevt hg hs hX
+    obtain ⟨hg', ht₂, hs₂⟩ := ih₂ hwf.seq_right hcap e he hevt hg hs hX
     refine ⟨hg', ?_, hs₂⟩
     rw [terminated]; exact ⟨Proc.isSkip_terminated _ hsk, ht₂⟩
   | @seq_skipR _ ρ₁ ρ₂ _ _ _ _ _ hsk _ ih₁ =>
-    intro hwf hcap e he hev hg hs hX
-    obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left hcap e he hev hg hs hX
+    intro hwf hcap e he hevt hg hs hX
+    obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left hcap e he hevt hg hs hX
     refine ⟨hg', ?_, hs₁⟩
     rw [terminated]; exact ⟨ht₁, Proc.isSkip_terminated _ hsk⟩
   | seq_rvar => intro hwf; exact (show False from hwf.recG.2).elim
   | @mu _ y ρ _ _ _ _ _ _ ih =>
-    intro hwf hcap e he hev hg hs hX
-    obtain ⟨-, ht, hs'⟩ := ih hwf.mu_body hcap e he hev hg hs hX
+    intro hwf hcap e he hevt hg hs hX
+    obtain ⟨-, ht, hs'⟩ := ih hwf.mu_body hcap e he hevt hg hs hX
     refine ⟨trivial, ?_, hs'⟩
     rw [terminated]; exact ht
 
@@ -520,26 +520,26 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     intro _ _ _ e he hst
     simp only [List.mem_singleton] at he; subst he
     cases hst with
-    | eps hev hg hnext => exact ⟨hg, Or.inr ⟨trivial, hnext⟩⟩
-    | comp hev => simp at hev
-    | send hev => simp at hev
-    | loss hev => simp at hev
-    | recv hev => simp at hev
+    | eps hevt hg hnext => exact ⟨hg, Or.inr ⟨trivial, hnext⟩⟩
+    | comp hevt => simp at hevt
+    | send hevt => simp at hevt
+    | loss hevt => simp at hevt
+    | recv hevt => simp at hevt
   | skip_here _ => intro _ _ _ e he; simp at he
   | @div _ ℓᵢ ℓₒ g ℓ_h L hne hne' he hl hown hL =>
     intro _ _ _ e he hst
     simp only [List.mem_singleton] at he; subst he
     cases hst with
-    | comp hev hg =>
-      simp only [hangEvt, Option.some.injEq, Evt.comp.injEq] at hev
-      obtain ⟨rfl, rfl⟩ := hev
+    | comp hevt hg =>
+      simp only [hangEvt, Option.some.injEq, Evt.comp.injEq] at hevt
+      obtain ⟨rfl, rfl⟩ := hevt
       refine ⟨hg, Or.inl ⟨.div, _, .divStep, by rw [edgeLabel_base]; rfl, Or.inl
         ⟨_, fun ℓ => ℓ = ℓ_h, .div hne' hne' hl hl hown (fun _ => by simp), ?_, Or.inl ⟨hown, rfl⟩⟩⟩⟩
       rintro ℓ rfl; exact (hL _).mpr (Or.inr rfl)
-    | send hev => simp [hangEvt] at hev
-    | loss hev => simp [hangEvt] at hev
-    | recv hev => simp [hangEvt] at hev
-    | eps hev => simp at hev
+    | send hevt => simp [hangEvt] at hevt
+    | loss hevt => simp [hangEvt] at hevt
+    | recv hevt => simp [hangEvt] at hevt
+    | eps hevt => simp at hevt
   | rvar => intro _ hwf; exact (show False from hwf.recG).elim
   | @evtPfx_skip _ _ k _ _ _ _ hs hne he hL =>
     intro _ _ _ e he hst
@@ -566,17 +566,17 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     intro _ hwf hcap e he hst
     simp only [List.mem_singleton] at he; subst he
     cases hst with
-    | eps hev hg hnext =>
+    | eps hevt hg hnext =>
       obtain ⟨e', he', hsrc, hvia⟩ := hnext.via
       obtain ⟨-, hres⟩ := ih (Or.inl hown) hwf hcap e' (hown e' he' hsrc) hvia
       refine ⟨hg, ?_⟩
       rcases hres with ⟨ρ', l, hstep, hb, hr⟩ | ⟨ht, hstep⟩
       · exact Or.inl ⟨ρ', l, hstep, hb, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
       · exact Or.inr ⟨ht, hstep⟩
-    | comp hev => simp at hev
-    | send hev => simp at hev
-    | loss hev => simp at hev
-    | recv hev => simp at hev
+    | comp hevt => simp at hevt
+    | send hevt => simp at hevt
+    | loss hevt => simp at hevt
+    | recv hevt => simp at hevt
   | @guard _ b ρ _ _ g _ _ _ ih =>
     intro _ hwf hcap e he hst
     obtain ⟨hpg, hres⟩ := ih (Or.inr (Or.inr (by cases g <;> simp [pendGuard]))) hwf.guard_body hcap
