@@ -4,6 +4,7 @@ import CoreFi.Declaration
 import CoreFi.Context
 import CoreFi.Llts
 import CoreFi.SyncOffers
+import CoreFi.WaitsOn
 import CoreFi.GlobalState
 import CoreFi.Microkit.Scheduler
 import CoreFi.Glts
@@ -22,6 +23,7 @@ import CoreFi.Metatheory.DeterminismGlobal
 import CoreFi.Metatheory.DeterminismWf
 import CoreFi.Metatheory.SyncDeterminismWf
 import CoreFi.Metatheory.SubjectReduction
+import CoreFi.Metatheory.Offers
 import CoreFi.Metatheory.DeadlockFree
 import CoreFi.Microkit.BootSound
 import CoreFi.Microkit.Park
@@ -62,8 +64,9 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Util`   | —             | Type aliases: Val = String, Var                 |
 | `CoreFi/Syntax` | §4            | Deep Expr/BExpr, Evt, Proc, Chan (capacity), Program; guardedness |
 | `CoreFi/Llts`   | §5.3          | Local state ⟨ρ, σ, γ⟩; Λ^p with guarded labels; Table 1 effect; Table 2 rules |
-| `CoreFi/GlobalState` | §Global Composition (def:global-store) | The global configuration ⟨(ρ_p,σ_p)_p, Γ⟩ (Γ-as-view, G-Coh by construction); `setLocalFrom` and the write-back algebra; `initGlobalState` |
-| `CoreFi/Microkit/Scheduler` | §Global Composition (MK-Restart, G₀) | MicroKit's scheduler, as definitions. MK-Restart: `bodyOf`, `GlobalState.invocation` (a terminated residual restarts as the fresh body, folded into the next step), `invocationState`. MK-Init: `emptyBuffers`, `InitRun` (a constructor's llts run to a terminated residual), `BootFrom`/`Boot` in `bootOrder` (by priority) |
+| `CoreFi/WaitsOn` | §5.3 | The offers at a term's enabled frontier, by `canStep`'s descent: receive-offers (`waitsOn`) and send-offers (`waitsOnSend`); an offer with its buffer premise met is a step, and an offer is a mention |
+| `CoreFi/GlobalState` | §Global Composition (def:global-store) | The global configuration ⟨(ρ_p,σ_p)_p, Γ⟩ (Γ-as-view, G-Coh by construction), with the protected procedure calls each PD's thread is in (`Frame`, `calls`; empty until G-Sync is a call); `setLocalFrom` and the write-back algebra; `initGlobalState` |
+| `CoreFi/Microkit/Scheduler` | §Global Composition (MK-Restart, G₀) | MicroKit's scheduler, as definitions. The entry points' bodies (`bodyOf`, `initOf`, `protectedOf`). MK-Restart: `GlobalState.invocation` (a terminated residual restarts as the fresh body, folded into the next step), `invocationState`. MK-Init: `emptyBuffers`, `InitRun` (a constructor's llts run to a terminated residual), `BootFrom`/`Boot` in `bootOrder` (by priority) |
 | `CoreFi/Glts`   | §Global Composition | The glts ζ = \|\|\|ₚ llts_p over `GlobalState`: `GlobalLabel` with `comp p a`; `Ileave` (`liftLabel`) + `G-Sync` over invocations (`Microkit/Scheduler`) |
 | `CoreFi/Ccfg`   | §Unification (Ccfg table) | Ccfg `(ℓ₀, X, E)`: head, exits, edges `(ℓ, g, e, ℓ')`; interpretation `Ccfg.Step` over ⟨ℓ, σ, γ⟩ (one invocation), `AtExit`, `Step.fires` |
 | `CoreFi/Ccfg/Flatten` | §Unification (Ccfg table) | `Proc.flatten` per the table (guards pend onto the next edge, default as an event-less edge, tail `X` as a back-edge, a prefix or `;` joins a skip-like continuation or operand and a tail variable); `Proc.flatten_silent_guarded` (every silent edge carries a guard); `Orchestration.notifiedCcfg`/`initCcfg` |
@@ -86,6 +89,7 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Metatheory/SyncDeterminismWf` | thm:determinism (offers) | the sync clause along runs; `sendOffer_det_wf`/`recvOffer_det_wf`; `DetInv` (bundle + sync clause of every residual, `DetInv.invocation`) |
 | `CoreFi/Metatheory/DeterminismGlobal` | thm:determinism | routing, `UndeclaredSkip`; `global_det_comp/send/recv/sync`, `global_det`, `determinism` from `WellFormed` alone |
 | `CoreFi/Metatheory/SubjectReduction` | — | `LocalWf` bundle (closed ∧ allMuGuarded ∧ musClosed ∧ choicesWf) preserved by every local step |
+| `CoreFi/Metatheory/Offers` | — | Subject reduction for offers (`localWf_sendOffer'`, `localWf_recvOffer'`), and mentions only shrink along a step or an offer (`localTr_mentions_back`, `sendOffer_mentions_back`, `recvOffer_mentions_back`) |
 | `CoreFi/Metatheory/DeadlockFree` | thm:deadlock-freedom | blocked trichotomy (canStep ∨ terminated ∨ waitsOn ∨ waitsOnSend); bundle + mention invariants of every residual (`DFInv`), carried to the invocation (`DFInv.invocation_localWf`, `invocation_waits`); `waitsEnv_of_quiet` core; `deadlock_freedom`/`progress` over `GlobalTr` |
 | `CoreFi/Ring/Arithmetic` | — (fic's runtime ring) | The ring's indices mod `2N` against Lamport's unbounded counters: `len` is the count (`len_mod`, with the empty and full tests), `advance` the counter's `+ 1` (`advance_mod`), `slotIdx` the counter mod `N` (`slotIdx_mod`) |
 | `CoreFi/Ring/Queue` | rules Send, Loss, Recv, as the ring's specification | `queueLTS`: a FIFO queue of at most `N` values, its steps Send, Loss, Recv and a receive that finds nothing (`Op`, with `τ` for the implementation); `QueueTr.det`, `send_or_loss`, `not_send_and_loss`, `send_iff`, `loss_iff`, `recv_iff`, `empty_iff`; `queue_bounded`; `fifo`, `fifo_empty` (what went in is what came out, in order, then what is held) |
