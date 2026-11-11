@@ -25,6 +25,8 @@ import CoreFi.Metatheory.SubjectReduction
 import CoreFi.Metatheory.DeadlockFree
 import CoreFi.Microkit.BootSound
 import CoreFi.Microkit.Park
+import CoreFi.Microkit.ParkWf
+import CoreFi.Microkit.ParkSound
 import CoreFi.Ring.Arithmetic
 import CoreFi.Ring.Queue
 import CoreFi.Ring.Ends
@@ -74,7 +76,9 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
 | `CoreFi/Microkit/Entry` | §4 Entry Points | MicroKit's entry points: `recvHeaded` notified bodies, `Proc.straight`, environment-sourced channels (`Program.envChan`, `ChanEndpointsWf`) |
 | `CoreFi/Microkit/BootSound` | §Global Composition (G₀), §4 Entry Points | The boot is sound, what is proved of MK-Init (`Microkit/Scheduler`): `InitWf` (receive-free, sync-free, straight-line `init`); distinct priorities fix the boot order (`InitWf.bootOrder_unique`); `Boot.invariants`; `deadlock_freedom_boot`, `determinism_boot`; `straight_mtr_length` (a constructor's runs are bounded by its size) |
-| `CoreFi/Microkit/Park` | — (MicroKit's notifications) | The glts with `awake`, `signalled` and `pend`: Ileave for an awake PD (a send that goes in claims the receiver's request), G-Sync, **MK-Park** and **MK-Wake** (`ParkTr`, `parkLTS`); `ParkTr.forget` (a visible step is the glts's, a `τ` step changes nothing); `NoLostWakeup` kept by every step given `ParkWf` (`ParkTr.noLostWakeup`, `noLostWakeup_run`), so a parked PD that can step can be woken (`NoLostWakeup.wake`); `ParkStable` holds at a head of unguarded receives (`parkStable_of_skip`); `waits_receiver` |
+| `CoreFi/Microkit/Park` | — (MicroKit's notifications) | The glts with `awake`, `signalled` and `pend` (`ParkState`): Ileave for an awake PD (a send that goes in notifies if a signal was requested), **MK-Park** and **MK-Wake** (`ParkTr`, `parkLTS`); `ParkTr.forget` (a visible step is the glts's, a `τ` step changes nothing); the state after the boot (`ParkState.boot`). G-Sync waits for the protected entry point |
+| `CoreFi/Microkit/ParkWf` | — | What the park asks of a configuration (`ParkWf`): `ParkStable` (a parked PD is enabled only by a value on a channel it waits on), and waiting only on channels it receives on; met at a head of unguarded receives (`RecvChoice`, `parkStable_of_skip`, `value_of_skip`) and in a well-formed system (`waits_receiver`) |
+| `CoreFi/Microkit/ParkSound` | — | The park is sound: `NoLostWakeup` holds after the boot (`NoLostWakeup.boot`) and every step keeps it given `ParkWf` (`ParkTr.noLostWakeup`, `noLostWakeup_run`), so a parked PD that can step can be woken (`NoLostWakeup.wake`) |
 | `CoreFi/WellFormed` | def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)) with the `default` clause (`DefaultsLocal`: local heads under `default`, giving `defaultSyncFree` and `Proc.defaultRecvFree`); grammar (`Proc.grammatical`: closed, guarded, tail-recursive); `WellFormed` bundle |
 | `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
 | `CoreFi/Metatheory/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every `GlobalTr` rule (`preservation`, `invariants_reachable`) |
