@@ -1,4 +1,5 @@
 import Cslib.Foundations.Semantics.LTS.Basic
+import Cslib.Foundations.Semantics.LTS.HasTau
 
 /-!
 # The queue a ring implements

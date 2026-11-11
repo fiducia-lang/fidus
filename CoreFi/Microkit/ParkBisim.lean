@@ -12,7 +12,7 @@ MicroKit's notifications (`Park.lean`) and the glts are weakly bisimilar.
   most one wake. This is where no lost wake-up is used.
 * `park_isWeakBisimulation`: on the two systems side by side (`parkSumLTS`),
   a machine state and its glts configuration are related by a weak
-  bisimulation (cslib's `IsWeakBisimulation`). `ParkTr.forget` is the other
+  bisimulation (cslib's `IsHomWeakBisimulation`). `ParkTr.forget` is the other
   direction.
 * `boot_weakBisimilar`: so the machine after the boot is weakly bisimilar to
   the glts from the booted configuration.
@@ -88,8 +88,8 @@ def ParkRel (prog : Program) : ParkState ⊕ GlobalState → ParkState ⊕ Globa
     fragment: parks and wakes are the only internal steps, and they change
     nothing observable. -/
 theorem park_isWeakBisimulation (hwf : WellFormed prog) (hasync : prog.asyncOnly) :
-    (parkSumLTS prog env).IsWeakBisimulation (ParkRel prog) := by
-  apply SWBisimulation.toWeakBisimulation
+    LTS.IsHomWeakBisimulation (parkSumLTS prog env) (ParkRel prog) := by
+  apply LTS.IsSWBisimulation.isWeakBisimulation
   intro x y hr μ
   match x, y, hr with
   | .inl m, .inr _, ⟨rfl, hinv, inv⟩ =>
@@ -102,7 +102,7 @@ theorem park_isWeakBisimulation (hwf : WellFormed prog) (hasync : prog.asyncOnly
         have hrel : ParkInv prog m' ∧ NoLostWakeup prog m' :=
           ⟨htr'.parkInv hwf hasync hinv, htr'.noLostWakeup (hinv.parkWf hwf) inv⟩
         rcases htr'.forget hinv.nocalls with ⟨α, rfl, hglobal⟩ | ⟨rfl, hgs⟩
-        · exact ⟨.inr m'.gs, LTS.STr.single _ hglobal, rfl, hrel⟩
+        · exact ⟨.inr m'.gs, LTS.STr.single hglobal, rfl, hrel⟩
         · exact ⟨.inr m.gs, LTS.STr.refl, hgs, hrel⟩
     · -- A step of the glts: the machine's, after at most one wake.
       intro y' htr
@@ -112,16 +112,16 @@ theorem park_isWeakBisimulation (hwf : WellFormed prog) (hasync : prog.asyncOnly
           ParkTr.of_globalTr hwf hasync (show GlobalTr prog env m.gs α gs' from htr) hinv inv
         refine ⟨.inl m', ?_, hgs, hinv', inv'⟩
         rcases hwake with rfl | hwake
-        · exact LTS.STr.single _ hstep
+        · exact LTS.STr.single hstep
         · have h₁ : (parkSumLTS prog env).Tr (.inl m) HasTau.τ (.inl m₁) := hwake
           have h₂ : (parkSumLTS prog env).Tr (.inl m₁) (.vis α) (.inl m') := hstep
-          exact LTS.STr.comp _ (LTS.STr.single _ h₁) (LTS.STr.single _ h₂) LTS.STr.refl
+          exact LTS.STr.comp (LTS.STr.single h₁) (LTS.STr.single h₂) LTS.STr.refl
 
 /-- **The machine after the boot is weakly bisimilar to the glts** from the
     booted configuration. -/
 theorem boot_weakBisimilar (hwf : WellFormed prog) (hasync : prog.asyncOnly)
     {gs₀ : GlobalState} (hboot : Boot prog env gs₀) :
-    (.inl (ParkState.boot gs₀)) ≈[parkSumLTS prog env] (.inr gs₀) :=
+    LTS.HomWeakBisimilarity (parkSumLTS prog env) (.inl (ParkState.boot gs₀)) (.inr gs₀) :=
   ⟨ParkRel prog, ⟨rfl, hboot.parkInv, hboot.noLostWakeup hwf⟩,
     park_isWeakBisimulation hwf hasync⟩
 
