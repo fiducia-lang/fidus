@@ -24,6 +24,7 @@ import CoreFi.Metatheory.DeadlockFree
 import CoreFi.Boot
 import CoreFi.Ring.Arithmetic
 import CoreFi.Ring.Queue
+import CoreFi.Ring.Ends
 
 /-!
 # CoreFi — Lean 4 mechanisation
@@ -75,6 +76,7 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Metatheory/DeadlockFree` | thm:deadlock-freedom | blocked trichotomy (canStep ∨ terminated ∨ waitsOn ∨ waitsOnSend); bundle + mention invariants of every residual (`DFInv`), carried to the invocation (`DFInv.invocation_localWf`, `invocation_waits`); `waitsEnv_of_quiet` core; `deadlock_freedom`/`progress` over `GlobalTr` |
 | `CoreFi/Ring/Arithmetic` | — (fic's runtime ring) | The ring's indices mod `2N` against Lamport's unbounded counters: `len` is the count (`len_mod`, with the empty and full tests), `advance` the counter's `+ 1` (`advance_mod`), `slotIdx` the counter mod `N` (`slotIdx_mod`) |
 | `CoreFi/Ring/Queue` | rules Send, Loss, Recv, as the ring's specification | `queueLTS`: a FIFO queue of at most `N` values, its steps Send, Loss, Recv and a receive that finds nothing (`Op`, with `τ` for the implementation); `QueueTr.det`, `send_or_loss`, `not_send_and_loss`, `recv_iff`, `empty_iff`; `queue_bounded`; `fifo`, `fifo_empty` (what went in is what came out, in order, then what is held) |
+| `CoreFi/Ring/Ends` | — (fic's runtime ring) | `endsLTS`: the ring's sender and receiver, one step per access to shared memory, interleaved under any scheduler (`fi_send`, `fi_recv`, park, wake, run), with ghost counters; `Tracks` (the indices are Lamport's counters mod `2N`, `EndsTr.tracks`); `EndsTr.empty_asked` (a receive that finds nothing leaves the receiver asking); `Asking` (the signalling protocol, `EndsTr.asking`); `Asking.owes`, `no_lost_wakeup`, `reachable_no_lost_wakeup` |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
