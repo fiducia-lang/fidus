@@ -1,5 +1,5 @@
 import CoreFi.Glts
-import CoreFi.Microkit.Platform
+import CoreFi.Microkit.Entry
 import Mathlib.Data.Finset.Basic
 import Mathlib.Logic.Relation
 
@@ -7,7 +7,7 @@ import Mathlib.Logic.Relation
 # Well-formedness
 
 The paper's `def:well-formed`: three checked conditions, one grammar fact and
-the platform structure of `Microkit/Platform.lean`, bundled as `WellFormed`.
+the platform structure of `Microkit/Entry.lean`, bundled as `WellFormed`.
 
 * **Wf1** (channel engagement): a declared sender's body sends on the
   channel, the receiver's body receives on it, and async capacity is ≥ 1.
@@ -250,7 +250,7 @@ def ChanUsageWf (prog : Program) : Prop :=
 
 /-- A well-formed CoreFi system: Wf1–Wf3 with the default clause, the
     grammar fact, the declaration facts, and the MicroKit platform structure
-    (`Microkit/Platform.lean`). Capacities come from the declarations
+    (`Microkit/Entry.lean`). Capacities come from the declarations
     (`prog.capacity`). -/
 structure WellFormed (prog : Program) : Prop where
   wf1 : Wf1 prog
@@ -260,7 +260,7 @@ structure WellFormed (prog : Program) : Prop where
   /-- Every notified body is in the image of the surface grammar. -/
   notifiedGrammatical : prog.allPDs fun pd => pd.notifiedBody.grammatical
   chanUsage : ChanUsageWf prog
-  -- ── MicroKit (`Microkit/Platform.lean`) ──
+  -- ── MicroKit (`Microkit/Entry.lean`) ──
   recvHeadedBodies : prog.allPDs fun pd => recvHeaded pd.notifiedBody
   chanEp : ChanEndpointsWf prog
 

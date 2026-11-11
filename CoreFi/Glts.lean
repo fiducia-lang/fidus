@@ -1,4 +1,4 @@
-import CoreFi.Microkit.Restart
+import CoreFi.Microkit.Scheduler
 import CoreFi.SyncOffers
 
 /-!
@@ -10,7 +10,7 @@ Composition, Table tab:sos-compose).
 
 The global configuration `⟨ (ρ_p, σ_p)_p , Γ ⟩` and the write-back of a step's
 result are in `GlobalState.lean`. The invocation a PD is in (MK-Restart) is
-MicroKit's, in `Microkit/Restart.lean`; the rules read it (`invocationState`).
+MicroKit's, in `Microkit/Scheduler.lean`; the rules read it (`invocationState`).
 
 ## Rules
 
@@ -149,20 +149,8 @@ theorem globalTr_of_localTr {prog : Program} {env : FnEnv} {gs : GlobalState}
   .ileave h
 
 -- ───────────────────────────────────────────────────────────────────
--- Initial configuration and reachability
+-- Reachability
 -- ───────────────────────────────────────────────────────────────────
-
-/-- Post-constructor local stores, one per PD (the store after `init` runs). -/
-abbrev InitStoreFn := PDId → LocalStore
-
-/-- Initial global configuration: every PD is parked, its residual `Skip`,
-    so its first step is its body's (MK-Restart); the stores are the
-    post-constructor ones and channel buffers start at `Γ₀` (possibly
-    non-empty if constructors enqueue). -/
-def initGlobalState (initStore : InitStoreFn) (Γ₀ : ChanState) : GlobalState where
-  proc  := fun _ => .skip
-  store := initStore
-  chan  := Γ₀
 
 /-- Reachability of `gs` from the initial configuration. -/
 def Reachable (prog : Program) (env : FnEnv) (gs₀ gs : GlobalState) : Prop :=
