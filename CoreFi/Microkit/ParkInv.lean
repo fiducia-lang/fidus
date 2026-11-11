@@ -11,7 +11,8 @@ read no buffer (`GuardsBufFree`):
 
 * the buffer invariant and the deadlock-freedom invariant (`DFInv`);
 * an undeclared PD stays at `Skip`;
-* every residual keeps Wf3's default clause, and its guards read no buffer.
+* every residual keeps Wf3's default clause, and its guards read no buffer;
+* no call is in progress (the machine has no G-Sync yet).
 
 It holds after the boot (`Boot.parkInv`) and every step of the machine keeps
 it (`ParkTr.parkInv`). It gives what the park asks (`ParkInv.parkWf`): every
@@ -35,6 +36,8 @@ structure ParkInv (prog : Program) (gs : GlobalState) : Prop where
   undeclared : ∀ p, p ∉ prog.pds → gs.proc p = .skip
   defaults : ∀ p ∈ prog.pds, defaultHeads (localHead (· ∈ prog.syncChans)) (gs.proc p)
   guards : ∀ p ∈ prog.pds, (gs.proc p).guardsBufFree
+  /-- No call is in progress: the machine has no G-Sync. -/
+  nocalls : ∀ p, gs.calls p = []
 
 /-- An undeclared PD has the body `Skip`. -/
 theorem bodyOf_undeclared {prog : Program} {p : PDId} (hp : p ∉ prog.pds) :
@@ -122,9 +125,10 @@ theorem ileave {env : FnEnv} (hwf : WellFormed prog) (hg : GuardsBufFree prog) {
     cases hstep
   obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
   have hk := h.df.invocation_localWf hwf hp
-  have hglobal : GlobalTr prog env gs (liftLabel p l) (gs.setLocalFrom p sp') := .ileave hstep
+  have hglobal : GlobalTr prog env gs (liftLabel p l) (gs.setLocalFrom p sp') :=
+    .of_invocation h.nocalls hstep
   refine ⟨preservation h.inv hglobal, dfInv_step hwf hglobal h.df, fun q hq => ?_,
-    fun q hq => ?_, fun q hq => ?_⟩
+    fun q hq => ?_, fun q hq => ?_, h.nocalls⟩
   · have hqp : q ≠ p := by rintro rfl; exact hq hp
     rw [gs.setLocalFrom_proc_ne sp' hqp]
     exact h.undeclared q hq
@@ -160,7 +164,8 @@ theorem Boot.parkInv {prog : Program} {env : FnEnv} {gs₀ : GlobalState}
     (hboot : Boot prog env gs₀) : ParkInv prog gs₀ := by
   have hinv := hboot.invariants
   obtain ⟨store, Γ₀, rfl⟩ := hboot.exists_init
-  exact ⟨hinv, dfInv_init prog store Γ₀, fun _ _ => rfl, fun _ _ => trivial, fun _ _ => trivial⟩
+  exact ⟨hinv, dfInv_init prog store Γ₀, fun _ _ => rfl, fun _ _ => trivial, fun _ _ => trivial,
+    fun _ => rfl⟩
 
 /-- **No wake-up is lost at the boot**: every PD is at its head, which is
     receive-headed. -/

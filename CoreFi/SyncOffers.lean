@@ -15,8 +15,9 @@ The Ext-Default/sync tension (an offer does not witness `canStep`) and its
 resolution by Wf3's sync clause are documented in `WellFormed.lean`
 (`defaultSyncFree`) and `Metatheory/SyncDeterminismWf.lean`'s header.
 
-The paper's G-Sync rule fires a synchronous rendezvous `c.v` when the sender's
-term offers `c!e` at its enabled frontier and the receiver's offers `c?x`.
+The paper's G-Sync rule fires the sync event `c.v` when the sender's term
+offers `c!e` at its enabled frontier and the receiver's `protected` body
+offers `c?x` (a protected procedure call, `Microkit/Call.lean`).
 Sync channels have **no buffer entry** — they are `∉ dom(γ)` locally and
 `∉ dom(Γ)` globally — so the llts rules `Send`/`Loss`/`Recv` (whose premises
 demand `γ.lookup c = some q`) can never fire for them: sync events are locally

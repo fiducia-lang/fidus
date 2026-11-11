@@ -4,7 +4,7 @@ import CoreFi.Syntax
 # MicroKit's entry points
 
 What the seL4 MicroKit contract fixes about a protection domain beyond the
-language: its two entry points and the environment's channels. The facts
+language: its three entry points and the environment's channels. The facts
 about `notified` and the channels are fields of `WellFormed`
 (`WellFormed.lean`), by construction, not checked conditions; the facts about
 `init` stay with the boot (`InitWf`, `BootSound.lean`), which alone concerns them.
@@ -16,6 +16,12 @@ about `notified` and the channels are fields of `WellFormed`
 * `notified` is the kernel's dispatch: its body is receive-headed, and the
   kernel re-invokes it once an invocation has ended (MK-Restart,
   `GlobalState.invocation` in `Scheduler.lean`).
+* `protected` answers a protected procedure call: a send on a sync channel
+  invokes the receiver's `protected`, and the sender waits until it returns
+  (`Microkit/Call.lean`). Its body is `Skip`, or receive-headed with no
+  receive after its head (`recvAtHead`): it runs to completion, as its
+  caller waits while it runs. A sync channel is received there and nowhere
+  else.
 * A channel whose sender is not a PD is the environment's, an interrupt;
   every receiver is a PD.
 -/
@@ -56,6 +62,15 @@ def recvHeaded : Proc → Prop
   | .extChoice ρ₁ ρ₂      => recvHeaded ρ₁ ∧ recvHeaded ρ₂
   | .seq ρ₁ _             => recvHeaded ρ₁
   | .mu _ ρ               => recvHeaded ρ
+  | _                     => False
+
+/-- Receives at the head and nowhere else: receive-headed (`recvHeaded`), and
+    no receive after the head's. A `protected` body runs to completion. -/
+def recvAtHead : Proc → Prop
+  | .evtPfx (.recv _ _) k => ∀ c, ¬ mentionsRecv c k
+  | .extChoice ρ₁ ρ₂      => recvAtHead ρ₁ ∧ recvAtHead ρ₂
+  | .seq ρ₁ ρ₂            => recvAtHead ρ₁ ∧ ∀ c, ¬ mentionsRecv c ρ₂
+  | .mu _ ρ               => recvAtHead ρ
   | _                     => False
 
 end CoreFi

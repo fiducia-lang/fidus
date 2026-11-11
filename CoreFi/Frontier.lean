@@ -9,9 +9,10 @@ seq-left terminated). An offer with its buffer premise met is an enabled
 step (`canStep_of_waitsOn`, `canStep_of_waitsOnSend`), and an offer is a
 syntactic mention (`waitsOn_mentionsRecv`, `waitsOnSend_mentionsSend`).
 
-The module sits below the glts (`Glts.lean` imports it), so that its rules
-can read the offers. Deadlock freedom (`Metatheory/DeadlockFree.lean`) reads
-them as what a quiet PD waits on.
+The module sits below the glts, whose G-Sync reads them
+(`Microkit/Call.lean`): a protected run that is back at a receive is over,
+and a PD that offers a send is not idle. Deadlock freedom
+(`Metatheory/DeadlockFree.lean`) reads them as what a quiet PD waits on.
 -/
 
 namespace CoreFi
