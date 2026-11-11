@@ -33,8 +33,8 @@ theorem mentions_substProc {P : Evt → Prop} {x : Var} {A : Proc} :
   | .rvar y, h => by
       rw [substProc] at h
       by_cases hxy : x == y
-      · rw [if_pos hxy] at h; exact Or.inl h
-      · rw [if_neg hxy, mentions] at h; exact h.elim
+      · rw [ite_eq_left hxy] at h; exact Or.inl h
+      · rw [ite_eq_right hxy, mentions] at h; exact h.elim
   | .seq ρ₁ ρ₂, h => by
       rw [substProc, mentions] at h
       rw [mentions]
@@ -67,8 +67,8 @@ theorem mentions_substProc {P : Evt → Prop} {x : Var} {A : Proc} :
   | .mu y ρ, h => by
       rw [substProc] at h
       by_cases hxy : x == y
-      · rw [if_pos hxy] at h; exact Or.inr h
-      · rw [if_neg hxy, mentions] at h
+      · rw [ite_eq_left hxy] at h; exact Or.inr h
+      · rw [ite_eq_right hxy, mentions] at h
         rw [mentions]
         exact mentions_substProc ρ h
 

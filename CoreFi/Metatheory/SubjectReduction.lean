@@ -72,10 +72,10 @@ theorem Proc.closedIn_substProc {x : Var} {A : Proc} (hA : A.closed) :
   | .skip, _, _ | .div, _, _ => trivial
   | .rvar y, P, hc => by
       by_cases hxy : x == y
-      · simp only [substProc, if_pos hxy]
+      · simp only [substProc, ite_eq_left hxy]
         exact Proc.closedIn_mono (fun z h => h.elim) A
           ((Proc.closed_iff_closedIn A).mp hA)
-      · simp only [substProc, if_neg hxy]
+      · simp only [substProc, ite_eq_right hxy]
         exact hc.resolve_right fun h =>
           hxy (by simpa [beq_iff_eq] using h.symm)
   | .seq ρ₁ ρ₂, P, hc =>
@@ -90,11 +90,11 @@ theorem Proc.closedIn_substProc {x : Var} {A : Proc} (hA : A.closed) :
   | .mu y ρ, P, hc => by
       by_cases hxy : x == y
       · have hxy' : x = y := by simpa [beq_iff_eq] using hxy
-        simp only [substProc, if_pos hxy]
+        simp only [substProc, ite_eq_left hxy]
         exact Proc.closedIn_mono
           (fun z h => h.elim (fun h' => h'.elim Or.inl (fun h'' => Or.inr (hxy' ▸ h''))) Or.inr)
           ρ hc
-      · simp only [substProc, if_neg hxy]
+      · simp only [substProc, ite_eq_right hxy]
         exact Proc.closedIn_substProc hA ρ (fun z => P z ∨ z = y)
           (Proc.closedIn_mono
             (fun z h => h.elim (fun h' => h'.elim (fun p => Or.inl (Or.inl p)) Or.inr)
@@ -117,8 +117,8 @@ theorem musClosed_subst {x : Var} {A : Proc} (hA : A.musClosed) :
   | .skip, _ | .div, _ => trivial
   | .rvar y, _ => by
       by_cases hxy : x == y
-      · simp only [substProc, if_pos hxy]; exact hA
-      · simp only [substProc, if_neg hxy]; trivial
+      · simp only [substProc, ite_eq_left hxy]; exact hA
+      · simp only [substProc, ite_eq_right hxy]; trivial
   | .seq ρ₁ ρ₂, h => ⟨musClosed_subst hA ρ₁ h.1, musClosed_subst hA ρ₂ h.2⟩
   | .evtPfx _ k, h => musClosed_subst hA k h
   | .guard _ ρ, h => musClosed_subst hA ρ h
@@ -137,8 +137,8 @@ theorem allMuGuarded_subst {x : Var} {A : Proc} (hA : A.allMuGuarded) :
   | .skip, _, _ | .div, _, _ => trivial
   | .rvar y, _, _ => by
       by_cases hxy : x == y
-      · simp only [substProc, if_pos hxy]; exact hA
-      · simp only [substProc, if_neg hxy]; trivial
+      · simp only [substProc, ite_eq_left hxy]; exact hA
+      · simp only [substProc, ite_eq_right hxy]; trivial
   | .seq ρ₁ ρ₂, hm, hg =>
       ⟨allMuGuarded_subst hA ρ₁ hm.1 hg.1, allMuGuarded_subst hA ρ₂ hm.2 hg.2⟩
   | .evtPfx _ k, hm, hg => allMuGuarded_subst hA k hm hg
@@ -241,8 +241,8 @@ theorem choicesWf_subst {x : Var} {A : Proc} (hA : choicesWf A) (hmA : A.musClos
   | .skip, _, _ | .div, _, _ => trivial
   | .rvar y, _, _ => by
       by_cases hxy : x == y
-      · simp only [substProc, if_pos hxy]; exact hA
-      · simp only [substProc, if_neg hxy]; trivial
+      · simp only [substProc, ite_eq_left hxy]; exact hA
+      · simp only [substProc, ite_eq_right hxy]; trivial
   | .seq ρ₁ ρ₂, hm, hw =>
       ⟨choicesWf_subst hA hmA ρ₁ hm.1 hw.1, choicesWf_subst hA hmA ρ₂ hm.2 hw.2⟩
   | .evtPfx _ k, hm, hw => choicesWf_subst hA hmA k hm hw

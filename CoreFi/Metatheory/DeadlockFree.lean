@@ -256,7 +256,7 @@ theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView
           · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inr (Or.inl hw')⟩))
           · exact Or.inr (Or.inr (Or.inr
               ⟨c, by rw [waitsOnSend]; exact Or.inr (Or.inl hw'), hn⟩))
-      · push_neg at hen
+      · push Not at hen
         have hnc₁ : ¬ canStep N σ γ ρ₁ := branches_disabled ρ₁ hb₁
           (fun pr hpr => hen pr (List.mem_append.mpr (Or.inl hpr)))
         have hnc₂ : ¬ canStep N σ γ ρ₂ := branches_disabled ρ₂ hb₂
@@ -470,7 +470,7 @@ theorem dag_has_sink {α : Type*} [DecidableEq α] {R : α → α → Prop}
     (hacyclic : ∀ x, ¬ Relation.TransGen R x x) :
     ∃ p ∈ S, ∀ q ∈ S, ¬ R p q := by
   by_contra hall
-  push_neg at hall
+  push Not at hall
   choose f hfmem hfR using
     show ∀ p, p ∈ S → ∃ q, q ∈ S ∧ R p q from
       fun p hp => let ⟨q, hq, hr⟩ := hall p hp; ⟨q, hq, hr⟩
