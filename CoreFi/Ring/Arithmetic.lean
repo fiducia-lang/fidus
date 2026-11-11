@@ -8,11 +8,12 @@ single-producer single-consumer queue. Lamport's proof keeps two unbounded
 counters, the number of values ever enqueued `T` and ever dequeued `H`, with
 `H ≤ T ≤ H + N` for a ring of `N` slots; he remarks that the counters may be
 kept "modulo 2m" instead (TOPLAS 1983, p. 205). The code keeps them so: its
-indices `tail` and `head` run mod `2N`.
+indices `tail` and `head` run mod `2N`, by the three functions of
+`filib/src/arithmetic.rs`.
 
 This module turns the remark into a proof. The three functions below have the
-code's shapes (a compare, not a `%`, where the code has one), and each is shown
-to compute on the indices what Lamport's counters give:
+shapes of the code's (a compare, not a `%`, where the code has one), and each is
+shown to compute on the indices what Lamport's counters give:
 
 * `len` is the count `T - H` (`len_mod`), so the code's tests for a full
   and an empty ring are Lamport's (`len_mod_eq_zero`, `len_mod_full`);
@@ -24,15 +25,15 @@ Nothing here depends on the rest of CoreFi.
 
 namespace CoreFi.Ring
 
-/-- The count of values held, `(t - h) mod 2N` by a compare (`Ring::len`). -/
+/-- The count of values held, `(t - h) mod 2N` by a compare (`arithmetic::len`). -/
 def len (N t h : ℕ) : ℕ :=
   if h ≤ t then t - h else t + 2 * N - h
 
-/-- The next index, `(i + 1) mod 2N` by a compare (`Ring::advance`). -/
+/-- The next index, `(i + 1) mod 2N` by a compare (`arithmetic::advance`). -/
 def advance (N i : ℕ) : ℕ :=
   if 2 * N - 1 ≤ i then 0 else i + 1
 
-/-- The slot of an index (`Ring::msg_at`). -/
+/-- The slot of an index, `i mod N` (`arithmetic::slot_idx`, for `Ring::msg_at`). -/
 def slotIdx (N i : ℕ) : ℕ :=
   i % N
 
