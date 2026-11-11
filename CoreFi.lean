@@ -31,6 +31,8 @@ import CoreFi.Microkit.BootSound
 import CoreFi.Microkit.Park
 import CoreFi.Microkit.ParkWf
 import CoreFi.Microkit.ParkSound
+import CoreFi.Microkit.ParkInv
+import CoreFi.Microkit.ParkBisim
 import CoreFi.Ring.Arithmetic
 import CoreFi.Ring.Queue
 import CoreFi.Ring.Ends
@@ -86,6 +88,8 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Microkit/Park` | — (MicroKit's notifications) | The glts with `awake`, `signalled` and `pend` (`ParkState`): Ileave for an awake PD (a send that goes in notifies if a signal was requested), **MK-Park** and **MK-Wake** (`ParkTr`, `parkLTS`); `ParkTr.forget` (a visible step is the glts's, a `τ` step changes nothing); the state after the boot (`ParkState.boot`). The machine has no G-Sync yet, so it is for configurations with no call in progress |
 | `CoreFi/Microkit/ParkWf` | — | What the park asks of a configuration (`ParkWf`): a parked PD is in its event loop (`ended`), is `ParkStable` (enabled only by a value on a channel it waits on), and waits only on channels it receives on (`waits_receiver`, in a well-formed system). The second follows from the first at a receive-headed body (`parkStable_of_skip`, with `recvHeaded_value` and `recvHeaded_waitsOn_iff`) |
 | `CoreFi/Microkit/ParkSound` | — | The park is sound: `NoLostWakeup` holds after the boot (`NoLostWakeup.boot`) and every step keeps it given `ParkWf` (`ParkTr.noLostWakeup`, `noLostWakeup_run`), so a parked PD that can step can be woken (`NoLostWakeup.wake`) |
+| `CoreFi/Microkit/ParkInv` | — | The park's invariant `ParkInv` (buffer invariant, `DFInv`, no run that is over left, undeclared PDs at `Skip`, no call in progress, a parked PD in its event loop), for a well-formed program in the async fragment (`Program.asyncOnly`): a quiet PD is in its event loop (`ParkInv.quiet_skip`); the invariant holds after the boot (`Boot.parkInv`), every step of the machine keeps it (`ParkTr.parkInv`), and it gives `ParkWf` (`ParkInv.parkWf`); `Boot.noLostWakeup`; `park_run` (the invariant and no lost wake-up along a run) |
+| `CoreFi/Microkit/ParkBisim` | — | For such a program: a step of the glts is a step of the machine after at most one wake (`ParkTr.of_globalTr`); the machine and the glts are weakly bisimilar (`park_isWeakBisimulation`, on `parkSumLTS`; `boot_weakBisimilar` from the boot); deadlock freedom carries over (`park_deadlock_freedom`) |
 | `CoreFi/WellFormed` | def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)) with the `default` clause (`DefaultsLocal`: local heads under `default`, giving `defaultSyncFree` and `Proc.defaultRecvFree`); grammar (`Proc.grammatical`: closed, guarded, tail-recursive); the protected side (`ProtectedWf`: the same for a protected body, received sync channels only, at its head only); `WellFormed` bundle |
 | `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
 | `CoreFi/Metatheory/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every `GlobalTr` rule (`preservation`, `invariants_reachable`) |
