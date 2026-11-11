@@ -15,23 +15,21 @@ its callee. So the configuration records, per PD, the calls its thread is in
   (MK-Restart).
 * `runs`: the thread may run. In a call it always may; in none, only while
   its PD serves no call.
-* `returned`: a run is over when its residual has terminated, or is back at
-  a receive. A `protected` that loops back to its head has answered the call.
+* `returned` (`Scheduler.lean`): a run is over when its residual has
+  terminated, or is back at a receive. A `protected` that loops back to its
+  head has answered the call.
 * `idle`: a PD can take a call. Its thread is in no call, it serves none,
   and its `notified` has no step enabled and offers no send.
 * `setRun`, `enter`, `settle`: the write-back of a step, the entry into a
-  callee's `protected`, and the dropping of the runs that are over. Every
-  step of the glts settles, so the innermost frame of a thread is never over
-  (`settle_head`), and a caller's next step is its own: the return has no
-  label.
+  callee's `protected`, and the recording of the runs that are over. Every
+  step of the glts settles: a `notified` residual whose run is over is reset
+  to `Skip`, and the calls whose run is over are dropped. So a residual is
+  `Skip` or its run is on (`settle_proc_settled`), the innermost frame of a
+  thread is never over (`settle_head`), and a caller's next step is its own:
+  the return has no label.
 -/
 
 namespace CoreFi
-
-/-- **A protected run is over** when its residual has terminated, or is back
-    at a receive: a loop back to the head answers the call. -/
-def returned (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) (ρ : Proc) : Prop :=
-  terminated N σ γ ρ ∨ ∃ c, waitsOn N σ γ ρ c
 
 namespace GlobalState
 
@@ -122,9 +120,13 @@ def enter (gs : GlobalState) (p r : PDId) (sr' : LocalState) : GlobalState :=
     calls := Function.update gs.calls p (⟨r, sr'.proc⟩ :: gs.calls p) }
 
 open Classical in
-/-- Drop the runs that are over, on every thread. -/
+/-- **Settle.** Record the runs that are over: a `notified` residual whose
+    run is over is reset to `Skip`, and the calls whose run is over are
+    dropped, on every thread. -/
 noncomputable def settle (prog : Program) (gs : GlobalState) : GlobalState :=
   { gs with
+    proc := fun p =>
+      if returned prog.capacity (gs.store p) gs.chan (gs.proc p) then .skip else gs.proc p
     calls := fun p => (gs.calls p).dropWhile fun f =>
       decide (returned prog.capacity (gs.store f.pd) gs.chan f.proc) }
 
@@ -194,12 +196,39 @@ theorem mem_enter_calls {gs : GlobalState} {p r q : PDId} {sr' : LocalState} {g 
   · rw [Function.update_of_ne hq] at h
     exact .inl h
 
-@[simp] theorem settle_proc (prog : Program) (gs : GlobalState) :
-    (gs.settle prog).proc = gs.proc := rfl
+/-- Settling leaves a residual as it is, or resets it to `Skip`. -/
+theorem settle_proc_cases (prog : Program) (gs : GlobalState) (p : PDId) :
+    (gs.settle prog).proc p = .skip ∨ (gs.settle prog).proc p = gs.proc p := by
+  simp only [settle]
+  split
+  · exact .inl rfl
+  · exact .inr rfl
+
+/-- A PD in its event loop stays there. -/
+theorem settle_proc_of_skip {prog : Program} {gs : GlobalState} {p : PDId}
+    (h : gs.proc p = .skip) : (gs.settle prog).proc p = .skip := by
+  rcases settle_proc_cases prog gs p with h' | h'
+  · exact h'
+  · rw [h', h]
+
+/-- **After settling, a residual is `Skip` or its run is not over.** -/
+theorem settle_proc_settled (prog : Program) (gs : GlobalState) (p : PDId) :
+    (gs.settle prog).proc p = .skip ∨
+      ¬ returned prog.capacity (gs.store p) gs.chan ((gs.settle prog).proc p) := by
+  simp only [settle]
+  split
+  · exact .inl rfl
+  · next h => exact .inr h
+
 @[simp] theorem settle_store (prog : Program) (gs : GlobalState) :
     (gs.settle prog).store = gs.store := rfl
 @[simp] theorem settle_chan (prog : Program) (gs : GlobalState) :
     (gs.settle prog).chan = gs.chan := rfl
+
+/-- A thread in no call is in none after settling. -/
+theorem settle_calls_nil {prog : Program} {gs : GlobalState} {p : PDId}
+    (h : gs.calls p = []) : (gs.settle prog).calls p = [] := by
+  simp [settle, h]
 
 /-- Settling keeps a suffix of each thread's calls: the outer ones. -/
 theorem settle_calls_suffix (prog : Program) (gs : GlobalState) (p : PDId) :
@@ -229,17 +258,6 @@ theorem settle_head {prog : Program} {gs : GlobalState} {p : PDId} {f : Frame}
     ¬ returned prog.capacity (gs.store f.pd) gs.chan f.proc := by
   classical
   simpa using List.dropWhile_head_false _ (gs.calls p) h
-
-/-- With no call anywhere, settling changes nothing. -/
-theorem settle_of_no_calls {prog : Program} {gs : GlobalState} (h : ∀ p, gs.calls p = []) :
-    gs.settle prog = gs := by
-  cases gs with
-  | mk proc store chan calls =>
-    simp only [settle]
-    congr 1
-    funext p
-    have : calls p = [] := h p
-    simp [this]
 
 end GlobalState
 

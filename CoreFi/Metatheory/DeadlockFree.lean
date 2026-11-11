@@ -30,8 +30,9 @@ PDs.
 2. **The invocation** (`DFInv`, `GlobalState.invocation`): at every reachable
    state a declared PD's residual satisfies the `LocalWf` bundle
    (`SubjectReduction`), and so does its invocation — the residual, or the
-   fresh body once the residual has terminated (MK-Restart). An invocation is
-   never `terminated`: a fresh body is receive-headed.
+   fresh body when the PD is in its event loop (MK-Restart). An invocation is
+   never `terminated`: a fresh body is receive-headed, and a run that is over
+   has been reset to `Skip` (`CallInv.settledProc`).
 3. **Channel-mention invariant** (`MentionsBounded`): runtime processes
    mention only channels their declared body mentions, so a wait certifies
    declaredness (`ChanUsageWf`) and the channel's kind is read off the buffer
@@ -340,15 +341,18 @@ theorem DFInv.invocation_mentionsBounded {prog : Program} {gs : GlobalState}
   · exact ⟨fun _ h => h, fun _ h => h⟩
   · exact (hdf p hp).2
 
-/-- A declared PD's invocation is never `terminated`: a terminated residual
-    restarts, and the fresh body is receive-headed. -/
+/-- A declared PD's invocation is never `terminated`: in its event loop it
+    is the fresh body, which is receive-headed; in a run, the run is on
+    (`CallInv.settledProc`). -/
 theorem WellFormed.invocation_not_terminated {prog : Program} {gs : GlobalState}
-    (hwf : WellFormed prog) {p : PDId} (hp : p ∈ prog.pds) :
+    (hwf : WellFormed prog) {p : PDId} (hp : p ∈ prog.pds)
+    (hs : gs.proc p = .skip ∨ ¬ returned prog.capacity (gs.store p) gs.chan (gs.proc p)) :
     ¬ terminated prog.capacity (gs.store p) gs.chan (gs.invocation prog p) := by
   obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
-  refine gs.invocation_not_terminated ?_
-  rw [bodyOf_eq hpd]
-  exact recvHeaded_not_terminated _ (hwf.recvHeadedBodies p pd hpd)
+  rcases gs.invocation_cases prog p with ⟨-, h⟩ | ⟨hne, h⟩ <;> rw [h]
+  · rw [bodyOf_eq hpd]
+    exact recvHeaded_not_terminated _ (hwf.recvHeadedBodies p pd hpd)
+  · exact fun ht => hs.elim hne (fun hnr => hnr (Or.inl ht))
 
 /-- A `canStep`-enabled invocation has an actual local step (agreement,
     `localTr_of_canStep`, which needs the bundle). -/
@@ -365,6 +369,7 @@ theorem DFInv.invocation_localTr_of_canStep {prog : Program} {env : FnEnv} {gs :
     is). -/
 theorem DFInv.invocation_waits {prog : Program} {gs : GlobalState}
     (hwf : WellFormed prog) (hdf : DFInv prog gs) {p : PDId} (hp : p ∈ prog.pds)
+    (hs : gs.proc p = .skip ∨ ¬ returned prog.capacity (gs.store p) gs.chan (gs.proc p))
     (hnc : ¬ canStep prog.capacity (gs.store p) gs.chan (gs.invocation prog p))
     (hsb : ∀ c, mentionsSend c (gs.invocation prog p) →
       (∃ q, gs.chan.lookup c = some q ∧ q.length ≤ prog.capacity c) ∨
@@ -376,7 +381,7 @@ theorem DFInv.invocation_waits {prog : Program} {gs : GlobalState}
   rcases blocked_trichotomy _ (recGuarded_of_closed_allMuGuarded _ hk.1 hk.2.1) hk.2.2.2 hsb
       with hc | ht | ⟨c, hw⟩ | ⟨c, hw, hn⟩
   · exact absurd hc hnc
-  · exact absurd ht (hwf.invocation_not_terminated hp)
+  · exact absurd ht (hwf.invocation_not_terminated hp hs)
   · exact Or.inl ⟨c, hw⟩
   · exact Or.inr ⟨c, hw, hn⟩
 
@@ -384,15 +389,24 @@ theorem DFInv.invocation_waits {prog : Program} {gs : GlobalState}
     of a PD's own invocation moves its residual, which keeps the bundle
     (`localWf_step`, `localWf_sendOffer'`) and mentions no more
     (`localTr_mentions_back`, `sendOffer_mentions_back`). A step inside a
-    call, the entry into a callee and settling leave every residual as it
-    is. -/
+    call and the entry into a callee leave every residual as it is, and
+    settling resets some to `Skip`. -/
 theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} (hwf : WellFormed prog)
     (h : GlobalTr prog env gs α gs') (hdf : DFInv prog gs) : DFInv prog gs' := by
+  -- Settling leaves a residual as it is or resets it to `Skip`, which has the
+  -- bundle and mentions nothing.
+  have hsettle : ∀ (gs₁ : GlobalState) (q : PDId),
+      LocalWf (gs₁.proc q) ∧ MentionsBounded prog q (gs₁.proc q) →
+      LocalWf ((gs₁.settle prog).proc q) ∧ MentionsBounded prog q ((gs₁.settle prog).proc q) := by
+    intro gs₁ q hq
+    rcases GlobalState.settle_proc_cases prog gs₁ q with h | h <;> rw [h]
+    · exact ⟨⟨trivial, trivial, trivial, trivial⟩, fun _ h => h.elim, fun _ h => h.elim⟩
+    · exact hq
   cases h with
   | @ileave p₀ l sp' gs hruns hloc =>
       intro q hq
-      show LocalWf ((gs.setRun p₀ sp').proc q) ∧ MentionsBounded prog q ((gs.setRun p₀ sp').proc q)
+      refine hsettle _ q ?_
       cases hc : gs.calls p₀ with
       | cons f rest => rw [GlobalState.setRun_proc_of_cons hc]; exact hdf q hq
       | nil =>
@@ -409,6 +423,7 @@ theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
           exact hdf q hq
   | @gSync c ch v p₀ ss' sr' gs hch hkind hΓ hne hruns hsender hidle hs hr =>
       intro q hq
+      refine hsettle _ q ?_
       show LocalWf ((gs.setRun p₀ ss').proc q) ∧ MentionsBounded prog q ((gs.setRun p₀ ss').proc q)
       cases hc : gs.calls p₀ with
       | cons f rest => rw [GlobalState.setRun_proc_of_cons hc]; exact hdf q hq
@@ -605,7 +620,8 @@ theorem waitsEnv_of_stuck {prog : Program} {gs : GlobalState}
         exact ⟨g.pd, (hcall.frames p g hg).1, dependsOn_of_syncEdge he⟩
       | nil =>
         have hq := hquiet p hp hc hserv
-        rcases hdf.invocation_waits hwf hp hq (send_bound hinv (hdf.invocation_sends hwf hp))
+        rcases hdf.invocation_waits hwf hp (hcall.settledProc p) hq
+            (send_bound hinv (hdf.invocation_sends hwf hp))
             with ⟨c, hw⟩ | ⟨c, hw, hn⟩
         · -- A receive with no message: its sender, unless it is the environment.
           obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp

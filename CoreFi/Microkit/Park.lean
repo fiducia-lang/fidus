@@ -14,7 +14,7 @@ are those of `Ring/Ends.lean`, which are sDDF's.
 
 | Rule | Step | What it does |
 |---|---|---|
-| Ileave | the glts's | for a PD that is awake; a send that goes in sets `signalled`, and raises `pend` if a signal was requested |
+| Ileave | the glts's | for a PD that is awake; a send that goes in sets `signalled`, and raises `pend` if a signal was requested; a run that is over is recorded, as in the glts (`settle`) |
 | **MK-Park** | `τ` | an awake PD with no step enabled returns to the kernel, and requests a signal on every channel it waits on |
 | **MK-Wake** | `τ` | a parked PD with a notification pending on a channel it is the receiver of runs again; the notification is cleared |
 
@@ -90,7 +90,7 @@ inductive ParkTr (prog : Program) (env : FnEnv) : ParkState → ParkLabel → Pa
       (h : LocalTr env prog.capacity (m.gs.invocationState prog p) l sp') :
       ParkTr prog env m (.vis (liftLabel p l))
         { m with
-          gs := m.gs.setLocalFrom p sp'
+          gs := (m.gs.setLocalFrom p sp').settle prog
           signalled := signalledAfter m.signalled (sendsIn prog.capacity m.gs.chan l.base)
           pend := pendAfter m.signalled m.pend (sendsIn prog.capacity m.gs.chan l.base) }
   /-- **MK-Park.** An awake PD with no step enabled returns to the kernel,
