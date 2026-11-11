@@ -295,13 +295,20 @@ structure WellFormed (prog : Program) : Prop where
   notifiedGrammatical : prog.allPDs fun pd => pd.notifiedBody.grammatical
   chanUsage : ChanUsageWf prog
   -- ── MicroKit (`Microkit/Entry.lean`) ──
-  recvHeadedBodies : prog.allPDs fun pd => recvHeaded pd.notifiedBody
+  /-- A notified body receives at its head and nowhere else: an invocation
+      is for one message. -/
+  notifiedHeaded : prog.allPDs fun pd => recvAtHead pd.notifiedBody
   chanEp : ChanEndpointsWf prog
   protectedWf : ProtectedWf prog
 
 namespace WellFormed
 
 variable {prog : Program}
+
+/-- A notified body is receive-headed. -/
+theorem recvHeadedBodies (hwf : WellFormed prog) :
+    prog.allPDs fun pd => recvHeaded pd.notifiedBody :=
+  fun p pd h => recvHeaded_of_recvAtHead _ (hwf.notifiedHeaded p pd h)
 
 theorem notifiedClosed (hwf : WellFormed prog) : prog.allPDs fun pd => pd.notifiedBody.closed :=
   fun p pd h => (hwf.notifiedGrammatical p pd h).1

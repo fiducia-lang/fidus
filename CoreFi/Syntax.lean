@@ -223,10 +223,11 @@ structure Orchestration where
       (paper def:local-automaton, s₀ = ⟨ρ_notified, σ₀, γ₀⟩). -/
   init        : Proc
   /-- Body of the `notified` entry point — what the developer writes: one
-      invocation. A PD never retires: when the invocation ends (its residual
-      is `terminated`, e.g. via `default Skip`) the kernel re-invokes the
-      body on the next notification — MK-Restart, a rule of the global
-      composition (`GlobalState.invocation`, `Microkit/Scheduler.lean`), not of the term. -/
+      invocation, for one message. A PD never retires: when the invocation
+      is over (terminated, e.g. via `default Skip`, or back at its head) the
+      PD is in its event loop, and the scheduler invokes the body afresh for
+      the next message — MK-Restart, a rule of the global composition
+      (`GlobalState.invocation`, `Microkit/Scheduler.lean`), not of the term. -/
   notifiedBody : Proc
   /-- Body of the `protected` entry point: what answers a protected procedure
       call, a send on a sync channel this PD is the receiver of. `Skip` for a
