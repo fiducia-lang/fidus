@@ -6,7 +6,7 @@ import Mathlib.Data.List.Sort
 
 The two rules of MicroKit's scheduler, as definitions. What is proved of them
 is elsewhere: the glts reads the invocation in its rules (`Glts.lean`), and
-the boot's properties are in `Boot.lean`.
+the boot's properties are in `BootSound.lean`.
 
 ## MK-Restart
 
