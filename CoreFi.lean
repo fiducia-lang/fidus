@@ -23,6 +23,7 @@ import CoreFi.Metatheory.DeterminismGlobal
 import CoreFi.Metatheory.DeterminismWf
 import CoreFi.Metatheory.SyncDeterminismWf
 import CoreFi.Metatheory.SubjectReduction
+import CoreFi.Metatheory.Offers
 import CoreFi.Metatheory.DeadlockFree
 import CoreFi.Microkit.BootSound
 import CoreFi.Microkit.Park
