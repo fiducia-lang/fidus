@@ -2,10 +2,16 @@ import CoreFi.Metatheory.DeadlockFree
 import CoreFi.Metatheory.DeterminismGlobal
 
 /-!
-# Boot: the constructors define the initial configuration (MK-Init)
+# The boot is sound: what is proved of MK-Init
+
+The boot (MK-Init, `Scheduler.lean`) is sound as the start of the system: the
+configuration it reaches satisfies the invariants (`Boot.invariants`), so
+deadlock freedom and determinism hold from it (`deadlock_freedom_boot`,
+`determinism_boot`).
 
 The paper's `G₀` is the configuration reached once every `init()` has run
-(def:global-lts). Here it is defined rather than assumed: `Boot prog env gs₀`
+(def:global-lts). It is defined rather than assumed (MK-Init, `Scheduler.lean`):
+`Boot prog env gs₀`
 runs each declared PD's constructor, in priority order, from the empty store
 over the buffers the previous constructors left, starting from empty buffers
 (`emptyBuffers`); the result parks every PD (`initGlobalState`). Priorities
@@ -14,7 +20,7 @@ the one priority-sorted arrangement of the PDs (`InitWf.bootOrder_unique`).
 
 A constructor run (`InitRun`) is an llts run of `init` to a terminated
 residual. What MicroKit fixes about a constructor is `InitWf`: receive-free,
-sync-free and straight-line (`Proc.straight`, `Microkit.lean`). Straight-line
+sync-free and straight-line (`Proc.straight`, `Entry.lean`). Straight-line
 runs are bounded by the term's size (`straight_mtr_length`,
 `InitWf.initRun_bounded`); whether a run reaches a terminated residual — no
 guard stuck on a false condition — is the program's, as `Boot`'s existence.
@@ -33,10 +39,6 @@ open Cslib
 -- ───────────────────────────────────────────────────────────────────
 -- Empty buffers
 -- ───────────────────────────────────────────────────────────────────
-
-/-- Every async channel holds `[]`; nothing else is in the domain. -/
-noncomputable def emptyBuffers (prog : Program) : ChanState :=
-  prog.asyncChans.toList.foldr (fun c Γ => Γ.insert c []) ∅
 
 open Classical in
 theorem lookup_foldr_insert_nil (l : List ChanId) (c : ChanId) :
@@ -94,14 +96,6 @@ theorem mtr_gammaBufWf {prog : Program} {env : FnEnv} {s s' : LocalState}
 -- What MicroKit fixes about a constructor
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The constructor body of PD `p`, or `Skip` if undeclared. -/
-def initOf (prog : Program) (p : PDId) : Proc :=
-  (prog.orchestrations.lookup p).map (·.init) |>.getD .skip
-
-/-- The priority of PD `p`, `0` if undeclared. -/
-def priorityOf (prog : Program) (p : PDId) : Priority :=
-  (prog.orchestrations.lookup p).map (·.priority) |>.getD 0
-
 /-- The platform facts about `init` and its scheduling, by construction: a
     constructor runs once at boot, before any notification, so it never
     receives; no PD is in `notified` to meet it, so it never synchronises; it
@@ -118,32 +112,12 @@ structure InitWf (prog : Program) : Prop where
 -- Constructor runs and the boot
 -- ───────────────────────────────────────────────────────────────────
 
-/-- One constructor run: from the empty store over `Γ`, the llts runs `ρ` to a
-    terminated residual, leaving the store `σ'` and the buffers `Γ'`. -/
-def InitRun (env : FnEnv) (N : ChanId → ℕ) (ρ : Proc) (Γ : ChanState)
-    (σ' : LocalStore) (Γ' : ChanState) : Prop :=
-  ∃ (μs : List LocalLabel) (ρ' : Proc),
-    (localLTS env N).MTr ⟨ρ, LocalStore.empty, Γ⟩ μs ⟨ρ', σ', Γ'⟩ ∧ terminated N σ' Γ' ρ'
-
 /-- A constructor run keeps the buffer invariant. -/
 theorem InitRun.gammaBufWf {prog : Program} {env : FnEnv} {ρ : Proc} {Γ : ChanState}
     {σ' : LocalStore} {Γ' : ChanState} (h : InitRun env prog.capacity ρ Γ σ' Γ')
     (hΓ : GammaBufWf prog prog.capacity Γ) : GammaBufWf prog prog.capacity Γ' := by
   obtain ⟨μs, ρ', hrun, -⟩ := h
   exact mtr_gammaBufWf hrun hΓ
-
-/-- Higher priority first. -/
-def bootLE (prog : Program) (p q : PDId) : Prop := priorityOf prog q ≤ priorityOf prog p
-
-instance (prog : Program) : DecidableRel (bootLE prog) :=
-  fun _ _ => inferInstanceAs (Decidable (_ ≤ _))
-instance (prog : Program) : Std.Total (bootLE prog) := ⟨fun _ _ => le_total _ _⟩
-instance (prog : Program) : IsTrans PDId (bootLE prog) := ⟨fun _ _ _ h₁ h₂ => le_trans h₂ h₁⟩
-
-/-- The boot order: the declared PDs by priority, highest first — MicroKit
-    runs a PD's constructor when the PD first runs. -/
-noncomputable def bootOrder (prog : Program) : List PDId :=
-  prog.pds.toList.insertionSort (bootLE prog)
 
 theorem bootOrder_perm (prog : Program) : (bootOrder prog).Perm prog.pds.toList :=
   List.perm_insertionSort _ _
@@ -192,24 +166,6 @@ theorem InitWf.bootOrder_unique {prog : Program} (hinit : InitWf prog) {l : List
     l = bootOrder prog :=
   eq_of_perm_of_pairwise (fun _ _ h₁ h₂ => lt_asymm h₁ h₂)
     (hperm.trans (bootOrder_perm prog).symm) hs hinit.bootOrder_sorted
-
-/-- **MK-Init.** The constructors of `ps` run in order, each from the empty
-    store over the buffers the previous ones left; when all have run, every
-    PD is parked over its constructor's store (`initGlobalState`). -/
-inductive BootFrom (prog : Program) (env : FnEnv) :
-    List PDId → InitStoreFn → ChanState → GlobalState → Prop
-  | nil {store : InitStoreFn} {Γ : ChanState} :
-      BootFrom prog env [] store Γ (initGlobalState store Γ)
-  | cons {p : PDId} {ps : List PDId} {store : InitStoreFn} {Γ : ChanState}
-      {σ' : LocalStore} {Γ' : ChanState} {gs : GlobalState}
-      (hrun : InitRun env prog.capacity (initOf prog p) Γ σ' Γ')
-      (hrest : BootFrom prog env ps (Function.update store p σ') Γ' gs) :
-      BootFrom prog env (p :: ps) store Γ gs
-
-/-- The booted configuration: every declared constructor has run, in boot
-    order, from the empty stores and empty buffers. -/
-def Boot (prog : Program) (env : FnEnv) (gs₀ : GlobalState) : Prop :=
-  BootFrom prog env (bootOrder prog) (fun _ => LocalStore.empty) (emptyBuffers prog) gs₀
 
 theorem BootFrom.exists_init {prog : Program} {env : FnEnv} {ps : List PDId}
     {store : InitStoreFn} {Γ : ChanState} {gs : GlobalState}

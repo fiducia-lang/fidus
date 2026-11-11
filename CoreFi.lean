@@ -4,10 +4,12 @@ import CoreFi.Declaration
 import CoreFi.Context
 import CoreFi.Llts
 import CoreFi.SyncOffers
+import CoreFi.GlobalState
+import CoreFi.Microkit.Scheduler
 import CoreFi.Glts
 import CoreFi.Ccfg
 import CoreFi.Ccfg.Flatten
-import CoreFi.Microkit
+import CoreFi.Microkit.Entry
 import CoreFi.Ccfg.Located
 import CoreFi.Ccfg.FlattenFwd
 import CoreFi.Ccfg.FlattenBwd
@@ -21,7 +23,7 @@ import CoreFi.Metatheory.DeterminismWf
 import CoreFi.Metatheory.SyncDeterminismWf
 import CoreFi.Metatheory.SubjectReduction
 import CoreFi.Metatheory.DeadlockFree
-import CoreFi.Boot
+import CoreFi.Microkit.BootSound
 import CoreFi.Ring.Arithmetic
 import CoreFi.Ring.Queue
 import CoreFi.Ring.Ends
@@ -57,7 +59,9 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Util`   | —             | Type aliases: Val = String, Var                 |
 | `CoreFi/Syntax` | §4            | Deep Expr/BExpr, Evt, Proc, Chan (capacity), Program; guardedness |
 | `CoreFi/Llts`   | §5.3          | Local state ⟨ρ, σ, γ⟩; Λ^p with guarded labels; Table 1 effect; Table 2 rules |
-| `CoreFi/Glts`   | §Global Composition | The glts ζ = \|\|\|ₚ llts_p: ⟨(ρ_p,σ_p)_p, Γ⟩ (Γ-as-view, G-Coh by construction); `GlobalLabel` with `comp p a`; `GlobalState.invocation` (MK-Restart: a terminated residual restarts as the fresh body, folded into the next step); `Ileave` (`liftLabel`) + `G-Sync` over invocations |
+| `CoreFi/GlobalState` | §Global Composition (def:global-store) | The global configuration ⟨(ρ_p,σ_p)_p, Γ⟩ (Γ-as-view, G-Coh by construction); `setLocalFrom` and the write-back algebra; `initGlobalState` |
+| `CoreFi/Microkit/Scheduler` | §Global Composition (MK-Restart, G₀) | MicroKit's scheduler, as definitions. MK-Restart: `bodyOf`, `GlobalState.invocation` (a terminated residual restarts as the fresh body, folded into the next step), `invocationState`. MK-Init: `emptyBuffers`, `InitRun` (a constructor's llts run to a terminated residual), `BootFrom`/`Boot` in `bootOrder` (by priority) |
+| `CoreFi/Glts`   | §Global Composition | The glts ζ = \|\|\|ₚ llts_p over `GlobalState`: `GlobalLabel` with `comp p a`; `Ileave` (`liftLabel`) + `G-Sync` over invocations (`Microkit/Scheduler`) |
 | `CoreFi/Ccfg`   | §Unification (Ccfg table) | Ccfg `(ℓ₀, X, E)`: head, exits, edges `(ℓ, g, e, ℓ')`; interpretation `Ccfg.Step` over ⟨ℓ, σ, γ⟩ (one invocation), `AtExit`, `Step.fires` |
 | `CoreFi/Ccfg/Flatten` | §Unification (Ccfg table) | `Proc.flatten` per the table (guards pend onto the next edge, default as an event-less edge, tail `X` as a back-edge, a prefix or `;` joins a skip-like continuation or operand and a tail variable); `Proc.flatten_silent_guarded` (every silent edge carries a guard); `Orchestration.notifiedCcfg`/`initCcfg` |
 | `CoreFi/Ccfg/Located` | §Unification (flattening correctness) | `Located G env ρ ℓᵢ ℓₒ g E` (term at a location, owning edges `E`), `Owns`, `Silent`; `flatten_located`/`toCcfg_located` (the flattening is located, exactly); `Located.env_congr`, `Located.subst` (μ-unfolding keeps the location) |
@@ -67,8 +71,8 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Ccfg/Det` | §Unification (Wf3 on the Ccfg) | `Ccfg.Det` (pairwise-exclusive edges per location); `Ccfg.det` — the interpretation is deterministic per event (`Det.via_eq`: same event, same first edge); `flatten_heads` (head edges ↔ branches), `Proc.flatten_det`, `Proc.toCcfg_det`, `Orchestration.notifiedCcfg_det`, `notifiedCcfg_det_of_wf3` |
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
-| `CoreFi/Microkit` | §4 Entry Points | MicroKit platform structure: `recvHeaded` notified bodies, `Proc.straight`, environment-sourced channels (`Program.envChan`, `ChanEndpointsWf`) |
-| `CoreFi/Boot` | §Global Composition (G₀), §4 Entry Points | MK-Init: `InitWf` (receive-free, sync-free, straight-line `init`); `emptyBuffers`, `InitRun` (a constructor's llts run to a terminated residual), `BootFrom`/`Boot` in `bootOrder` (by priority; distinct priorities fix it, `InitWf.bootOrder_unique`); `Boot.invariants`; `deadlock_freedom_boot`, `determinism_boot`; `straight_mtr_length` (a constructor's runs are bounded by its size) |
+| `CoreFi/Microkit/Entry` | §4 Entry Points | MicroKit's entry points: `recvHeaded` notified bodies, `Proc.straight`, environment-sourced channels (`Program.envChan`, `ChanEndpointsWf`) |
+| `CoreFi/Microkit/BootSound` | §Global Composition (G₀), §4 Entry Points | The boot is sound, what is proved of MK-Init (`Microkit/Scheduler`): `InitWf` (receive-free, sync-free, straight-line `init`); distinct priorities fix the boot order (`InitWf.bootOrder_unique`); `Boot.invariants`; `deadlock_freedom_boot`, `determinism_boot`; `straight_mtr_length` (a constructor's runs are bounded by its size) |
 | `CoreFi/WellFormed` | def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)) with the `default` clause (`DefaultsLocal`: local heads under `default`, giving `defaultSyncFree` and `Proc.defaultRecvFree`); grammar (`Proc.grammatical`: closed, guarded, tail-recursive); `WellFormed` bundle |
 | `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
 | `CoreFi/Metatheory/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every `GlobalTr` rule (`preservation`, `invariants_reachable`) |
