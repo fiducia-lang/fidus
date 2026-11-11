@@ -53,7 +53,7 @@ The protocol notifies a receiver only if its last receive on this ring found
 nothing. One that takes a value and returns to the kernel, or returns without
 trying, leaves no request standing: the signal word stays set and later sends
 do not notify. So a receiver must receive until it finds nothing before it
-parks, and `no_lost_wakeup` is stated for one that has (`requested`).
+parks, and `no_lost_wakeup` is stated for one that has (`ghost.requested`).
 
 ## The echo server's protocol
 
@@ -75,10 +75,11 @@ that value's wake-up is lost.
 
 ## Ghost state
 
-`enqs` and `deqs` count the values ever sent and received: Lamport's
-unbounded counters, which the indices are the residues of. `requested` records
-that the receiver's last receive found nothing and that it has neither tried
-again nor been woken since. No step reads them.
+The fields of `ghost` (`Ghost`). `ghost.enqs` and `ghost.deqs` count the
+values ever sent and received: Lamport's unbounded counters, which the
+indices are the residues of. `ghost.requested` records that the receiver's
+last receive found nothing and that it has neither tried again nor been woken
+since. No step reads them, and the code has none of them.
 
 ## Results
 
@@ -140,6 +141,16 @@ inductive RecvPc (α : Type) where
   | .cancel | .reprocess | .copy | .take _ => True
   | _ => False
 
+/-- The ghost state. No step reads it; the steps write it so that the
+    invariants can be stated. -/
+structure Ghost where
+  /-- The values ever received: Lamport's counter `H`. -/
+  deqs : ℕ
+  /-- The values ever sent: Lamport's counter `T`. -/
+  enqs : ℕ
+  /-- The last receive found nothing, with no receive or wake since. -/
+  requested : Bool
+
 /-- The ring and its two ends. -/
 structure Ends (α : Type) where
   /-- The receiver's index. -/
@@ -155,12 +166,8 @@ structure Ends (α : Type) where
   rpc : RecvPc α
   /-- The receiver runs; `false` when it has returned to the kernel. -/
   awake : Bool
-  /-- Ghost: the values ever received. -/
-  deqs : ℕ
-  /-- Ghost: the values ever sent. -/
-  enqs : ℕ
-  /-- Ghost: the last receive found nothing, with no receive or wake since. -/
-  requested : Bool
+  /-- The ghost state: the counters and `requested`. -/
+  ghost : Ghost
 
 /-- A zeroed ring, the sender idle, the receiver waiting in the kernel. -/
 def Ends.init (slots : ℕ → α) : Ends α where
@@ -172,9 +179,7 @@ def Ends.init (slots : ℕ → α) : Ends α where
   spc := .idle
   rpc := .idle
   awake := false
-  deqs := 0
-  enqs := 0
-  requested := true
+  ghost := { deqs := 0, enqs := 0, requested := true }
 
 /-- The steps of the two ends over a ring of `N` slots. -/
 inductive EndsTr (N : ℕ) : Ends α → Op α → Ends α → Prop where
@@ -191,7 +196,7 @@ inductive EndsTr (N : ℕ) : Ends α → Op α → Ends α → Prop where
   /-- The sender stores the advanced `tail`: the value is in. -/
   | publish {s : Ends α} {v : α} (hpc : s.spc = .publish v) :
       EndsTr N s (.send v)
-        { s with tail := advance N s.tail, enqs := s.enqs + 1, spc := .require }
+        { s with tail := advance N s.tail, ghost.enqs := s.ghost.enqs + 1, spc := .require }
   /-- The sender swaps the signal word: a signal was required. -/
   | required {s : Ends α} (hpc : s.spc = .require) (hsig : s.signalled = false) :
       EndsTr N s .τ { s with signalled := true, spc := .notify }
@@ -204,11 +209,11 @@ inductive EndsTr (N : ℕ) : Ends α → Op α → Ends α → Prop where
   /-- The receiver loads `tail`: nothing there. -/
   | loadEmpty {s : Ends α} (hpc : s.rpc = .idle) (hawake : s.awake = true)
       (hempty : len N s.tail s.head = 0) :
-      EndsTr N s .τ { s with rpc := .request, requested := false }
+      EndsTr N s .τ { s with rpc := .request, ghost.requested := false }
   /-- The receiver loads `tail`: a value is there. -/
   | loadFound {s : Ends α} (hpc : s.rpc = .idle) (hawake : s.awake = true)
       (hfound : len N s.tail s.head ≠ 0) :
-      EndsTr N s .τ { s with rpc := .copy, requested := false }
+      EndsTr N s .τ { s with rpc := .copy, ghost.requested := false }
   /-- The receiver requests a signal. -/
   | request {s : Ends α} (hpc : s.rpc = .request) :
       EndsTr N s .τ { s with signalled := false, rpc := .recheck }
@@ -216,7 +221,7 @@ inductive EndsTr (N : ℕ) : Ends α → Op α → Ends α → Prop where
       nothing. -/
   | recheckEmpty {s : Ends α} (hpc : s.rpc = .recheck)
       (hempty : len N s.tail s.head = 0) :
-      EndsTr N s .empty { s with rpc := .idle, requested := true }
+      EndsTr N s .empty { s with rpc := .idle, ghost.requested := true }
   /-- The receiver re-checks, loading `tail` again: a value arrived. -/
   | recheckFound {s : Ends α} (hpc : s.rpc = .recheck)
       (hfound : len N s.tail s.head ≠ 0) :
@@ -238,13 +243,13 @@ inductive EndsTr (N : ℕ) : Ends α → Op α → Ends α → Prop where
   /-- The receiver stores the advanced `head`: the value is taken. -/
   | take {s : Ends α} {v : α} (hpc : s.rpc = .take v) :
       EndsTr N s (.recv v)
-        { s with head := advance N s.head, deqs := s.deqs + 1, rpc := .idle }
+        { s with head := advance N s.head, ghost.deqs := s.ghost.deqs + 1, rpc := .idle }
   /-- The receiver returns to the kernel. -/
   | park {s : Ends α} (hpc : s.rpc = .idle) (hawake : s.awake = true) :
       EndsTr N s .τ { s with awake := false }
   /-- The kernel delivers the pending notification. -/
   | wake {s : Ends α} (hawake : s.awake = false) (hpend : s.pend = true) :
-      EndsTr N s .τ { s with awake := true, pend := false, requested := false }
+      EndsTr N s .τ { s with awake := true, pend := false, ghost.requested := false }
   /-- The kernel runs the receiver for a reason this ring does not show, as
       when another of its channels is notified. -/
   | run {s : Ends α} (hawake : s.awake = false) :
@@ -262,16 +267,16 @@ def endsLTS (α : Type) (N : ℕ) : LTS (Ends α) (Op α) :=
     a sender that decided there is room has room, a receiver that has seen
     a value has one. -/
 structure Tracks (N : ℕ) (s : Ends α) : Prop where
-  head : s.head = s.deqs % (2 * N)
-  tail : s.tail = s.enqs % (2 * N)
-  le : s.deqs ≤ s.enqs
-  bound : s.enqs ≤ s.deqs + N
-  room : s.spc.writing → s.enqs < s.deqs + N
-  some : s.rpc.taking → s.deqs < s.enqs
+  head : s.head = s.ghost.deqs % (2 * N)
+  tail : s.tail = s.ghost.enqs % (2 * N)
+  le : s.ghost.deqs ≤ s.ghost.enqs
+  bound : s.ghost.enqs ≤ s.ghost.deqs + N
+  room : s.spc.writing → s.ghost.enqs < s.ghost.deqs + N
+  some : s.rpc.taking → s.ghost.deqs < s.ghost.enqs
 
 /-- The code's count is the counters' difference. -/
 theorem Tracks.len_eq {N : ℕ} {s : Ends α} (hN : 0 < N) (inv : Tracks N s) :
-    len N s.tail s.head = s.enqs - s.deqs := by
+    len N s.tail s.head = s.ghost.enqs - s.ghost.deqs := by
   rw [inv.head, inv.tail]
   exact len_mod hN inv.le inv.bound
 
@@ -282,9 +287,9 @@ theorem Tracks.init {N : ℕ} (slots : ℕ → α) : Tracks N (Ends.init slots) 
 theorem EndsTr.tracks {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
     (h : EndsTr N s μ s') (inv : Tracks N s) : Tracks N s' := by
   have hlen := inv.len_eq hN
-  have hT : advance N s.tail = (s.enqs + 1) % (2 * N) := by
+  have hT : advance N s.tail = (s.ghost.enqs + 1) % (2 * N) := by
     rw [inv.tail]; exact advance_mod hN _
-  have hH : advance N s.head = (s.deqs + 1) % (2 * N) := by
+  have hH : advance N s.head = (s.ghost.deqs + 1) % (2 * N) := by
     rw [inv.head]; exact advance_mod hN _
   obtain ⟨hh, ht, hle, hb, hroom, hsome⟩ := inv
   cases h <;> constructor <;> simp_all <;> omega
@@ -300,7 +305,7 @@ theorem Tracks.reprocess_found {N : ℕ} {s : Ends α} (hN : 0 < N) (inv : Track
     is the re-check that found nothing (`recheckEmpty`), never the
     reprocessing (`reprocessEmpty`). -/
 theorem EndsTr.empty_requested {N : ℕ} (hN : 0 < N) {s s' : Ends α}
-    (h : EndsTr N s .empty s') (inv : Tracks N s) : s'.requested = true := by
+    (h : EndsTr N s .empty s') (inv : Tracks N s) : s'.ghost.requested = true := by
   cases h with
   | recheckEmpty => rfl
   | reprocessEmpty hpc hempty => exact absurd hempty (inv.reprocess_found hN hpc)
@@ -312,17 +317,18 @@ theorem EndsTr.empty_requested {N : ℕ} (hN : 0 < N) {s s' : Ends α}
 /-- The signalling protocol's invariant.
 
 * `busy`: a receiver inside `fi_recv` is running.
-* `idle`: `requested` is of a receiver outside `fi_recv`.
+* `idle`: `ghost.requested` is of a receiver outside `fi_recv`.
 * `owed`: once the request is stored, it stands, or the sender has found it
   required and is about to notify, or the notification is pending.
 * `seen`: while the request stands, a value in the ring has a sender that
   has yet to look at the signal word. -/
 structure Signalling (s : Ends α) : Prop where
   busy : s.rpc ≠ .idle → s.awake = true
-  idle : s.requested = true → s.rpc = .idle
-  owed : s.requested = true ∨ s.rpc = .recheck →
+  idle : s.ghost.requested = true → s.rpc = .idle
+  owed : s.ghost.requested = true ∨ s.rpc = .recheck →
     s.signalled = false ∨ s.spc = .notify ∨ s.pend = true
-  seen : s.requested = true → s.signalled = false → s.deqs < s.enqs → s.spc = .require
+  seen : s.ghost.requested = true → s.signalled = false → s.ghost.deqs < s.ghost.enqs →
+    s.spc = .require
 
 theorem Signalling.init (slots : ℕ → α) : Signalling (Ends.init slots) := by
   constructor <;> simp [Ends.init]
@@ -340,8 +346,8 @@ theorem EndsTr.signalling {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
 /-- **No lost wake-up.** A receiver that found nothing, and has neither
     tried again nor been woken, is owed a notification for a value in the
     ring: it is pending, or the sender is on its way to raising it. -/
-theorem Signalling.owes {s : Ends α} (inv : Signalling s) (hrequested : s.requested = true)
-    (hvalue : s.deqs < s.enqs) :
+theorem Signalling.owes {s : Ends α} (inv : Signalling s) (hrequested : s.ghost.requested = true)
+    (hvalue : s.ghost.deqs < s.ghost.enqs) :
     s.pend = true ∨ s.spc = .notify ∨ (s.spc = .require ∧ s.signalled = false) := by
   rcases inv.owed (.inl hrequested) with hsig | hnotify | hpend
   · exact .inr (.inr ⟨inv.seen hrequested hsig hvalue, hsig⟩)
@@ -349,8 +355,8 @@ theorem Signalling.owes {s : Ends α} (inv : Signalling s) (hrequested : s.reque
   · exact .inl hpend
 
 /-- **No lost wake-up**, with the sender done: the notification is pending. -/
-theorem no_lost_wakeup {s : Ends α} (inv : Signalling s) (hrequested : s.requested = true)
-    (hvalue : s.deqs < s.enqs) (hdone : s.spc = .idle) : s.pend = true := by
+theorem no_lost_wakeup {s : Ends α} (inv : Signalling s) (hrequested : s.ghost.requested = true)
+    (hvalue : s.ghost.deqs < s.ghost.enqs) (hdone : s.spc = .idle) : s.pend = true := by
   rcases inv.owes hrequested hvalue with h | h | ⟨h, _⟩
   · exact h
   · rw [hdone] at h; cases h
@@ -378,7 +384,8 @@ theorem reachable_tracks {N : ℕ} (hN : 0 < N) {slots : ℕ → α} {s : Ends �
     value in the ring, the sender done; then the notification is pending. -/
 theorem reachable_no_lost_wakeup {N : ℕ} (hN : 0 < N) {slots : ℕ → α} {s : Ends α}
     {μs : List (Op α)} (h : (endsLTS α N).MTr (Ends.init slots) μs s)
-    (hrequested : s.requested = true) (hvalue : s.deqs < s.enqs) (hdone : s.spc = .idle) :
+    (hrequested : s.ghost.requested = true) (hvalue : s.ghost.deqs < s.ghost.enqs)
+    (hdone : s.spc = .idle) :
     s.pend = true :=
   no_lost_wakeup (run_invariants hN h (Tracks.init slots) (Signalling.init slots)).2
     hrequested hvalue hdone
@@ -387,7 +394,7 @@ theorem reachable_no_lost_wakeup {N : ℕ} (hN : 0 < N) {slots : ℕ → α} {s 
     has not run yet leaves it owed a notification, the sender done. -/
 example {N : ℕ} (hN : 0 < N) (slots : ℕ → α) (v : α) :
     ∃ s μs, (endsLTS α N).MTr (Ends.init slots) μs s ∧
-      s.requested = true ∧ s.deqs < s.enqs ∧ s.spc = .idle := by
+      s.ghost.requested = true ∧ s.ghost.deqs < s.ghost.enqs ∧ s.spc = .idle := by
   have h₁ : EndsTr N (Ends.init slots) .τ { Ends.init slots with spc := .write v } :=
     .room rfl (by simpa [Ends.init, len] using hN)
   exact ⟨_, _,

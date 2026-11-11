@@ -57,7 +57,7 @@ def window (slots : ℕ → α) (N H k : ℕ) : List α :=
 
 /-- The queue a state stands for: the slots from `deqs` to `enqs`. -/
 def contents (N : ℕ) (s : Ends α) : List α :=
-  window s.slots N s.deqs (s.enqs - s.deqs)
+  window s.slots N s.ghost.deqs (s.ghost.enqs - s.ghost.deqs)
 
 @[simp] theorem window_length (slots : ℕ → α) (N H k : ℕ) :
     (window slots N H k).length = k := by
@@ -103,9 +103,9 @@ theorem window_cons (slots : ℕ → α) (N H k : ℕ) :
 structure Linked (N : ℕ) (s : Ends α) : Prop where
   tracks : Tracks N s
   /-- The value the sender is about to publish is in the slot of `tail`. -/
-  written : ∀ v, s.spc = .publish v → s.slots (s.enqs % N) = v
+  written : ∀ v, s.spc = .publish v → s.slots (s.ghost.enqs % N) = v
   /-- The value the receiver read is the one in the slot of `head`. -/
-  read : ∀ v, s.rpc = .take v → s.slots (s.deqs % N) = v
+  read : ∀ v, s.rpc = .take v → s.slots (s.ghost.deqs % N) = v
 
 theorem Linked.init {N : ℕ} (slots : ℕ → α) : Linked N (Ends.init slots) :=
   ⟨Tracks.init slots, by simp [Ends.init], by simp [Ends.init]⟩
@@ -130,27 +130,29 @@ theorem EndsTr.refines {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | @write v hpc =>
     have hroom := trk.room (by simp [hpc])
-    have hslot : slotIdx N s.tail = s.enqs % N := by rw [trk.tail]; exact slotIdx_mod N _
+    have hslot : slotIdx N s.tail = s.ghost.enqs % N := by rw [trk.tail]; exact slotIdx_mod N _
     refine ⟨⟨htr, ?_, ?_⟩, .inl ⟨rfl, ?_⟩⟩
     · intro w hw'
       have hvw : v = w := SendPc.publish.inj hw'
       subst hvw
-      show Function.update s.slots (slotIdx N s.tail) v (s.enqs % N) = v
+      show Function.update s.slots (slotIdx N s.tail) v (s.ghost.enqs % N) = v
       rw [hslot, Function.update_self]
     · intro w hw'
       have hsome := trk.some (by simp [show s.rpc = .take w from hw'])
-      show Function.update s.slots (slotIdx N s.tail) v (s.deqs % N) = w
+      show Function.update s.slots (slotIdx N s.tail) v (s.ghost.deqs % N) = w
       rw [hslot, Function.update_of_ne (mod_ne hsome (by omega))]
       exact hr w hw'
-    · show window (Function.update s.slots (slotIdx N s.tail) v) N s.deqs (s.enqs - s.deqs) = _
+    · show window (Function.update s.slots (slotIdx N s.tail) v) N s.ghost.deqs
+        (s.ghost.enqs - s.ghost.deqs) = _
       rw [hslot]
       exact window_update _ _ fun i hi => mod_ne (by omega) (by omega)
   | @publish v hpc =>
     have hroom := trk.room (by simp [hpc])
     refine ⟨⟨htr, by simp, by simp_all⟩, .inr ?_⟩
-    have hk : s.enqs + 1 - s.deqs = (s.enqs - s.deqs) + 1 := by omega
-    have hat : s.deqs + (s.enqs - s.deqs) = s.enqs := by omega
-    show QueueTr N (contents N s) (.send v) (window s.slots N s.deqs (s.enqs + 1 - s.deqs))
+    have hk : s.ghost.enqs + 1 - s.ghost.deqs = (s.ghost.enqs - s.ghost.deqs) + 1 := by omega
+    have hat : s.ghost.deqs + (s.ghost.enqs - s.ghost.deqs) = s.ghost.enqs := by omega
+    show QueueTr N (contents N s) (.send v)
+      (window s.slots N s.ghost.deqs (s.ghost.enqs + 1 - s.ghost.deqs))
     rw [hk, window_succ, hat, hw v hpc]
     exact .send (by simp only [contents, window_length]; omega)
   | required hpc hsig =>
@@ -167,9 +169,9 @@ theorem EndsTr.refines {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | recheckEmpty hpc hempty =>
     refine ⟨⟨htr, by simp_all, by simp_all⟩, .inr ?_⟩
-    have hk : s.enqs - s.deqs = 0 := by omega
-    show QueueTr N (window s.slots N s.deqs (s.enqs - s.deqs)) .empty
-      (window s.slots N s.deqs (s.enqs - s.deqs))
+    have hk : s.ghost.enqs - s.ghost.deqs = 0 := by omega
+    show QueueTr N (window s.slots N s.ghost.deqs (s.ghost.enqs - s.ghost.deqs)) .empty
+      (window s.slots N s.ghost.deqs (s.ghost.enqs - s.ghost.deqs))
     rw [hk]
     exact .empty
   | recheckFound hpc hfound =>
@@ -182,7 +184,7 @@ theorem EndsTr.refines {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
   | reprocessFound hpc hfound =>
     exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | copy hpc =>
-    have hslot : slotIdx N s.head = s.deqs % N := by rw [trk.head]; exact slotIdx_mod N _
+    have hslot : slotIdx N s.head = s.ghost.deqs % N := by rw [trk.head]; exact slotIdx_mod N _
     exact ⟨⟨htr, by simp_all, by simp [hslot]⟩, .inl ⟨rfl, rfl⟩⟩
   | @take v hpc =>
     have hsome := trk.some (by simp [hpc])
@@ -190,10 +192,11 @@ theorem EndsTr.refines {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
     · intro w hw'
       have hroom := trk.room (by simp [show s.spc = .publish w from hw'])
       exact hw w hw'
-    · obtain ⟨k, hk⟩ : ∃ k, s.enqs - s.deqs = k + 1 := ⟨s.enqs - s.deqs - 1, by omega⟩
-      have hk' : s.enqs - (s.deqs + 1) = k := by omega
-      show QueueTr N (window s.slots N s.deqs (s.enqs - s.deqs)) (.recv v)
-        (window s.slots N (s.deqs + 1) (s.enqs - (s.deqs + 1)))
+    · obtain ⟨k, hk⟩ : ∃ k, s.ghost.enqs - s.ghost.deqs = k + 1 :=
+        ⟨s.ghost.enqs - s.ghost.deqs - 1, by omega⟩
+      have hk' : s.ghost.enqs - (s.ghost.deqs + 1) = k := by omega
+      show QueueTr N (window s.slots N s.ghost.deqs (s.ghost.enqs - s.ghost.deqs)) (.recv v)
+        (window s.slots N (s.ghost.deqs + 1) (s.ghost.enqs - (s.ghost.deqs + 1)))
       rw [hk, hk', window_cons, hr v hpc]
       exact .recv
   | park hpc hawake =>
