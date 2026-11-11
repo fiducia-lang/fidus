@@ -28,6 +28,8 @@ import CoreFi.Microkit.Park
 import CoreFi.Microkit.ParkWf
 import CoreFi.Microkit.ParkStable
 import CoreFi.Microkit.ParkSound
+import CoreFi.Microkit.ParkInv
+import CoreFi.Microkit.ParkBisim
 import CoreFi.Ring.Arithmetic
 import CoreFi.Ring.Queue
 import CoreFi.Ring.Ends
@@ -81,6 +83,8 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Microkit/ParkWf` | — | What the park asks. Of a configuration (`ParkWf`): `ParkStable` (a parked PD is enabled only by a value on a channel it waits on), and waiting only on channels it receives on (`waits_receiver`, in a well-formed system). Of a program (`GuardsBufFree`): no guard reads a buffer; a step keeps it (`guardsBufFree_localTr`). At a receive-headed body a PD that can step has a value on a channel it waits on (`value_of_skip`) |
 | `CoreFi/Microkit/ParkStable` | — | Every quiet PD is park-stable, at its head or at a receive mid-invocation: `quiet_stable` (a quiet term whose guards read no buffer, with no receive beside a `default` and room for its sends, is under any other buffers terminated exactly when it was, enabled only by a value on a channel it waits on, and waiting on what it did), `parkStable_of_settled` |
 | `CoreFi/Microkit/ParkSound` | — | The park is sound: `NoLostWakeup` holds after the boot (`NoLostWakeup.boot`) and every step keeps it given `ParkWf` (`ParkTr.noLostWakeup`, `noLostWakeup_run`), so a parked PD that can step can be woken (`NoLostWakeup.wake`) |
+| `CoreFi/Microkit/ParkInv` | — | The park's invariant `ParkInv` (buffer invariant, `DFInv`, undeclared PDs at `Skip`, the default clause and buffer-free guards on every residual), for a well-formed program in the async fragment (`Program.asyncOnly`) with `GuardsBufFree`: it holds after the boot (`Boot.parkInv`), every step of the machine keeps it (`ParkTr.parkInv`), and it gives `ParkWf` (`ParkInv.parkWf`); `Boot.noLostWakeup`; `park_run` (the invariant and no lost wake-up along a run) |
+| `CoreFi/Microkit/ParkBisim` | — | For such a program: a step of the glts is a step of the machine after at most one wake (`ParkTr.of_globalTr`); the machine and the glts are weakly bisimilar (`park_isWeakBisimulation`, on `parkSumLTS`; `boot_weakBisimilar` from the boot); deadlock freedom carries over (`park_deadlock_freedom`) |
 | `CoreFi/WellFormed` | def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)) with the `default` clause (`DefaultsLocal`: local heads under `default`, giving `defaultSyncFree` and `Proc.defaultRecvFree`); grammar (`Proc.grammatical`: closed, guarded, tail-recursive); `WellFormed` bundle |
 | `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
 | `CoreFi/Metatheory/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every `GlobalTr` rule (`preservation`, `invariants_reachable`) |
