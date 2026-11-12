@@ -10,9 +10,9 @@ Composition, Table tab:sos-compose).
 
 The global configuration `⟨ (ρ_p, σ_p)_p , Γ ⟩` and the write-back of a step's
 result are in `GlobalState.lean`. Two things the rules read are MicroKit's:
-the invocation a PD is in (MK-Restart, `Microkit/Scheduler.lean`), and what
-a PD's thread runs when a send on a sync channel is a protected procedure
-call (`Microkit/Call.lean`).
+the invocation a PD is in and when a run is over (MK-Restart,
+`Microkit/Scheduler.lean`), and what a PD's thread runs when a send on a
+sync channel is a protected procedure call (`Microkit/Call.lean`).
 
 ## Rules
 
@@ -32,7 +32,9 @@ call (`Microkit/Call.lean`).
   below it until that run is over.
 
 Every step settles (`GlobalState.settle`): the runs that are over are
-dropped, so the return of a call has no label of its own.
+recorded. A `notified` residual whose run is over is reset to `Skip`, and
+the calls whose run is over are dropped, so neither the return of
+`notified` to the kernel nor the return of a call has a label of its own.
 
 Computation events are labels of the glts, not hidden behind `τ`: the paper's
 Σ_g has no silent event, and neither has `GlobalLabel`.
@@ -122,8 +124,8 @@ inductive GlobalTr (prog : Program) (env : FnEnv) :
   /-- **Ileave**: lift any local step of what PD `p`'s thread runs, read
       against the current `Γ`; the result is written back, the guard is
       erased from the label and a computation event is qualified by the PD
-      whose code ran. With the invocation of a terminated residual being a
-      fresh body, this is also MK-Restart. -/
+      whose code ran. With the invocation of a PD in its event loop being
+      a fresh body, this is also MK-Restart. -/
   | ileave {p : PDId} {l : LocalLabel} {sp' : LocalState} {gs : GlobalState}
       (hruns : gs.runs p)
       (h : LocalTr env prog.capacity (gs.runState prog p) l sp') :
@@ -162,16 +164,15 @@ theorem globalTr_of_localTr {prog : Program} {env : FnEnv} {gs : GlobalState}
   .ileave hruns h
 
 /-- With no call in progress, a step of a PD's invocation is a step of the
-    glts: the thread runs its own `notified`, and settling drops nothing. -/
+    glts: the thread runs its own `notified`. -/
 theorem GlobalTr.of_invocation {prog : Program} {env : FnEnv} {gs : GlobalState}
     {p : PDId} {l : LocalLabel} {sp' : LocalState} (hcalls : ∀ q, gs.calls q = [])
     (h : LocalTr env prog.capacity (gs.invocationState prog p) l sp') :
-    GlobalTr prog env gs (liftLabel p l) (gs.setLocalFrom p sp') := by
+    GlobalTr prog env gs (liftLabel p l) ((gs.setLocalFrom p sp').settle prog) := by
   have hstep := GlobalTr.ileave (prog := prog) (env := env) (gs := gs) (p := p) (l := l)
     (sp' := sp') (fun _ ⟨q, f, hf, _⟩ => by rw [hcalls q] at hf; simp at hf)
     (by rw [GlobalState.runState_of_nil (hcalls p)]; exact h)
-  rwa [GlobalState.runner_of_nil (hcalls p), GlobalState.setRun_of_nil (hcalls p),
-    GlobalState.settle_of_no_calls (gs := gs.setLocalFrom p sp') hcalls] at hstep
+  rwa [GlobalState.runner_of_nil (hcalls p), GlobalState.setRun_of_nil (hcalls p)] at hstep
 
 -- ───────────────────────────────────────────────────────────────────
 -- Reachability

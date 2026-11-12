@@ -122,14 +122,14 @@ theorem undeclaredSkip_init (prog : Program) (initStore : InitStoreFn)
     UndeclaredSkip prog (initGlobalState initStore Γ₀) :=
   fun _ _ => rfl
 
-/-- An undeclared PD's invocation is `Skip` too: its residual is `Skip`, which
-    is terminated, and its body lookup misses. -/
+/-- An undeclared PD's invocation is `Skip` too: it is in its event loop, and
+    its body lookup misses. -/
 theorem UndeclaredSkip.invocation {prog : Program} {gs : GlobalState}
     (hus : UndeclaredSkip prog gs) {p : PDId} (hp : p ∉ prog.pds) :
     gs.invocation prog p = .skip := by
   have hnone : prog.orchestrations.lookup p = none :=
     Finmap.lookup_eq_none.mpr (fun hmem => hp (Finmap.mem_keys.mpr hmem))
-  rw [gs.invocation_of_terminated (by rw [hus p hp]; trivial)]
+  rw [gs.invocation_of_skip (hus p hp)]
   simp [bodyOf, hnone]
 
 theorem UndeclaredSkip.invocationState {prog : Program} {gs : GlobalState}
@@ -148,7 +148,7 @@ theorem undeclaredSkip_step {prog : Program} {env : FnEnv}
   cases h with
   | @ileave p₀ l sp' gs hruns hloc =>
       intro q hq
-      show (gs.setRun p₀ sp').proc q = .skip
+      refine GlobalState.settle_proc_of_skip ?_
       cases hc : gs.calls p₀ with
       | cons f rest => rw [GlobalState.setRun_proc_of_cons hc]; exact hus q hq
       | nil =>
@@ -163,6 +163,7 @@ theorem undeclaredSkip_step {prog : Program} {env : FnEnv}
           exact hus q hq
   | @gSync c ch v p₀ ss' sr' gs hch hkind hΓ hne hruns hsender hidle hs hr =>
       intro q hq
+      refine GlobalState.settle_proc_of_skip ?_
       show (gs.setRun p₀ ss').proc q = .skip
       cases hc : gs.calls p₀ with
       | cons f rest => rw [GlobalState.setRun_proc_of_cons hc]; exact hus q hq
