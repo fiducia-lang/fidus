@@ -29,12 +29,21 @@ abbrev ChanState := ChanView
 -- Global configuration
 -- ───────────────────────────────────────────────────────────────────
 
+/-- A protected procedure call in progress: the PD whose `protected` runs, and
+    the residual of that run. -/
+structure Frame where
+  pd   : PDId
+  proc : Proc
+
 /-- Global configuration `⟨ (ρ_p, σ_p)_p , Γ ⟩`. The per-PD channel view is not
-    stored; it is `Γ` when a step runs (G-Coh by construction). -/
+    stored; it is `Γ` when a step runs (G-Coh by construction). `calls p` is
+    the protected procedure calls PD `p`'s thread is in, innermost first;
+    empty until G-Sync is a call. -/
 structure GlobalState where
   proc  : PDId → Proc
   store : PDId → LocalStore
   chan  : ChanState
+  calls : PDId → List Frame
 
 /-- The local state of PD `p`, synthesised with `Γ` as its channel view. -/
 def GlobalState.localStateOf (gs : GlobalState) (p : PDId) : LocalState :=
@@ -48,7 +57,8 @@ def GlobalState.setLocalFrom (gs : GlobalState) (p : PDId) (sp' : LocalState) :
     GlobalState :=
   { proc  := fun p' => if p' = p then sp'.proc  else gs.proc p',
     store := fun p' => if p' = p then sp'.store else gs.store p',
-    chan  := sp'.view }
+    chan  := sp'.view,
+    calls := gs.calls }
 
 -- ── Write-back algebra ───────────────────────────────────────────────
 
@@ -81,7 +91,7 @@ theorem GlobalState.setLocalFrom_localStateOf_self
     (gs : GlobalState) (p : PDId) :
     gs.setLocalFrom p (gs.localStateOf p) = gs := by
   cases gs with
-  | mk proc store chan =>
+  | mk proc store chan calls =>
       simp only [GlobalState.setLocalFrom, GlobalState.localStateOf]
       congr 1 <;> funext p' <;> by_cases h : p' = p <;> simp [h]
 
@@ -95,10 +105,11 @@ abbrev InitStoreFn := PDId → LocalStore
 /-- Initial global configuration: every PD is parked, its residual `Skip`,
     so its first step is its body's (MK-Restart); the stores are the
     post-constructor ones and channel buffers start at `Γ₀` (possibly
-    non-empty if constructors enqueue). -/
+    non-empty if constructors enqueue); no PD is in a call. -/
 def initGlobalState (initStore : InitStoreFn) (Γ₀ : ChanState) : GlobalState where
   proc  := fun _ => .skip
   store := initStore
   chan  := Γ₀
+  calls := fun _ => []
 
 end CoreFi

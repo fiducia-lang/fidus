@@ -35,6 +35,10 @@ namespace CoreFi
 def bodyOf (prog : Program) (p : PDId) : Proc :=
   (prog.orchestrations.lookup p).map (·.notifiedBody) |>.getD .skip
 
+/-- The protected body of PD `p`, or `Skip` if undeclared. -/
+def protectedOf (prog : Program) (p : PDId) : Proc :=
+  (prog.orchestrations.lookup p).map (·.protectedBody) |>.getD .skip
+
 open Classical in
 /-- **MK-Restart.** The invocation PD `p` is in: its residual, or — when that
     has terminated, the PD having returned to the kernel — a fresh run of its
