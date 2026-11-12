@@ -20,7 +20,7 @@ are those of `Ring/Ends.lean`, which are sDDF's.
 
 Which PD runs next is not decided: the steps interleave freely, as in the
 glts. `ParkTr.forget`: without the three fields, a visible step is a step of
-the glts and a `τ` step changes nothing.
+the glts and a `τ` step changes nothing, where no call is in progress.
 
 **G-Sync is not here.** A rendezvous is answered by the receiver's
 `protected` entry point, which this formalisation does not have yet; the
@@ -116,12 +116,13 @@ def parkLTS (prog : Program) (env : FnEnv) : LTS ParkState ParkLabel :=
   ⟨ParkTr prog env⟩
 
 /-- **Forgetting the notifications.** A visible step is a step of the glts,
-    and a `τ` step changes nothing of the glts's configuration. -/
+    and a `τ` step changes nothing of the glts's configuration. The machine
+    has no G-Sync, so this is for a configuration with no call in progress. -/
 theorem ParkTr.forget {prog : Program} {env : FnEnv} {m m' : ParkState} {μ : ParkLabel}
-    (h : ParkTr prog env m μ m') :
+    (hcalls : ∀ p, m.gs.calls p = []) (h : ParkTr prog env m μ m') :
     (∃ α, μ = .vis α ∧ GlobalTr prog env m.gs α m'.gs) ∨ (μ = .τ ∧ m'.gs = m.gs) := by
   cases h with
-  | ileave _ h => exact .inl ⟨_, rfl, .ileave h⟩
+  | ileave _ h => exact .inl ⟨_, rfl, .of_invocation hcalls h⟩
   | park => exact .inr ⟨rfl, rfl⟩
   | wake => exact .inr ⟨rfl, rfl⟩
 

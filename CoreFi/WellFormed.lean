@@ -26,6 +26,12 @@ the platform structure of `Microkit/Entry.lean`, bundled as `WellFormed`.
   tail-recursive.
 
 Conditions are stated on `notifiedBody`; guards are `BExpr` over `(σ, γ)`.
+
+* **The protected entry point** (`ProtectedWf`): a protected body meets the
+  grammar fact, Wf3 with its default clause and channel usage, as a notified
+  body does; it is `Skip` or receives at its head only (`recvAtHead`), on
+  sync channels its PD is the receiver of; and a notified body receives no
+  sync channel.
 -/
 
 namespace CoreFi
@@ -42,13 +48,16 @@ abbrev Program.allChans (prog : Program) (Q : ChanId → Chan → Prop) : Prop :
 
 -- ── Wf1: Channel engagement ─────────────────────────────────────────
 
-/-- Wf1: a declared sender's body sends on the channel (an environment
-    channel has no sender body), the receiver's body receives on it, and an
-    async channel has capacity ≥ 1. -/
+/-- Wf1: a declared sender sends on the channel, from its notified or its
+    protected body (an environment channel has no sender body); the receiver
+    receives on it, an async channel in its notified body and a sync channel
+    in its protected body; and an async channel has capacity ≥ 1. -/
 def Wf1 (prog : Program) : Prop :=
   prog.allChans fun c ch =>
-    (ch.sender ∈ prog.pds → mentionsSend c (bodyOf prog ch.sender)) ∧
-    mentionsRecv c (bodyOf prog ch.receiver) ∧
+    (ch.sender ∈ prog.pds →
+      mentionsSend c (bodyOf prog ch.sender) ∨ mentionsSend c (protectedOf prog ch.sender)) ∧
+    (ch.kind = .async → mentionsRecv c (bodyOf prog ch.receiver)) ∧
+    (ch.kind = .sync → mentionsRecv c (protectedOf prog ch.receiver)) ∧
     (c ∈ prog.asyncChans → 1 ≤ prog.capacity c)
 
 -- ── Wf2: Acyclic channel dependency ─────────────────────────────────
@@ -246,6 +255,31 @@ def ChanUsageWf (prog : Program) : Prop :=
     (∀ c, mentionsRecv c pd.notifiedBody →
       ∃ ch, prog.channels.lookup c = some ch ∧ ch.receiver = p)
 
+-- ── The protected entry point ───────────────────────────────────────
+
+/-- **The protected side of well-formedness.** A protected body meets what a
+    notified body does (the grammar fact, Wf3 with its default clause, and
+    channel usage), and the platform facts of `Microkit/Entry.lean`: it is
+    `Skip` or receives at its head only, it receives sync channels only, and
+    a notified body receives none. -/
+structure ProtectedWf (prog : Program) : Prop where
+  grammatical : prog.allPDs fun pd => pd.protectedBody.grammatical
+  wf3 : prog.allPDs fun pd => choicesWf pd.protectedBody
+  defaultsLocal : prog.allPDs fun pd =>
+    defaultHeads (localHead (· ∈ prog.syncChans)) pd.protectedBody
+  /-- A protected body sends only on channels its PD is the sender of, and
+      receives only on sync channels its PD is the receiver of. -/
+  chanUsage : ∀ (p : PDId) (pd : Orchestration), prog.orchestrations.lookup p = some pd →
+    (∀ c, mentionsSend c pd.protectedBody →
+      ∃ ch, prog.channels.lookup c = some ch ∧ ch.sender = p) ∧
+    (∀ c, mentionsRecv c pd.protectedBody →
+      ∃ ch, prog.channels.lookup c = some ch ∧ ch.receiver = p ∧ ch.kind = .sync)
+  /-- `Skip` for a PD that receives no sync channel; else receive-headed,
+      with no receive after the head. -/
+  headed : prog.allPDs fun pd => pd.protectedBody = .skip ∨ recvAtHead pd.protectedBody
+  /-- A notified body receives no sync channel: a call does not notify. -/
+  notifiedAsync : prog.allPDs fun pd => ∀ c, mentionsRecv c pd.notifiedBody → c ∉ prog.syncChans
+
 -- ── WellFormed ────────────────────────────────────────────────────────
 
 /-- A well-formed CoreFi system: Wf1–Wf3 with the default clause, the
@@ -263,6 +297,7 @@ structure WellFormed (prog : Program) : Prop where
   -- ── MicroKit (`Microkit/Entry.lean`) ──
   recvHeadedBodies : prog.allPDs fun pd => recvHeaded pd.notifiedBody
   chanEp : ChanEndpointsWf prog
+  protectedWf : ProtectedWf prog
 
 namespace WellFormed
 
