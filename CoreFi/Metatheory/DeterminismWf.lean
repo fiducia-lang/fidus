@@ -28,7 +28,7 @@ semantic disjointness predicate does not follow from Wf3, and determinism is
 derived from the syntax directly.
 
 At a reachable configuration a declared PD's invocation — its residual, or
-the fresh body once the residual has terminated (`GlobalState.invocation`) —
+the fresh body when the PD is in its event loop (`GlobalState.invocation`) —
 satisfies `LocalWf` (`DFInv.invocation_localWf`, `Metatheory/DeadlockFree.lean`),
 so `local_det_wf` applies to it directly.
 -/

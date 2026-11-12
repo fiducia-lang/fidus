@@ -1,4 +1,5 @@
 import CoreFi.GlobalState
+import CoreFi.WaitsOn
 import Mathlib.Data.List.Sort
 
 /-!
@@ -10,11 +11,18 @@ the boot's properties are in `BootSound.lean`.
 
 ## MK-Restart
 
-A PD's process is the residual of its current invocation of `notified`. When
-that residual is `terminated` the PD has returned to the kernel, and its next
+The scheduler invokes `notified` for a message, and an invocation that is
+done is done. A PD in its event loop has the residual `Skip`, and its next
 step is the first step of a fresh run of its body (`GlobalState.invocation`):
-the kernel's re-invocation, folded into the next event as Σ_g has no silent
-label. Initially every PD is parked this way, its residual `Skip`.
+the kernel's invocation, folded into that step as Σ_g has no silent label.
+The body is receive-headed, so a fresh run starts by taking a message.
+
+A run is over (`returned`) when its residual has terminated, or is back at a
+receive: a body that loops back to its head has returned to the kernel. The
+end is recorded when it happens: every step of the glts resets a residual
+whose run is over to `Skip` (`GlobalState.settle`, `Call.lean`). It is not
+tested again, so a later change of the store or of a buffer cannot bring a
+finished run back. Initially every PD is in its event loop.
 
 ## MK-Init
 
@@ -28,7 +36,7 @@ run of `init` to a terminated residual.
 namespace CoreFi
 
 -- ───────────────────────────────────────────────────────────────────
--- MK-Restart: the invocation a PD is in
+-- MK-Restart: when a run is over, and the invocation a PD is in
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The notified body of PD `p`, or `Skip` if undeclared. -/
@@ -39,49 +47,51 @@ def bodyOf (prog : Program) (p : PDId) : Proc :=
 def protectedOf (prog : Program) (p : PDId) : Proc :=
   (prog.orchestrations.lookup p).map (·.protectedBody) |>.getD .skip
 
-open Classical in
-/-- **MK-Restart.** The invocation PD `p` is in: its residual, or — when that
-    has terminated, the PD having returned to the kernel — a fresh run of its
-    notified body. The restart is no step of its own (Σ_g has no silent
-    label): it is folded into the next step of the fresh body, as the kernel
-    folds the re-invocation into the next notification. -/
-noncomputable def GlobalState.invocation (prog : Program) (gs : GlobalState) (p : PDId) : Proc :=
-  if terminated prog.capacity (gs.store p) gs.chan (gs.proc p) then bodyOf prog p
-  else gs.proc p
+/-- **A run of an entry point is over** when its residual has terminated, or
+    is back at a receive: a loop back to the head returns to the kernel. -/
+def returned (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) (ρ : Proc) : Prop :=
+  terminated N σ γ ρ ∨ ∃ c, waitsOn N σ γ ρ c
+
+/-- **MK-Restart.** The invocation PD `p` is in: its residual, or — in its
+    event loop, the residual `Skip` — a fresh run of its notified body. The
+    invocation is no step of its own (Σ_g has no silent label): it is folded
+    into the first step of the fresh body, which takes a message. -/
+def GlobalState.invocation (prog : Program) (gs : GlobalState) (p : PDId) : Proc :=
+  match gs.proc p with
+  | .skip => bodyOf prog p
+  | ρ => ρ
 
 /-- The local state of `p`'s invocation, with `Γ` as its channel view. -/
-noncomputable def GlobalState.invocationState (prog : Program) (gs : GlobalState) (p : PDId) :
+def GlobalState.invocationState (prog : Program) (gs : GlobalState) (p : PDId) :
     LocalState :=
   ⟨gs.invocation prog p, gs.store p, gs.chan⟩
 
-theorem GlobalState.invocation_of_terminated {prog : Program} {gs : GlobalState} {p : PDId}
-    (ht : terminated prog.capacity (gs.store p) gs.chan (gs.proc p)) :
-    gs.invocation prog p = bodyOf prog p := by
-  simp [GlobalState.invocation, ht]
+/-- A PD in its event loop is in a fresh run of its body. -/
+theorem GlobalState.invocation_of_skip {prog : Program} {gs : GlobalState} {p : PDId}
+    (h : gs.proc p = .skip) : gs.invocation prog p = bodyOf prog p := by
+  simp [GlobalState.invocation, h]
 
-theorem GlobalState.invocation_of_not_terminated {prog : Program} {gs : GlobalState} {p : PDId}
-    (ht : ¬ terminated prog.capacity (gs.store p) gs.chan (gs.proc p)) :
-    gs.invocation prog p = gs.proc p := by
-  simp [GlobalState.invocation, ht]
+/-- A PD in a run is in that run. -/
+theorem GlobalState.invocation_of_ne_skip {prog : Program} {gs : GlobalState} {p : PDId}
+    (h : gs.proc p ≠ .skip) : gs.invocation prog p = gs.proc p := by
+  unfold GlobalState.invocation
+  split
+  · next heq => exact absurd heq h
+  · rfl
 
 /-- The two shapes of an invocation. -/
 theorem GlobalState.invocation_cases (prog : Program) (gs : GlobalState) (p : PDId) :
-    (terminated prog.capacity (gs.store p) gs.chan (gs.proc p) ∧
-      gs.invocation prog p = bodyOf prog p) ∨
-    (¬ terminated prog.capacity (gs.store p) gs.chan (gs.proc p) ∧
-      gs.invocation prog p = gs.proc p) := by
-  by_cases ht : terminated prog.capacity (gs.store p) gs.chan (gs.proc p)
-  · exact Or.inl ⟨ht, gs.invocation_of_terminated ht⟩
-  · exact Or.inr ⟨ht, gs.invocation_of_not_terminated ht⟩
+    (gs.proc p = .skip ∧ gs.invocation prog p = bodyOf prog p) ∨
+    (gs.proc p ≠ .skip ∧ gs.invocation prog p = gs.proc p) := by
+  by_cases h : gs.proc p = .skip
+  · exact Or.inl ⟨h, gs.invocation_of_skip h⟩
+  · exact Or.inr ⟨h, gs.invocation_of_ne_skip h⟩
 
-/-- An invocation is never terminated once the body is not: a terminated
-    residual restarts. -/
-theorem GlobalState.invocation_not_terminated {prog : Program} {gs : GlobalState} {p : PDId}
-    (hbody : ¬ terminated prog.capacity (gs.store p) gs.chan (bodyOf prog p)) :
-    ¬ terminated prog.capacity (gs.store p) gs.chan (gs.invocation prog p) := by
-  rcases gs.invocation_cases prog p with ⟨_, h⟩ | ⟨ht, h⟩ <;> rw [h]
-  · exact hbody
-  · exact ht
+/-- The invocation reads the residual only: not the store, not the buffers. -/
+theorem GlobalState.invocation_congr {prog : Program} {gs gs' : GlobalState} {p : PDId}
+    (h : gs'.proc p = gs.proc p) : gs'.invocation prog p = gs.invocation prog p := by
+  unfold GlobalState.invocation
+  rw [h]
 
 @[simp] theorem GlobalState.invocationState_proc (prog : Program) (gs : GlobalState) (p : PDId) :
     (gs.invocationState prog p).proc = gs.invocation prog p := rfl

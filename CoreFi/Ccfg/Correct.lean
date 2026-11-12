@@ -16,7 +16,7 @@ as a `Cslib.LTS.IsBisimulation` on the sum of the two systems labelled by
 event.
 
 The re-invocation is not the graph's: MK-Restart is a rule of the global
-composition (`GlobalState.invocation`), where a terminated residual is
+composition (`GlobalState.invocation`), where a PD in its event loop is
 replaced by a fresh body — on the graph side, the exit by the head. So the
 correspondence is stated per invocation, and lifted to the program at a
 parked PD of any reachable configuration (`parked_invocation_correct`) and at
@@ -306,14 +306,14 @@ theorem parked_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ gs : Gl
     {p : PDId} {pd : Orchestration} (hwf : WellFormed prog)
     (hinv₀ : Invariants prog prog.capacity gs₀) (hreach : Reachable prog envF gs₀ gs)
     (hd : prog.orchestrations.lookup p = some pd)
-    (hparked : terminated prog.capacity (gs.store p) gs.chan (gs.proc p)) :
+    (hparked : gs.proc p = .skip) :
     (invocationLTS pd.notifiedBody envF prog.capacity).IsBisimulation
         (irelSum pd.notifiedBody prog.capacity) ∧
       irelSum pd.notifiedBody prog.capacity (.inl (gs.invocationState prog p))
         (.inr ⟨pd.notifiedCcfg.init, gs.store p, gs.chan⟩) := by
   have hΓ : GammaBufWf prog prog.capacity gs.chan := (invariants_reachable hinv₀ hreach).gamWf
   have hinv : gs.invocationState prog p = ⟨pd.notifiedBody, gs.store p, gs.chan⟩ := by
-    rw [GlobalState.invocationState, gs.invocation_of_terminated hparked, bodyOf_eq hd]
+    rw [GlobalState.invocationState, gs.invocation_of_skip hparked, bodyOf_eq hd]
   rw [hinv]
   exact pd.notifiedCcfg_correct envF prog.capacity (flattenWf_of_wellFormed hwf hd hΓ)
     (hcap_of_gammaBufWf hΓ)
@@ -328,6 +328,6 @@ theorem boot_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ : GlobalS
       irelSum pd.notifiedBody prog.capacity (.inl (gs₀.invocationState prog p))
         (.inr ⟨pd.notifiedCcfg.init, gs₀.store p, gs₀.chan⟩) := by
   obtain ⟨store, Γ₀, rfl⟩ := hboot.exists_init
-  exact parked_invocation_correct hwf hboot.invariants ⟨[], .refl⟩ hd trivial
+  exact parked_invocation_correct hwf hboot.invariants ⟨[], .refl⟩ hd rfl
 
 end CoreFi

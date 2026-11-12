@@ -76,35 +76,36 @@ theorem localTr_fills {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l 
 -- What a PD's enabledness reads
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The invocation reads `p`'s process and store, and the buffers. -/
-theorem GlobalState.invocation_congr {prog : Program} {gs gs' : GlobalState} {p : PDId}
-    (hp : gs'.proc p = gs.proc p) (hs : gs'.store p = gs.store p) (hc : gs'.chan = gs.chan) :
-    gs'.invocation prog p = gs.invocation prog p := by
-  by_cases ht : terminated prog.capacity (gs.store p) gs.chan (gs.proc p)
-  · rw [gs.invocation_of_terminated ht, gs'.invocation_of_terminated (by rwa [hp, hs, hc])]
-  · rw [gs.invocation_of_not_terminated ht,
-      gs'.invocation_of_not_terminated (by rwa [hp, hs, hc]), hp]
-
-/-- Another PD's local step leaves `p`'s process and store; `quiet` and
-    `waits` then read the step's buffers. -/
-theorem GlobalState.quiet_setLocalFrom_ne {prog : Program} (gs : GlobalState) {p p₀ : PDId}
-    (sp' : LocalState) (hne : p ≠ p₀) :
-    (gs.setLocalFrom p₀ sp').quiet prog p ↔ (gs.withChan sp'.view).quiet prog p := by
-  have hp : (gs.setLocalFrom p₀ sp').proc p = gs.proc p := by simp [GlobalState.setLocalFrom, hne]
+/-- Another PD's step leaves a PD in its event loop there, with its store;
+    `quiet` then reads the step's buffers. -/
+theorem GlobalState.quiet_step_ne {prog : Program} (gs : GlobalState) {p p₀ : PDId}
+    (sp' : LocalState) (hne : p ≠ p₀) (hskip : gs.proc p = .skip) :
+    ((gs.setLocalFrom p₀ sp').settle prog).quiet prog p ↔
+      (gs.withChan sp'.view).quiet prog p := by
+  have hp : ((gs.setLocalFrom p₀ sp').settle prog).proc p = .skip :=
+    GlobalState.settle_proc_of_skip (by rw [gs.setLocalFrom_proc_ne sp' hne]; exact hskip)
   have hs : (gs.setLocalFrom p₀ sp').store p = gs.store p := by
     simp [GlobalState.setLocalFrom, hne]
   unfold GlobalState.quiet
-  rw [GlobalState.invocation_congr (gs := gs.withChan sp'.view) hp hs rfl, hs]
+  rw [GlobalState.invocation_of_skip hp,
+    GlobalState.invocation_of_skip (gs := gs.withChan sp'.view) hskip]
+  show ¬ canStep _ ((gs.setLocalFrom p₀ sp').store p) sp'.view _ ↔ _
+  rw [hs]
   rfl
 
-theorem GlobalState.waits_setLocalFrom_ne {prog : Program} (gs : GlobalState) {p p₀ : PDId}
-    (sp' : LocalState) (hne : p ≠ p₀) (c : ChanId) :
-    (gs.setLocalFrom p₀ sp').waits prog p c ↔ (gs.withChan sp'.view).waits prog p c := by
-  have hp : (gs.setLocalFrom p₀ sp').proc p = gs.proc p := by simp [GlobalState.setLocalFrom, hne]
+theorem GlobalState.waits_step_ne {prog : Program} (gs : GlobalState) {p p₀ : PDId}
+    (sp' : LocalState) (hne : p ≠ p₀) (hskip : gs.proc p = .skip) (c : ChanId) :
+    ((gs.setLocalFrom p₀ sp').settle prog).waits prog p c ↔
+      (gs.withChan sp'.view).waits prog p c := by
+  have hp : ((gs.setLocalFrom p₀ sp').settle prog).proc p = .skip :=
+    GlobalState.settle_proc_of_skip (by rw [gs.setLocalFrom_proc_ne sp' hne]; exact hskip)
   have hs : (gs.setLocalFrom p₀ sp').store p = gs.store p := by
     simp [GlobalState.setLocalFrom, hne]
   unfold GlobalState.waits
-  rw [GlobalState.invocation_congr (gs := gs.withChan sp'.view) hp hs rfl, hs]
+  rw [GlobalState.invocation_of_skip hp,
+    GlobalState.invocation_of_skip (gs := gs.withChan sp'.view) hskip]
+  show waitsOn _ ((gs.setLocalFrom p₀ sp').store p) sp'.view _ c ↔ _
+  rw [hs]
   rfl
 
 -- ───────────────────────────────────────────────────────────────────
@@ -162,8 +163,8 @@ theorem ParkTr.noLostWakeup {prog : Program} {env : FnEnv} {m m' : ParkState} {�
     · obtain ⟨hen, hkeep⟩ := hwf.stable p hp' sp'.view hquiet
       by_cases hq' : (m.gs.withChan sp'.view).quiet prog p
       · -- Still quiet: it waits on nothing new, and no request of its was taken.
-        refine .inr ⟨(m.gs.quiet_setLocalFrom_ne sp' hne).mpr hq', fun c hc => ?_⟩
-        have hc' := (m.gs.waits_setLocalFrom_ne sp' hne c).mp hc
+        refine .inr ⟨(m.gs.quiet_step_ne sp' hne (hwf.ended p hp')).mpr hq', fun c hc => ?_⟩
+        have hc' := (m.gs.waits_step_ne sp' hne (hwf.ended p hp') c).mp hc
         have hin : sendsIn prog.capacity m.gs.chan l.base ≠ some c := fun hin =>
           hq' (canStep_of_waitsOn _ c hc' (localTr_sendsIn_hasValue hstep hin))
         simp [signalledAfter, hsig c (hkeep hq' c hc'), hin]
