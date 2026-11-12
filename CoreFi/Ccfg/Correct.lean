@@ -31,10 +31,11 @@ reachable configuration: the declared default clause becomes the view's
 channels and Γ's domain is exactly the async ones; buffers within capacity is
 the invariant's second clause (`hcap_of_gammaBufWf`).
 
-Not covered: a residual mid-invocation across a rendezvous. `G-Sync` moves an
-endpoint by an offer, which the graph's interpretation does not read (a sync
-event's edge has no buffer to fire on, as the llts has no rule for it), so
-the location of a residual is not carried across `G-Sync` here.
+Not covered: a residual mid-invocation across a call, and a `protected`
+body. `G-Sync` moves the sender by an offer, which the graph's interpretation
+does not read (a sync event's edge has no buffer to fire on, as the llts has
+no rule for it), so the location of a residual is not carried across
+`G-Sync` here; and only `notified` is flattened.
 -/
 
 namespace CoreFi
