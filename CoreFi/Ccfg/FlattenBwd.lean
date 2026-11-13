@@ -721,16 +721,16 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
           · exact Or.inr ⟨rfl, by rw [substProc_closed_id (Proc.isSkip_closed _ hsk)]; exact hsk, rfl⟩
       · by_cases hzy : y = z
         · subst hzy
-          simp only [LoopEnv.bind, if_true, Option.some.injEq] at hz
+          simp only [LoopEnv.bind, ite_true, Option.some.injEq] at hz
           subst hz
-          simp only [substProc, beq_self_eq_true, if_true]
+          simp only [substProc, beq_self_eq_true, ite_true]
           refine Or.inl ⟨E, L, Located.mu hne h, fun _ h => h, Or.inl ⟨hown, ?_⟩⟩
           rcases (Located.mu hne h).start_mem hwf.choices with hst' | ⟨h', -⟩
           · exact hst'
           · simp [Proc.isSkip] at h'
         · have hz' : ¬ (y == z) := by simpa [beq_iff_eq] using hzy
           simp only [substProc, hz']
-          simp only [LoopEnv.bind, if_neg (Ne.symm hzy)] at hz
+          simp only [LoopEnv.bind, ite_eq_right (Ne.symm hzy)] at hz
           exact Or.inr ⟨z, rfl, hz⟩
     · refine Or.inr ⟨?_, hstep⟩
       rw [terminated]; exact ht

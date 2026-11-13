@@ -323,19 +323,19 @@ theorem Proc.flatten_silent_guarded (env : LoopEnv) :
       rcases Proc.seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
         | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
       · rw [Proc.flatten_seq_skipL env hs₁] at he
-        simp only [eventful, hs₁, if_true] at hevt
+        simp only [eventful, hs₁, ite_true] at hevt
         exact Proc.flatten_silent_guarded env ρ₂ ℓᵢ ℓₒ g n hevt e he hnone
       · rw [Proc.flatten_seq_skipR env hs₁ hs₂] at he
-        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false, if_true] at hevt
+        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, ite_false, ite_true] at hevt
         exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ ℓₒ g n hevt e he hnone
       · rw [Proc.flatten_seq_rvar env hs₁ hy] at he
-        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false] at hevt
+        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, ite_false] at hevt
         exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ ℓ_h g n hevt.1 e he hnone
       · rw [Proc.flatten_seq_rvar_none env hs₁ hy] at he
-        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false] at hevt
+        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, ite_false] at hevt
         exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ n g (n + 1) hevt.1 e he hnone
       · rw [Proc.flatten_seq_gen env hs₁ hs₂ hr] at he
-        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, if_false] at hevt
+        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, ite_false] at hevt
         simp only [List.mem_append] at he
         rcases he with he | he
         · exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ n g (n + 1) hevt.1 e he hnone
