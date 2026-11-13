@@ -121,7 +121,7 @@ structure OpenWf (ρ : Proc) : Prop where
   guarded  : ρ.allMuGuarded
   mus      : ρ.musClosed
   tail     : ρ.tailRec
-  choices  : headedChoices ρ ∨ headedBranch ρ
+  choices  : ρ.choicesLead
 
 theorem FlattenWf.toOpen {ρ : Proc} (h : FlattenWf ρ) :
     OpenWf ρ :=
@@ -131,7 +131,6 @@ theorem FlattenWf.toOpen {ρ : Proc} (h : FlattenWf ρ) :
 theorem localTr_subst_exact {env : FnEnv} {N : ChanId → ℕ} {x : Var} {A : Proc} :
     ∀ {s s' : LocalState} {l : LocalLabel}, LocalTr env N s l s' →
       s.proc.recGuarded → s.proc.allMuGuarded → s.proc.musClosed →
-      (headedChoices s.proc ∨ headedBranch s.proc) →
       LocalTr env N ⟨substProc x A s.proc, s.store, s.view⟩ l
         ⟨substProc x A s'.proc, s'.store, s'.view⟩ := by
   intro s s' l h
@@ -141,27 +140,16 @@ theorem localTr_subst_exact {env : FnEnv} {N : ChanId → ℕ} {x : Var} {A : Pr
   | evtSend hq hlt => intros; exact .evtSend hq hlt
   | evtLoss hq hfull => intros; exact .evtLoss hq hfull
   | evtRecv hq => intros; exact .evtRecv hq
-  | guardT hb _ ih =>
-    intro hr hg hm hw
-    exact .guardT hb (ih hr hg hm (Or.inr (hw.elim (fun h => h.elim) id)))
-  | extL _ ih =>
-    intro hr hg hm hw
-    exact .extL (ih hr.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1))))
-  | extR _ ih =>
-    intro hr hg hm hw
-    exact .extR (ih hr.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2))))
-  | seqStep _ ih =>
-    intro hr hg hm hw
-    have hw' := hw.elim id (fun h => h.elim)
-    exact .seqStep (ih hr.1 hg.1 hm.1 (Or.inl hw'.1))
+  | guardT hb _ ih => intro hr hg hm; exact .guardT hb (ih hr hg hm)
+  | extL _ ih => intro hr hg hm; exact .extL (ih hr.1 hg.1 hm.1)
+  | extR _ ih => intro hr hg hm; exact .extR (ih hr.2 hg.2 hm.2)
+  | seqStep _ ih => intro hr hg hm; exact .seqStep (ih hr.1 hg.1 hm.1)
   | seqTerm hterm _ ih =>
-    intro hr hg hm hw
-    have hw' := hw.elim id (fun h => h.elim)
-    refine .seqTerm ?_ (ih hr.2 hg.2 hm.2 (Or.inl hw'.2))
+    intro hr hg hm
+    refine .seqTerm ?_ (ih hr.2 hg.2 hm.2)
     rw [terminated_subst hr.1]; exact hterm
   | @muUnfold z ρ ρ'' σ σ' γ γ' l hstep _ =>
-    intro _ hg hm hw
-    have hw' : headedChoices (Proc.mu z ρ) := hw.elim id (fun h => h.elim)
+    intro _ hg hm
     have hcl : (Proc.mu z ρ).closed := hm.1
     have hcl' : ρ''.closed :=
       (localTr_structure hstep (Proc.closed_substProc hcl hcl) (allMuGuarded_subst hg ρ hm.2 hg.2)
@@ -173,39 +161,23 @@ theorem localTr_subst_exact {env : FnEnv} {N : ChanId → ℕ} {x : Var} {A : Pr
 /-- Tail recursion is preserved by a local step. -/
 theorem tailRec_localTr {env : FnEnv} {N : ChanId → ℕ} :
     ∀ {s s' : LocalState} {l : LocalLabel}, LocalTr env N s l s' →
-      s.proc.tailRec → s.proc.allMuGuarded → s.proc.musClosed →
-      (headedChoices s.proc ∨ headedBranch s.proc) → s'.proc.tailRec := by
+      s.proc.tailRec → s.proc.allMuGuarded → s.proc.musClosed → s'.proc.tailRec := by
   intro s s' l h
   induction h with
   | divStep => intros; trivial
-  | evtComp => intro ht _ _ _; exact ht
-  | evtSend _ _ => intro ht _ _ _; exact ht
-  | evtLoss _ _ => intro ht _ _ _; exact ht
-  | evtRecv _ => intro ht _ _ _; exact ht
-  | guardT _ _ ih =>
-    intro ht hg hm hw
-    exact ih ht hg hm (Or.inr (hw.elim (fun h => h.elim) id))
-  | extL _ ih =>
-    intro ht hg hm hw
-    exact ih ht.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1)))
-  | extR _ ih =>
-    intro ht hg hm hw
-    exact ih ht.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2)))
+  | evtComp | evtSend _ _ | evtLoss _ _ | evtRecv _ => intro ht _ _; exact ht
+  | guardT _ _ ih => intro ht hg hm; exact ih ht hg hm
+  | extL _ ih => intro ht hg hm; exact ih ht.1 hg.1 hm.1
+  | extR _ ih => intro ht hg hm; exact ih ht.2 hg.2 hm.2
   | seqStep hstep ih =>
-    intro ht hg hm hw
-    have hw' := hw.elim id (fun h => h.elim)
+    intro ht hg hm
     obtain ⟨hcl, ht₁, ht₂⟩ := ht
-    exact ⟨(localTr_structure hstep hcl hg.1 hm.1).1,
-      ih ht₁ hg.1 hm.1 (Or.inl hw'.1), ht₂⟩
-  | seqTerm _ _ ih =>
-    intro ht hg hm hw
-    have hw' := hw.elim id (fun h => h.elim)
-    exact ih ht.2.2 hg.2 hm.2 (Or.inl hw'.2)
+    exact ⟨(localTr_structure hstep hcl hg.1 hm.1).1, ih ht₁ hg.1 hm.1, ht₂⟩
+  | seqTerm _ _ ih => intro ht hg hm; exact ih ht.2.2 hg.2 hm.2
   | @muUnfold z ρ _ _ _ _ _ _ _ ih =>
-    intro ht hg hm hw
-    have hw' : headedChoices (Proc.mu z ρ) := hw.elim id (fun h => h.elim)
+    intro ht hg hm
     exact ih (Proc.tailRec_subst ht ρ ht) (allMuGuarded_subst hg ρ hm.2 hg.2)
-      (musClosed_subst hm ρ hm.2) (Or.inl (headedChoices_subst hw' hm ρ hm.2 hw'))
+      (musClosed_subst hm ρ hm.2)
 
 /-- A local step never changes which channels the view holds. -/
 theorem localTr_view_dom {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
@@ -274,8 +246,8 @@ theorem FlattenWf.step {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l
     FlattenWf s'.proc := by
   have hl := localTr_structure h hw.closed hw.guarded hw.mus
   exact {
-    grammatical := ⟨hl.1, hl.2.1, hl.2.2, tailRec_localTr h hw.tail hw.guarded hw.mus hw.choices⟩
-    choices := Or.inl (headedChoices_localTr h hw.closed hw.guarded hw.mus hw.choices) }
+    grammatical := ⟨hl.1, hl.2.1, hl.2.2, tailRec_localTr h hw.tail hw.guarded hw.mus⟩
+    choices := choicesLead_localTr h hw.closed hw.guarded hw.mus hw.choices }
 
 -- ───────────────────────────────────────────────────────────────────
 -- A silent path out of a term is through its exit
@@ -283,27 +255,22 @@ theorem FlattenWf.step {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l
 
 /-- `OpenWf` of the sub-terms. -/
 theorem OpenWf.guard_body {b ρ} (h : OpenWf (.guard b ρ)) : OpenWf ρ :=
-  ⟨h.recG, h.guarded, h.mus, h.tail, Or.inr (h.choices.elim (fun h => h.elim) id)⟩
+  ⟨h.recG, h.guarded, h.mus, h.tail, h.choices⟩
 
-theorem OpenWf.choice_left {ρ₁ ρ₂} (h : OpenWf (.extChoice ρ₁ ρ₂)) :
-    OpenWf ρ₁ :=
-  ⟨h.recG.1, h.guarded.1, h.mus.1, h.tail.1, Or.inr (h.choices.elim (fun h => h.1) (fun h => h.1))⟩
+theorem OpenWf.choice_left {ρ₁ ρ₂} (h : OpenWf (.extChoice ρ₁ ρ₂)) : OpenWf ρ₁ :=
+  ⟨h.recG.1, h.guarded.1, h.mus.1, h.tail.1, h.choices.2.2.1⟩
 
-theorem OpenWf.choice_right {ρ₁ ρ₂} (h : OpenWf (.extChoice ρ₁ ρ₂)) :
-    OpenWf ρ₂ :=
-  ⟨h.recG.2, h.guarded.2, h.mus.2, h.tail.2, Or.inr (h.choices.elim (fun h => h.2.1) (fun h => h.2))⟩
-
-theorem OpenWf.seq_choices {ρ₁ ρ₂} (h : OpenWf (.seq ρ₁ ρ₂)) :
-    headedChoices (.seq ρ₁ ρ₂) := h.choices.elim id (fun h => h.elim)
+theorem OpenWf.choice_right {ρ₁ ρ₂} (h : OpenWf (.extChoice ρ₁ ρ₂)) : OpenWf ρ₂ :=
+  ⟨h.recG.2, h.guarded.2, h.mus.2, h.tail.2, h.choices.2.2.2⟩
 
 theorem OpenWf.seq_left {ρ₁ ρ₂} (h : OpenWf (.seq ρ₁ ρ₂)) : OpenWf ρ₁ :=
-  ⟨h.recG.1, h.guarded.1, h.mus.1, h.tail.2.1, Or.inl h.seq_choices.1⟩
+  ⟨h.recG.1, h.guarded.1, h.mus.1, h.tail.2.1, h.choices.1⟩
 
 theorem OpenWf.seq_right {ρ₁ ρ₂} (h : OpenWf (.seq ρ₁ ρ₂)) : OpenWf ρ₂ :=
-  ⟨h.recG.2, h.guarded.2, h.mus.2, h.tail.2.2, Or.inl h.seq_choices.2⟩
+  ⟨h.recG.2, h.guarded.2, h.mus.2, h.tail.2.2, h.choices.2⟩
 
 theorem OpenWf.mu_body {y ρ} (h : OpenWf (.mu y ρ)) : OpenWf ρ :=
-  ⟨h.guarded.1, h.guarded.2, h.mus.2, h.tail, Or.inl (h.choices.elim id (fun h => h.elim))⟩
+  ⟨h.guarded.1, h.guarded.2, h.mus.2, h.tail, h.choices⟩
 
 theorem OpenWf.mu_closed {y ρ} (h : OpenWf (.mu y ρ)) : (Proc.mu y ρ).closed :=
   h.mus.1
@@ -313,7 +280,7 @@ theorem OpenWf.mu_closed {y ρ} (h : OpenWf (.mu y ρ)) : (Proc.mu y ρ).closed 
     from the term's own silent edges. -/
 theorem Located.silent_terminated_of {G : Ccfg} {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
     {X : ℕ} {env ρ ℓ ℓₒ g E L} (h : Located G env ρ ℓ ℓₒ g E L) (hown : G.Owns ℓ E)
-    (hwf : headedChoices ρ ∨ headedBranch ρ)
+    (hwf : ρ.choicesLead)
     (hvia : ∀ e ∈ E, e.evt = none → guardHolds σ γ e.guard → Ccfg.Silent G e.target X σ γ →
       ¬ L X → guardHolds σ γ g ∧ terminated N σ γ ρ ∧ Ccfg.Silent G ℓₒ X σ γ)
     (hs : Ccfg.Silent G ℓ X σ γ) (hX : ¬ L X) :
@@ -360,16 +327,18 @@ theorem Located.silent_terminated_via {G : Ccfg} {N : ChanId → ℕ} {σ : Loca
     rw [terminated]; exact ⟨hb, ht⟩
   | @extChoice _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ hL ih₁ ih₂ =>
     intro hwf hcap e he hevt hg hs hX
-    have hb : headedBranch ρ₁ ∧ headedBranch ρ₂ := hwf.choices.elim (fun h => ⟨h.1, h.2.1⟩) id
+    -- The choice has terminated through the branch the silent path leaves by.
     rcases List.mem_append.mp he with he | he
-    · obtain ⟨-, ht, -⟩ := ih₁ hwf.choice_left hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inl h)))
-      exact absurd ht (headedBranch_not_terminated ρ₁ hb.1)
-    · obtain ⟨-, ht, -⟩ := ih₂ hwf.choice_right hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inr h)))
-      exact absurd ht (headedBranch_not_terminated ρ₂ hb.2)
+    · obtain ⟨hg', ht, hs'⟩ :=
+        ih₁ hwf.choice_left hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inl h)))
+      exact ⟨hg', Or.inl ht, hs'⟩
+    · obtain ⟨hg', ht, hs'⟩ :=
+        ih₂ hwf.choice_right hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inr h)))
+      exact ⟨hg', Or.inr ht, hs'⟩
   | @seq _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ _ _ h₂ hown _ hL ih₁ ih₂ =>
     intro hwf hcap e he hevt hg hs hX
     obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inl h)))
-    obtain ⟨-, ht₂, hs₂⟩ := h₂.silent_terminated_of hown (Or.inl hwf.seq_choices.2)
+    obtain ⟨-, ht₂, hs₂⟩ := h₂.silent_terminated_of hown hwf.choices.2
       (ih₂ hwf.seq_right hcap) hs₁ (fun h => hX ((hL _).mpr (Or.inr h)))
     refine ⟨hg', ?_, hs₂⟩
     rw [terminated]; exact ⟨ht₁, ht₂⟩
@@ -432,7 +401,7 @@ theorem Residual.closed {G ρ' ℓ' ℓₒ L} (h : Residual G (fun _ => none) ρ
 theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : LocalStore}
     {γ γ' : ChanView} {ℓ' : ℕ} {l' : LocalLabel} :
     ∀ {env ρ ℓᵢ ℓₒ g E L}, Located G env ρ ℓᵢ ℓₒ g E L →
-      (G.Owns ℓᵢ E ∨ headedBranch ρ ∨ g ≠ none) →
+      (G.Owns ℓᵢ E ∨ ρ.leads ∨ g ≠ none) →
       OpenWf ρ →
       (∀ c q, γ.lookup c = some q → q.length ≤ N c) →
       ∀ e ∈ E, Ccfg.StepVia G envF N e σ γ l' ⟨ℓ', σ', γ'⟩ →
@@ -481,9 +450,8 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
   | @evtPfx env e₀ k ℓᵢ ℓₒ g ℓ'' E' L L' hne he hk hown hL =>
     intro _ hwf _ e he hst
     simp only [List.mem_singleton] at he; subst he
-    have hwfk : headedChoices k := hwf.choices.elim id id
     have hres : Residual G env k ℓ'' ℓₒ L := by
-      rcases hk.start_mem (Or.inl hwfk) with hst' | ⟨hsk, rfl, -, rfl⟩
+      rcases hk.start_mem hwf.choices with hst' | ⟨hsk, rfl, -, rfl⟩
       · exact Or.inl ⟨E', L', hk, fun ℓ hℓ => (hL _).mpr (Or.inr hℓ), Or.inl ⟨hown, hst'⟩⟩
       · exact Or.inl ⟨_, L', hk, fun ℓ hℓ => (hL _).mpr (Or.inr hℓ), Or.inr ⟨rfl, hsk, rfl⟩⟩
     obtain ⟨hg, rfl, l, hstep, hb⟩ := hst.evt (k := k) rfl
@@ -515,23 +483,21 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
       rw [terminated]; exact ⟨hb, ht⟩
   | @extChoice _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ hL ih₁ ih₂ =>
     intro _ hwf hcap e he hst
-    have hb : headedBranch ρ₁ ∧ headedBranch ρ₂ := hwf.choices.elim (fun h => ⟨h.1, h.2.1⟩) id
+    -- Each side of a choice leads; a side that has terminated ends the choice.
     rcases List.mem_append.mp he with he | he
-    · obtain ⟨hg, hres⟩ := ih₁ (Or.inr (Or.inl hb.1)) hwf.choice_left hcap e he hst
+    · obtain ⟨hg, hres⟩ := ih₁ (Or.inr (Or.inl hwf.choices.1)) hwf.choice_left hcap e he hst
       refine ⟨hg, ?_⟩
-      rcases hres with ⟨ρ', l, hstep, hbase, hr⟩ | ⟨ht, -⟩
+      rcases hres with ⟨ρ', l, hstep, hbase, hr⟩ | ⟨ht, hstep⟩
       · exact Or.inl ⟨ρ', l, .extL hstep, hbase, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inl hℓ))⟩
-      · exact absurd ht (headedBranch_not_terminated ρ₁ hb.1)
-    · obtain ⟨hg, hres⟩ := ih₂ (Or.inr (Or.inl hb.2)) hwf.choice_right hcap e he hst
+      · exact Or.inr ⟨Or.inl ht, hstep⟩
+    · obtain ⟨hg, hres⟩ := ih₂ (Or.inr (Or.inl hwf.choices.2.1)) hwf.choice_right hcap e he hst
       refine ⟨hg, ?_⟩
-      rcases hres with ⟨ρ', l, hstep, hbase, hr⟩ | ⟨ht, -⟩
+      rcases hres with ⟨ρ', l, hstep, hbase, hr⟩ | ⟨ht, hstep⟩
       · exact Or.inl ⟨ρ', l, .extR hstep, hbase, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
-      · exact absurd ht (headedBranch_not_terminated ρ₂ hb.2)
+      · exact Or.inr ⟨Or.inr ht, hstep⟩
   | @seq _ ρ₁ ρ₂ ℓᵢ ℓₒ g ℓₘ E₁ E₂ L₁ L₂ L hne hne' h₁ h₂ hown hexit hL ih₁ ih₂ =>
     intro hexact hwf hcap e he hst
-    have hexact₁ : G.Owns ℓᵢ E₁ ∨ headedBranch ρ₁ ∨ g ≠ none :=
-      hexact.imp id (fun h => h.imp (fun h => h.elim) id)
-    obtain ⟨hg, hres⟩ := ih₁ hexact₁ hwf.seq_left hcap e he hst
+    obtain ⟨hg, hres⟩ := ih₁ hexact hwf.seq_left hcap e he hst
     refine ⟨hg, ?_⟩
     rcases hres with ⟨ρ₁', l, hstep, hbase, hr⟩ | ⟨ht₁, hstep_m⟩
     · refine Or.inl ⟨.seq ρ₁' ρ₂, l, .seqStep hstep, hbase, ?_⟩
@@ -547,7 +513,7 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
           · exact (hL _).mpr (Or.inr hℓ)
         · refine Or.inl ⟨E₂, L₂, .seq_skipL hsk h₂, fun ℓ hℓ => (hL _).mpr (Or.inr hℓ),
             Or.inl ⟨hown, ?_⟩⟩
-          rcases h₂.start_mem (Or.inl hwf.seq_choices.2) with h | ⟨-, h, -⟩
+          rcases h₂.start_mem hwf.choices.2 with h | ⟨-, h, -⟩
           · exact h
           · exact absurd h hne'
       · -- a closed left operand has no variable residual
@@ -563,8 +529,8 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
         rw [terminated]; exact ⟨ht₁, ht₂⟩
   | @seq_skipL _ ρ₁ ρ₂ ℓᵢ ℓₒ g E₂ L₂ hsk h₂ ih₂ =>
     intro hexact hwf hcap e he hst
-    have hexact₂ : G.Owns ℓᵢ E₂ ∨ headedBranch ρ₂ ∨ g ≠ none :=
-      hexact.imp id (fun h => h.imp (fun h => h.elim) id)
+    have hexact₂ : G.Owns ℓᵢ E₂ ∨ ρ₂.leads ∨ g ≠ none :=
+      hexact.imp id (Or.imp (fun h => (Proc.isSkip_not_leads _ hsk h).elim) id)
     obtain ⟨hg, hres₂⟩ := ih₂ hexact₂ hwf.seq_right hcap e he hst
     refine ⟨hg, ?_⟩
     have ht₁ : terminated N σ γ ρ₁ := Proc.isSkip_terminated _ hsk
@@ -574,9 +540,7 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
       rw [terminated]; exact ⟨ht₁, ht₂⟩
   | @seq_skipR _ ρ₁ ρ₂ ℓᵢ ℓₒ g E₁ L₁ hsk h₁ ih₁ =>
     intro hexact hwf hcap e he hst
-    have hexact₁ : G.Owns ℓᵢ E₁ ∨ headedBranch ρ₁ ∨ g ≠ none :=
-      hexact.imp id (fun h => h.imp (fun h => h.elim) id)
-    obtain ⟨hg, hres⟩ := ih₁ hexact₁ hwf.seq_left hcap e he hst
+    obtain ⟨hg, hres⟩ := ih₁ hexact hwf.seq_left hcap e he hst
     refine ⟨hg, ?_⟩
     rcases hres with ⟨ρ₁', l, hstep, hbase, hr⟩ | ⟨ht₁, hstep_o⟩
     · refine Or.inl ⟨.seq ρ₁' ρ₂, l, .seqStep hstep, hbase, ?_⟩
@@ -601,11 +565,11 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     rcases hres with ⟨ρ₀', l, hstep, hbase, hr⟩ | ⟨ht, hstep⟩
     · have hstep' : LocalTr envF N ⟨substProc y (.mu y ρ₀) ρ₀, σ, γ⟩ l
           ⟨substProc y (.mu y ρ₀) ρ₀', σ', γ'⟩ :=
-        localTr_subst_exact hstep hwfb.recG hwfb.guarded hwfb.mus hwfb.choices
+        localTr_subst_exact hstep hwfb.recG hwfb.guarded hwfb.mus
       refine Or.inl ⟨_, l, .muUnfold hstep', hbase, ?_⟩
       have hmu : ∀ env', Located G env' (.mu y ρ₀) ℓᵢ ℓₒ none E L :=
         fun env' => (Located.mu hne h).env_any hwf.mu_closed
-      have htail' : ρ₀'.tailRec := tailRec_localTr hstep hwfb.tail hwfb.guarded hwfb.mus hwfb.choices
+      have htail' : ρ₀'.tailRec := tailRec_localTr hstep hwfb.tail hwfb.guarded hwfb.mus
       rcases hr with ⟨E', L', hloc', hsub, hres'⟩ | ⟨z, rfl, hz⟩
       · obtain ⟨L'', hloc'', hup, hdown⟩ := Located.subst hmu hown hloc' htail'
         refine Or.inl ⟨E', L'', hloc'', ?_, ?_⟩

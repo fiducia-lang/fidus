@@ -326,4 +326,55 @@ theorem localWf_step {env : FnEnv} {N : ChanId → ℕ}
     (h : LocalTr env N s l s') (hwf : LocalWf s.proc) : LocalWf s'.proc :=
   localWf_preserved h hwf.1 hwf.2.1 hwf.2.2.1 (Or.inl hwf.2.2.2)
 
+
+-- ───────────────────────────────────────────────────────────────────
+-- The guard rule's syntactic half under substitution and steps
+-- ───────────────────────────────────────────────────────────────────
+
+/-- Substituting a loop for its variable keeps whether a term leads. -/
+theorem leads_subst {x z : Var} {ρ₀ : Proc} :
+    ∀ ρ : Proc, (substProc x (.mu z ρ₀) ρ).leads ↔ ρ.leads
+  | .evtPfx _ _ | .div | .guard _ _ | .skip => Iff.rfl
+  | .extChoice ρ₁ ρ₂ => and_congr (leads_subst ρ₁) (leads_subst ρ₂)
+  | .seq ρ₁ _ => leads_subst ρ₁
+  | .rvar y => by by_cases h : x == y <;> simp [substProc, Proc.leads, h]
+  | .mu y ρ => by by_cases h : x == y <;> simp [substProc, Proc.leads, h]
+
+/-- Every side of every choice leads, after unfolding a loop that meets it. -/
+theorem choicesLead_subst {x z : Var} {ρ₀ : Proc} (hA : (Proc.mu z ρ₀).choicesLead) :
+    ∀ ρ : Proc, ρ.musClosed → ρ.choicesLead → (substProc x (.mu z ρ₀) ρ).choicesLead
+  | .skip, _, _ | .div, _, _ => trivial
+  | .rvar y, _, _ => by
+      by_cases hxy : x == y
+      · simp only [substProc, ite_eq_left hxy]; exact hA
+      · simp only [substProc, ite_eq_right hxy]; trivial
+  | .seq ρ₁ ρ₂, hm, h => ⟨choicesLead_subst hA ρ₁ hm.1 h.1, choicesLead_subst hA ρ₂ hm.2 h.2⟩
+  | .evtPfx _ k, hm, h => choicesLead_subst hA k hm h
+  | .guard _ ρ, hm, h => choicesLead_subst hA ρ hm h
+  | .extChoice ρ₁ ρ₂, hm, h =>
+      ⟨(leads_subst ρ₁).mpr h.1, (leads_subst ρ₂).mpr h.2.1,
+        choicesLead_subst hA ρ₁ hm.1 h.2.2.1, choicesLead_subst hA ρ₂ hm.2 h.2.2.2⟩
+  | .mu y ρ, hm, h => by
+      rw [substProc_closed_id (show (Proc.mu y ρ).closed from hm.1)]
+      exact h
+
+/-- Every side of every choice leads, along a step. -/
+theorem choicesLead_localTr {env : FnEnv} {N : ChanId → ℕ}
+    {s : LocalState} {l : LocalLabel} {s' : LocalState}
+    (h : LocalTr env N s l s') :
+    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
+    s.proc.choicesLead → s'.proc.choicesLead := by
+  induction h with
+  | divStep => intros; trivial
+  | evtComp | evtSend _ _ | evtLoss _ _ | evtRecv _ => intro _ _ _ hw; exact hw
+  | guardT _ _ ih => intro hc hg hm hw; exact ih hc hg hm hw
+  | extL _ ih => intro hc hg hm hw; exact ih hc.1 hg.1 hm.1 hw.2.2.1
+  | extR _ ih => intro hc hg hm hw; exact ih hc.2 hg.2 hm.2 hw.2.2.2
+  | seqStep _ ih => intro hc hg hm hw; exact ⟨ih hc.1 hg.1 hm.1 hw.1, hw.2⟩
+  | seqTerm _ _ ih => intro hc hg hm hw; exact ih hc.2 hg.2 hm.2 hw.2
+  | @muUnfold y ρ _ _ _ _ _ _ _ ih =>
+      intro hc hg hm hw
+      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
+        (musClosed_subst hm ρ hm.2) (choicesLead_subst hw ρ hm.2 hw)
+
 end CoreFi

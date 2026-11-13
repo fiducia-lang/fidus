@@ -64,9 +64,7 @@ own notions; `GlobalTr MicroKit` is the global LTS on MicroKit.
 
 A `notified` body is flattened to a control-flow graph. The body's local LTS
 and the graph's interpretation are bisimilar, per invocation (`Correct`),
-and the graph is deterministic per event (`Det`). Both are proved for a body
-whose branches begin with an event (`Headed`, Wf3 before the guard rule),
-until the flattening is re-proved under the guard rule.
+and the graph of a body that meets Wf3 is deterministic per event (`Det`).
 
 ### The runtime ring (`CoreFi/Ring/`)
 

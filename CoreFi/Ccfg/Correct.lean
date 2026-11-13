@@ -27,9 +27,8 @@ the boot (`boot_invocation_correct`), where every PD is parked.
 
 ## From the program
 
-The bundle `FlattenWf` follows from `WellFormed` and event-headed choices of
-the body (`headedChoices`, assumed until the flattening is re-proved under
-the guard rule, #53); buffers within capacity,
+The bundle `FlattenWf` follows from `WellFormed` (the grammar fact, and Wf3's
+syntactic half); buffers within capacity,
 from the buffer invariant of the reachable configuration
 (`hcap_of_gammaBufWf`).
 
@@ -199,10 +198,10 @@ theorem hcap_of_gammaBufWf {prog : Program} {N : ChanId → ℕ} {Γ : ChanState
 /-- The bundle of a PD's body in a view, from the program. -/
 theorem flattenWf_of_wellFormed {prog : Program} {p : PDId}
     {pd : Orchestration} (hwf : WellFormed prog)
-    (hd : prog.orchestrations.lookup p = some pd) (hhead : headedChoices pd.notifiedBody) :
+    (hd : prog.orchestrations.lookup p = some pd) :
     FlattenWf pd.notifiedBody where
   grammatical := hwf.notifiedGrammatical p pd hd
-  choices := Or.inl hhead
+  choices := (hwf.wf3 p pd hd).2
 
 /-- The correspondence survives a change of Γ by the other PDs: the located
     residual does not depend on the view, and buffers within capacity is
@@ -219,14 +218,13 @@ theorem IRel.env_change {prog : Program} {N : ChanId → ℕ} {body ρ : Proc} {
 -- ───────────────────────────────────────────────────────────────────
 
 /-- **Flattening correctness, from the program.** In a well-formed system,
-    for a PD whose notified body has event-headed choices (the flattening's
-    hypothesis until #53), at any reachable configuration, a parked PD's invocation — the fresh body
+    at any reachable configuration, a parked PD's invocation — the fresh body
     (HandlerLoop) — and the head of its `notified` graph are related by a
     bisimulation, over the PD's store and the shared Γ. -/
 theorem parked_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ gs : GlobalState}
     {p : PDId} {pd : Orchestration} (hwf : WellFormed prog)
     (hinv₀ : Invariants prog prog.capacity gs₀) (hreach : Reachable MicroKit prog envF gs₀ gs)
-    (hd : prog.orchestrations.lookup p = some pd) (hhead : headedChoices pd.notifiedBody)
+    (hd : prog.orchestrations.lookup p = some pd)
     (hparked : gs.proc p = .skip) :
     LTS.IsBisimulation (localEventLTS envF prog.capacity)
         (pd.notifiedCcfg.eventLTS envF prog.capacity) (IRel pd.notifiedBody prog.capacity) ∧
@@ -236,19 +234,19 @@ theorem parked_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ gs : Gl
   have hinv : gs.invocationState prog p = ⟨pd.notifiedBody, gs.store p, gs.chan⟩ := by
     rw [GlobalState.invocationState, gs.invocation_of_skip hparked, bodyOf_eq hd]
   rw [hinv]
-  exact pd.notifiedCcfg_correct envF prog.capacity (flattenWf_of_wellFormed hwf hd hhead)
+  exact pd.notifiedCcfg_correct envF prog.capacity (flattenWf_of_wellFormed hwf hd)
     (hcap_of_gammaBufWf hΓ)
 
 /-- At the booted configuration every PD is parked: each declared PD's first
     invocation and the head of its graph are related by a bisimulation. -/
 theorem boot_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ : GlobalState}
     {p : PDId} {pd : Orchestration} (hwf : WellFormed prog) (hboot : Boot prog envF gs₀)
-    (hd : prog.orchestrations.lookup p = some pd) (hhead : headedChoices pd.notifiedBody) :
+    (hd : prog.orchestrations.lookup p = some pd) :
     LTS.IsBisimulation (localEventLTS envF prog.capacity)
         (pd.notifiedCcfg.eventLTS envF prog.capacity) (IRel pd.notifiedBody prog.capacity) ∧
       IRel pd.notifiedBody prog.capacity (gs₀.invocationState prog p)
         ⟨pd.notifiedCcfg.init, gs₀.store p, gs₀.chan⟩ := by
   obtain ⟨store, Γ₀, rfl⟩ := hboot.exists_init
-  exact parked_invocation_correct hwf hboot.invariants ⟨[], .refl⟩ hd hhead rfl
+  exact parked_invocation_correct hwf hboot.invariants ⟨[], .refl⟩ hd rfl
 
 end CoreFi
