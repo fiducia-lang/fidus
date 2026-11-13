@@ -1,7 +1,9 @@
-import CoreFi.Glts
-import CoreFi.WellFormed
-import CoreFi.Metatheory.SubjectReduction
-import CoreFi.Metatheory.DeadlockFree
+module
+
+public import CoreFi.Glts
+public import CoreFi.WellFormed
+public import CoreFi.Metatheory.SubjectReduction
+public import CoreFi.Metatheory.DeadlockFree
 
 /-!
 # Local determinism from well-formedness (the Wf3 bridge)
@@ -32,6 +34,8 @@ the fresh body when the PD is in its event loop (`GlobalState.invocation`) —
 satisfies `LocalWf` (`DFInv.invocation_localWf`, `Metatheory/DeadlockFree.lean`),
 so `local_det_wf` applies to it directly.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

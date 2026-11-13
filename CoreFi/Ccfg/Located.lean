@@ -1,4 +1,6 @@
-import CoreFi.Ccfg.Flatten
+module
+
+public import CoreFi.Ccfg.Flatten
 
 /-!
 # Located terms
@@ -22,6 +24,8 @@ point is located at `0` towards `1` in its graph, exactly. The footprint `L`
 (the locations a term occupies) keeps a residual from being mistaken for one
 at the enclosing exit: `exit_not_mem`, `start_mem`.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

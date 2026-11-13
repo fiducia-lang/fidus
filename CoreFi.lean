@@ -1,45 +1,47 @@
-import CoreFi.Util
-import CoreFi.Syntax
-import CoreFi.Declaration
-import CoreFi.Context
-import CoreFi.Llts
-import CoreFi.SyncOffers
-import CoreFi.WaitsOn
-import CoreFi.GlobalState
-import CoreFi.Microkit.Scheduler
-import CoreFi.Microkit.PPCall
-import CoreFi.Glts
-import CoreFi.Ccfg
-import CoreFi.Ccfg.Flatten
-import CoreFi.Microkit.Entry
-import CoreFi.Ccfg.Located
-import CoreFi.Ccfg.FlattenFwd
-import CoreFi.Ccfg.FlattenBwd
-import CoreFi.Ccfg.Det
-import CoreFi.Ccfg.Correct
-import CoreFi.WellFormed
-import CoreFi.Invariants
-import CoreFi.Metatheory.Preservation
-import CoreFi.Metatheory.DeterminismGlobal
-import CoreFi.Metatheory.DeterminismWf
-import CoreFi.Metatheory.SyncDeterminismWf
-import CoreFi.Metatheory.SubjectReduction
-import CoreFi.Metatheory.Offers
-import CoreFi.Metatheory.CallInv
-import CoreFi.Metatheory.DeadlockFree
-import CoreFi.Microkit.BootSound
-import CoreFi.Microkit.Notify
-import CoreFi.Microkit.Park
-import CoreFi.Microkit.ParkWf
-import CoreFi.Microkit.ParkSound
-import CoreFi.Microkit.ParkInv
-import CoreFi.Microkit.ParkBisim
-import CoreFi.Ring.Arithmetic
-import CoreFi.Ring.Queue
-import CoreFi.Ring.Ends
-import CoreFi.Ring.Linearizable
-import CoreFi.Ring.Refines
-import CoreFi.Ring.Recheck
+module
+
+public import CoreFi.Util
+public import CoreFi.Syntax
+public import CoreFi.Declaration
+public import CoreFi.Context
+public import CoreFi.Llts
+public import CoreFi.SyncOffers
+public import CoreFi.WaitsOn
+public import CoreFi.GlobalState
+public import CoreFi.Microkit.Scheduler
+public import CoreFi.Microkit.PPCall
+public import CoreFi.Glts
+public import CoreFi.Ccfg
+public import CoreFi.Ccfg.Flatten
+public import CoreFi.Microkit.Entry
+public import CoreFi.Ccfg.Located
+public import CoreFi.Ccfg.FlattenFwd
+public import CoreFi.Ccfg.FlattenBwd
+public import CoreFi.Ccfg.Det
+public import CoreFi.Ccfg.Correct
+public import CoreFi.WellFormed
+public import CoreFi.Invariants
+public import CoreFi.Metatheory.Preservation
+public import CoreFi.Metatheory.DeterminismGlobal
+public import CoreFi.Metatheory.DeterminismWf
+public import CoreFi.Metatheory.SyncDeterminismWf
+public import CoreFi.Metatheory.SubjectReduction
+public import CoreFi.Metatheory.Offers
+public import CoreFi.Metatheory.CallInv
+public import CoreFi.Metatheory.DeadlockFree
+public import CoreFi.Microkit.BootSound
+public import CoreFi.Microkit.Notify
+public import CoreFi.Microkit.Park
+public import CoreFi.Microkit.ParkWf
+public import CoreFi.Microkit.ParkSound
+public import CoreFi.Microkit.ParkInv
+public import CoreFi.Microkit.ParkBisim
+public import CoreFi.Ring.Arithmetic
+public import CoreFi.Ring.Queue
+public import CoreFi.Ring.Ends
+public import CoreFi.Ring.Linearizable
+public import CoreFi.Ring.Refines
+public import CoreFi.Ring.Recheck
 
 /-!
 # CoreFi — Lean 4 mechanisation

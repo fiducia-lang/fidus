@@ -1,6 +1,8 @@
-import CoreFi.Glts
-import CoreFi.WellFormed
-import CoreFi.Metatheory.Offers
+module
+
+public import CoreFi.Glts
+public import CoreFi.WellFormed
+public import CoreFi.Metatheory.Offers
 
 /-!
 # The invariant of the calls
@@ -22,6 +24,8 @@ The first three are `CallsWf`; a step and an entry keep them
 (`CallsWf.settle`). So every step of the glts keeps `CallInv`
 (`callInv_step`).
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

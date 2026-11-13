@@ -1,5 +1,7 @@
-import CoreFi.Ccfg
-import CoreFi.WellFormed
+module
+
+public import CoreFi.Ccfg
+public import CoreFi.WellFormed
 
 /-!
 # Flattening process terms to the Ccfg
@@ -17,6 +19,8 @@ function each, with its side conditions as hypotheses.
 `Proc.toCcfg` is the graph of one invocation; `Orchestration.notifiedCcfg` and
 `Orchestration.initCcfg` are MicroKit's two entry points, composed by the glts.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

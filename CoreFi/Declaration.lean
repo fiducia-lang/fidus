@@ -1,4 +1,6 @@
-import CoreFi.Syntax
+module
+
+public import CoreFi.Syntax
 
 /-!
 # §5.2 Declarations — well-formedness
@@ -14,6 +16,8 @@ Each rule is a standalone predicate; `DeclWf` bundles all three:
 | `chanAsyncMemWf` | Chan-Async  | Sender and receiver both have access to the buffer region |
 | `chanSyncPriWf`  | Chan-Sync   | Sender priority < receiver priority                     |
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

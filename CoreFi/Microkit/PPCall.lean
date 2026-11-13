@@ -1,5 +1,7 @@
-import CoreFi.Microkit.Scheduler
-import CoreFi.WaitsOn
+module
+
+public import CoreFi.Microkit.Scheduler
+public import CoreFi.WaitsOn
 
 /-!
 # MicroKit's protected procedure call
@@ -28,6 +30,8 @@ its callee. So the configuration records, per PD, the calls its thread is in
   thread is never over (`settle_head`), and a caller's next step is its own:
   the return has no label.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

@@ -1,4 +1,6 @@
-import CoreFi.Microkit.ParkWf
+module
+
+public import CoreFi.Microkit.ParkWf
 
 /-!
 # The park is sound: no wake-up is lost
@@ -13,6 +15,8 @@ waits on.
   run, given `ParkWf`.
 * `NoLostWakeup.wake`: so a parked PD that can step can be woken.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

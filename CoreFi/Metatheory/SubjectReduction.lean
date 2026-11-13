@@ -1,5 +1,7 @@
-import CoreFi.Llts
-import CoreFi.WellFormed
+module
+
+public import CoreFi.Llts
+public import CoreFi.WellFormed
 
 /-!
 # §6 Subject Reduction — the local well-formedness bundle is preserved
@@ -32,6 +34,8 @@ substitution lemmas structural. `choicesWf_subst` additionally uses
 head event, so collected guards and head events — everything disjointness
 and exhaustiveness inspect — are unchanged.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

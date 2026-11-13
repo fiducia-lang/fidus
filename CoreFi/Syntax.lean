@@ -1,5 +1,7 @@
-import CoreFi.Util
-import Mathlib.Data.Finmap
+module
+
+public import CoreFi.Util
+public import Mathlib.Data.Finmap
 
 /-!
 # Abstract syntax
@@ -33,6 +35,8 @@ where `evt ::= α | c?x | c!e`.
   queues — the paper's `γ_p : C_p ⇀ Val*`. Sync channels are never in its
   domain.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

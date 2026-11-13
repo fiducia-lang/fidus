@@ -1,4 +1,6 @@
-import CoreFi.Metatheory.SyncDeterminismWf
+module
+
+public import CoreFi.Metatheory.SyncDeterminismWf
 
 /-!
 # thm:determinism: per-label determinism of the glts
@@ -31,6 +33,8 @@ that PD fires).
   configuration: the theorem's only hypotheses are `WellFormed` and
   reachability.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

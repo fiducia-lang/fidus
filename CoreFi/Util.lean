@@ -1,9 +1,13 @@
-import Mathlib.Data.Finmap
-import Mathlib.Data.List.Basic
+module
+
+public import Mathlib.Data.Finmap
+public import Mathlib.Data.List.Basic
 
 /-!
 # Utilities — shared type aliases and helpers
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

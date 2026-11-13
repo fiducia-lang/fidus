@@ -1,6 +1,8 @@
-import CoreFi.Ccfg.FlattenBwd
-import CoreFi.Microkit.BootSound
-import Cslib.Foundations.Semantics.LTS.Bisimulation
+module
+
+public import CoreFi.Ccfg.FlattenBwd
+public import CoreFi.Microkit.BootSound
+public import Cslib.Foundations.Semantics.LTS.Bisimulation
 
 /-!
 # Correctness of the flattening, one invocation
@@ -37,6 +39,8 @@ does not read (a sync event's edge has no buffer to fire on, as the llts has
 no rule for it), so the location of a residual is not carried across
 `G-Sync` here; and only `notified` is flattened.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

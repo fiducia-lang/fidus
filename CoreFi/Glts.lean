@@ -1,5 +1,7 @@
-import CoreFi.Microkit.PPCall
-import CoreFi.SyncOffers
+module
+
+public import CoreFi.Microkit.PPCall
+public import CoreFi.SyncOffers
 
 /-!
 # Global Composition: the glts `ζ = |||ₚ llts_p`
@@ -39,6 +41,8 @@ the calls whose run is over are dropped, so neither the return of
 Computation events are labels of the glts, not hidden behind `τ`: the paper's
 Σ_g has no silent event, and neither has `GlobalLabel`.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

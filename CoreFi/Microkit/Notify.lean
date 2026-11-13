@@ -1,4 +1,6 @@
-import CoreFi.Glts
+module
+
+public import CoreFi.Glts
 
 /-!
 # MicroKit's notifications
@@ -23,6 +25,8 @@ What a local step does to the buffers, by whether it is a send that goes in
 (`localTr_sendsIn_hasValue`), and only such a send gives an empty buffer a
 value (`localTr_fills`).
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

@@ -1,5 +1,7 @@
-import CoreFi.Metatheory.SubjectReduction
-import CoreFi.SyncOffers
+module
+
+public import CoreFi.Metatheory.SubjectReduction
+public import CoreFi.SyncOffers
 
 /-!
 # Subject reduction for offers, and channel mentions along steps
@@ -17,6 +19,8 @@ What a local step or an offer keeps of a term, beside `localWf_preserved`
 Both are about one term, with no global configuration; the invariants of the
 glts (`DeadlockFree.lean`) are built from them.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 
