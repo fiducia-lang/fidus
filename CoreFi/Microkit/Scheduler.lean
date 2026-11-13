@@ -14,7 +14,7 @@ MicroKit's scheduling rules, as definitions: the handler loop, which the
 glts reads through its `HandlerLoop` interface (MicroKit's implementation is
 here), the boot, and the park and wake of the machine with notifications.
 What is proved of them is elsewhere: of the boot in `BootSound.lean`, of the
-machine in `ParkWf.lean`, `ParkSound.lean`, `ParkInv.lean`,
+machine in `ParkSound.lean`, `ParkInv.lean`,
 `ParkRefines.lean` and `ParkBisim.lean`.
 
 ## HandlerLoop
