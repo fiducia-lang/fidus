@@ -39,8 +39,9 @@ after MicroKit's own notions.
   `notified` or `protected` body receives at its head only, and runs to
   completion.
 - **The scheduler** (`Scheduler`): MK-Init, the boot, runs the constructors
-  in priority order from empty buffers; MK-Restart invokes `notified` once
-  per message, and a run that is over stays over. What is proved of the
+  in priority order from empty buffers; HandlerLoop (after libmicrokit's
+  `handler_loop`) invokes `notified` once per message, and a run that is
+  over stays over. What is proved of the
   boot is in `BootSound`.
 - **The protected procedure call** (`PPCall`): call frames, when a PD can
   take a call, and the return.
