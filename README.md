@@ -19,37 +19,41 @@ standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
   labels, and Send, Loss and Recv as local rules over the PD's view of the
   buffers.
 - **The global LTS** (`Glts`): the local LTSs composed over the shared
-  channel store. *Ileave* lifts a step of what a PD's thread runs;
-  computation events are labels, qualified by their PD, and there is no τ.
-  *G-Sync* is a protected procedure call: the sender's thread enters the
-  receiver's `protected` entry point and waits until it returns.
+  channel store, on a platform. What it needs of the platform it takes as
+  interfaces (`Platform`): what a PD runs and how its runs end
+  (`HandlerLoop`), and how a sync channel's receiver answers (`Rendezvous`).
+  *Ileave* lifts a step of what a PD runs; computation events are labels,
+  qualified by their PD, and there is no τ. *G-Sync* is a rendezvous: the
+  sender's offer meets the body the receiver answers with, and both go on.
 - **Well-formedness** (`WellFormed`): Wf1–Wf3 with the `default` clause, the
   grammar, and the shapes MicroKit's entry points must have.
-- **Theorems over the global LTS**, from well-formedness and reachability:
-  preservation, deadlock freedom (every reachable configuration has a step,
-  or a PD waits on the environment) and determinism per label; subject
-  reduction for the local LTS (`Metatheory/`).
+- **Theorems over the global LTS on MicroKit**, from well-formedness and
+  reachability: preservation, deadlock freedom (every reachable
+  configuration has a step, or a PD waits on the environment) and
+  determinism per label; subject reduction for the local LTS
+  (`Metatheory/`).
 
 ### MicroKit (`CoreFi/Microkit/`)
 
-The platform's semantics is kept apart from the calculus, in modules named
-after MicroKit's own notions.
+MicroKit implements the global LTS's interfaces, in modules named after its
+own notions; `GlobalTr MicroKit` is the global LTS on MicroKit.
 
 - **Entry points** (`Entry`): `init`, `notified` and `protected`. A
   `notified` or `protected` body receives at its head only, and runs to
   completion.
-- **The scheduler** (`Scheduler`): MK-Init, the boot, runs the constructors
-  in priority order from empty buffers; HandlerLoop (after libmicrokit's
-  `handler_loop`) invokes `notified` once per message, and a run that is
-  over stays over. What is proved of the
-  boot is in `BootSound`.
-- **The protected procedure call** (`PPCall`): call frames, when a PD can
-  take a call, and the return.
-- **Notifications** (`Notify`), and the machine that parks and wakes PDs on
-  them (`Park`, with MK-Park and MK-Wake): no wake-up is lost
-  (`ParkSound`), and the machine is weakly bisimilar to the global LTS, so
-  deadlock freedom carries over to it (`ParkInv`, `ParkBisim`; for programs
-  without sync channels so far).
+- **The scheduler** (`Scheduler`): HandlerLoop (after libmicrokit's
+  `handler_loop`, MicroKit's `HandlerLoop`) invokes `notified` once per
+  message, and a run that is over stays over; MK-Init, the boot, runs the
+  constructors in priority order from empty buffers; MK-Park and MK-Wake
+  park and wake PDs on notifications. What is proved of the boot is in
+  `BootSound`.
+- **The protected procedure call** (`PPCall`, MicroKit's `Rendezvous`): the
+  receiver's `protected` answers a sync channel, when the receiver is in its
+  event loop with no `notified` step enabled.
+- **Notifications** (`Notify`), and the park machine on them: no wake-up is
+  lost (`ParkSound`), and the machine is weakly bisimilar to the global
+  LTS, so deadlock freedom carries over to it (`ParkInv`, `ParkBisim`; for
+  programs without sync channels so far).
 
 ### The control-flow graph (`CoreFi/Ccfg/`)
 
@@ -69,8 +73,9 @@ Aeneas (`Filib`), computes what the model's does (`FilibArithmetic`).
 
 ### Not yet
 
-- G-Sync in the park machine, and so its results for programs with sync
-  channels (issue #83).
+- MicroKit's caller waiting for its `protected` to return, as a refinement
+  of G-Sync, and with it G-Sync in the park machine and its results for
+  programs with sync channels (issue #83).
 - Flattening a `protected` body (#53).
 - A machine-checked example run of a concrete program (#89).
 - The translation to UPPAAL's timed automata and its validity (#76).
