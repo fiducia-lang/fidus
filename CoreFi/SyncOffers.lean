@@ -153,4 +153,95 @@ theorem skip_no_recvOffer {σ : LocalStore} {γ : ChanView} {c : ChanId}
     (h : RecvOffer env N ⟨.skip, σ, γ⟩ c v s') : False := by
   cases h
 
+
+-- ───────────────────────────────────────────────────────────────────
+-- §3  Offers, generically
+-- ───────────────────────────────────────────────────────────────────
+
+/-- An offer of an event the global level takes, generically: `fire evt σ γ σ'`
+    says the prefix `evt` is offered from `(σ, γ)` and leaves the store `σ'`.
+    The rules are `SendOffer`'s and `RecvOffer`'s, which are its instances
+    (`SendOffer.toEvtOffer`, `RecvOffer.toEvtOffer`); results about the graph's
+    offers are proved once, for every `fire`. -/
+inductive EvtOffer (N : ChanId → ℕ) (fire : Evt → LocalStore → ChanView → LocalStore → Prop) :
+    LocalState → LocalState → Prop where
+  | here {evt : Evt} {k : Proc} {σ σ' : LocalStore} {γ : ChanView} (hf : fire evt σ γ σ') :
+      EvtOffer N fire ⟨.evtPfx evt k, σ, γ⟩ ⟨k, σ', γ⟩
+  | guardT {b : BExpr} {ρ : Proc} {σ : LocalStore} {γ : ChanView} {s'}
+      (hb : b.eval σ γ = true) (h : EvtOffer N fire ⟨ρ, σ, γ⟩ s') :
+      EvtOffer N fire ⟨.guard b ρ, σ, γ⟩ s'
+  | extL {ρ₁ ρ₂ : Proc} {σ : LocalStore} {γ : ChanView} {s'}
+      (h : EvtOffer N fire ⟨ρ₁, σ, γ⟩ s') : EvtOffer N fire ⟨.extChoice ρ₁ ρ₂, σ, γ⟩ s'
+  | extR {ρ₁ ρ₂ : Proc} {σ : LocalStore} {γ : ChanView} {s'}
+      (h : EvtOffer N fire ⟨ρ₂, σ, γ⟩ s') : EvtOffer N fire ⟨.extChoice ρ₁ ρ₂, σ, γ⟩ s'
+  | seqStep {ρ₁ ρ₁' ρ₂ : Proc} {σ σ' : LocalStore} {γ γ' : ChanView}
+      (h : EvtOffer N fire ⟨ρ₁, σ, γ⟩ ⟨ρ₁', σ', γ'⟩) :
+      EvtOffer N fire ⟨.seq ρ₁ ρ₂, σ, γ⟩ ⟨.seq ρ₁' ρ₂, σ', γ'⟩
+  | seqTerm {ρ₁ ρ₂ : Proc} {σ : LocalStore} {γ : ChanView} {s'}
+      (hterm : terminated N σ γ ρ₁) (h : EvtOffer N fire ⟨ρ₂, σ, γ⟩ s') :
+      EvtOffer N fire ⟨.seq ρ₁ ρ₂, σ, γ⟩ s'
+  | muUnfold {x : Var} {ρ : Proc} {σ : LocalStore} {γ : ChanView} {s'}
+      (h : EvtOffer N fire ⟨substProc x (.mu x ρ) ρ, σ, γ⟩ s') :
+      EvtOffer N fire ⟨.mu x ρ, σ, γ⟩ s'
+
+/-- Offering `c!e` sends `⟦e⟧`, store untouched. -/
+def sendFire (c : ChanId) (v : Val) : Evt → LocalStore → ChanView → LocalStore → Prop :=
+  fun evt σ γ σ' => ∃ ex, evt = .send c ex ∧ v = ex.eval σ γ ∧ σ' = σ
+
+/-- Offering `c?x` takes `v` into slot `x`. -/
+def recvFire (c : ChanId) (v : Val) : Evt → LocalStore → ChanView → LocalStore → Prop :=
+  fun evt σ _ σ' => ∃ x, evt = .recv c x ∧ σ' = storeUpdate σ x v
+
+theorem SendOffer.toEvtOffer {s s' : LocalState} {c : ChanId} {v : Val}
+    (h : SendOffer env N s c v s') : EvtOffer N (sendFire c v) s s' := by
+  induction h with
+  | here => exact .here ⟨_, rfl, rfl, rfl⟩
+  | guardT hb _ ih => exact .guardT hb ih
+  | extL _ ih => exact .extL ih
+  | extR _ ih => exact .extR ih
+  | seqStep _ ih => exact .seqStep ih
+  | seqTerm hterm _ ih => exact .seqTerm hterm ih
+  | muUnfold _ ih => exact .muUnfold ih
+
+theorem EvtOffer.toSendOffer {s s' : LocalState} {c : ChanId} {v : Val}
+    (h : EvtOffer N (sendFire c v) s s') : SendOffer env N s c v s' := by
+  induction h with
+  | here hf => obtain ⟨ex, rfl, rfl, rfl⟩ := hf; exact .here
+  | guardT hb _ ih => exact .guardT hb ih
+  | extL _ ih => exact .extL ih
+  | extR _ ih => exact .extR ih
+  | seqStep _ ih => exact .seqStep ih
+  | seqTerm hterm _ ih => exact .seqTerm hterm ih
+  | muUnfold _ ih => exact .muUnfold ih
+
+theorem RecvOffer.toEvtOffer {s s' : LocalState} {c : ChanId} {v : Val}
+    (h : RecvOffer env N s c v s') : EvtOffer N (recvFire c v) s s' := by
+  induction h with
+  | here => exact .here ⟨_, rfl, rfl⟩
+  | guardT hb _ ih => exact .guardT hb ih
+  | extL _ ih => exact .extL ih
+  | extR _ ih => exact .extR ih
+  | seqStep _ ih => exact .seqStep ih
+  | seqTerm hterm _ ih => exact .seqTerm hterm ih
+  | muUnfold _ ih => exact .muUnfold ih
+
+theorem EvtOffer.toRecvOffer {s s' : LocalState} {c : ChanId} {v : Val}
+    (h : EvtOffer N (recvFire c v) s s') : RecvOffer env N s c v s' := by
+  induction h with
+  | here hf => obtain ⟨x, rfl, rfl⟩ := hf; exact .here
+  | guardT hb _ ih => exact .guardT hb ih
+  | extL _ ih => exact .extL ih
+  | extR _ ih => exact .extR ih
+  | seqStep _ ih => exact .seqStep ih
+  | seqTerm hterm _ ih => exact .seqTerm hterm ih
+  | muUnfold _ ih => exact .muUnfold ih
+
+/-- An offer leaves the view untouched. -/
+theorem EvtOffer.view_eq {fire} {s s' : LocalState} (h : EvtOffer N fire s s') :
+    s'.view = s.view := by
+  induction h with
+  | here => rfl
+  | guardT _ _ ih | extL _ ih | extR _ ih | seqTerm _ _ ih | muUnfold _ ih => exact ih
+  | seqStep _ ih => exact ih
+
 end CoreFi

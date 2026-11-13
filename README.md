@@ -62,9 +62,13 @@ own notions; `GlobalTr MicroKit` is the global LTS on MicroKit.
 
 ### The control-flow graph (`CoreFi/Ccfg/`)
 
-A `notified` body is flattened to a control-flow graph. The body's local LTS
-and the graph's interpretation are bisimilar, per invocation (`Correct`),
-and the graph of a body that meets Wf3 is deterministic per event (`Det`).
+Each entry point's body, `notified` and `protected`, is flattened to a
+control-flow graph. The body's local LTS and the graph's interpretation are
+bisimilar, per invocation and across the offers of a rendezvous (`Correct`,
+`Offers`), and the graph of a body that meets Wf3 is deterministic per event
+(`Det`). Composed as MicroKit runs them (`Microkit/Graphs`), the graphs are
+bisimilar to the glts on MicroKit from the boot (`Microkit/GraphsSound`),
+asynchronous and synchronous channels alike.
 
 ### The runtime ring (`CoreFi/Ring/`)
 

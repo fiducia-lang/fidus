@@ -15,8 +15,8 @@ variable or a guarded loop entry; under `Proc.eventful` each carries a guard
 (`Proc.flatten_silent_guarded`). The equation lemmas restate one case of the
 function each, with its side conditions as hypotheses.
 
-`Proc.toCcfg` is the graph of one invocation; `Orchestration.notifiedCcfg` and
-`Orchestration.initCcfg` are MicroKit's two entry points, composed by the glts.
+`Proc.toCcfg` is the graph of one invocation; MicroKit's entry points as
+graphs, and the system they make, are in `Microkit/Graphs.lean`.
 -/
 
 @[expose] public section
@@ -340,7 +340,7 @@ theorem Proc.flatten_silent_guarded (env : LoopEnv) :
         · exact Proc.flatten_silent_guarded _ ρ n ℓₒ none (n + 1) hevt e he hnone
 
 -- ───────────────────────────────────────────────────────────────────
--- Entry points (MicroKit)
+-- The graph of one invocation
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The graph of one invocation of a term: head `0`, exit `1`, fresh
@@ -349,12 +349,6 @@ def Proc.toCcfg (ρ : Proc) : Ccfg :=
   let r := ρ.flatten (fun _ => none) 0 1 none 2
   { init := 0, exits := {1}, edges := r.1 }
 
-/-- MicroKit's two entry points as graphs, one invocation each. Re-invoking
-    `notified` (HandlerLoop, `GlobalState.invocation`), and running `init`
-    once before it, are the scheduler's: the glts composes the two graphs. -/
-def Orchestration.notifiedCcfg (d : Orchestration) : Ccfg := d.notifiedBody.toCcfg
-
-def Orchestration.initCcfg (d : Orchestration) : Ccfg := d.init.toCcfg
 
 -- ───────────────────────────────────────────────────────────────────
 -- Examples

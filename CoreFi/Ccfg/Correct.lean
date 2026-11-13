@@ -1,6 +1,7 @@
 module
 
-public import CoreFi.Ccfg.FlattenBwd
+public import CoreFi.Microkit.Graphs
+public import CoreFi.Ccfg.OfferBwd
 public import CoreFi.Microkit.BootSound
 public import Cslib.Foundations.Semantics.LTS.Bisimulation
 
@@ -32,11 +33,12 @@ syntactic half); buffers within capacity,
 from the buffer invariant of the reachable configuration
 (`hcap_of_gammaBufWf`).
 
-Not covered: a residual mid-invocation across a call, and a `protected`
-body. `G-Sync` moves the sender by an offer, which the graph's interpretation
-does not read (a sync event's edge has no buffer to fire on, as the llts has
-no rule for it), so the location of a residual is not carried across
-`G-Sync` here; and only `notified` is flattened.
+`protected` is flattened as `notified` is (`protectedCcfg_correct`). A
+rendezvous moves its two ends by offers, which `IRel` carries too
+(`IRel.fwd_offer`, `IRel.bwd_offer`); and a run ends on both sides alike
+(`IRel.terminated_iff`, `IRel.waitsOn_iff`). The whole system, every run of
+either entry point across rendezvous, is related to the graphs in
+`Microkit/GraphsSound.lean`.
 -/
 
 @[expose] public section
@@ -158,6 +160,129 @@ theorem Orchestration.notifiedCcfg_correct (d : Orchestration) (envF : FnEnv) (N
         (IRel d.notifiedBody N) ∧
       IRel d.notifiedBody N ⟨d.notifiedBody, σ, γ⟩ ⟨d.notifiedCcfg.init, σ, γ⟩ :=
   ⟨invocation_isBisimulation _ _ _, IRel.init hwf hcap⟩
+
+/-- A PD's protected body and its `protected` graph are bisimilar from a fresh
+    run and the head. -/
+theorem Orchestration.protectedCcfg_correct (d : Orchestration) (envF : FnEnv) (N : ChanId → ℕ)
+    {σ : LocalStore} {γ : ChanView}
+    (hwf : FlattenWf d.protectedBody)
+    (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c) :
+    LTS.IsBisimulation (localEventLTS envF N) (d.protectedCcfg.eventLTS envF N)
+        (IRel d.protectedBody N) ∧
+      IRel d.protectedBody N ⟨d.protectedBody, σ, γ⟩ ⟨d.protectedCcfg.init, σ, γ⟩ :=
+  ⟨invocation_isBisimulation _ _ _, IRel.init hwf hcap⟩
+
+-- ───────────────────────────────────────────────────────────────────
+-- Offers, and how a run ends, read on the graph
+-- ───────────────────────────────────────────────────────────────────
+
+/-- **Offers, forward.** An offer of the residual is an offer of the graph
+    from its location, and the two stay related. -/
+theorem IRel.fwd_offer {body : Proc} {N : ChanId → ℕ}
+    {fire : Evt → LocalStore → ChanView → LocalStore → Prop} {s s' : LocalState}
+    (hoff : EvtOffer N fire s s') {c : CcfgState} (hR : IRel body N s c) :
+    ∃ c', Ccfg.EvtOffer body.toCcfg fire c c' ∧ IRel body N s' c' := by
+  obtain ⟨ρ, σ, γ⟩ := s
+  obtain ⟨ℓ, σc, γc⟩ := c
+  obtain ⟨hσ, hγ, hwf, hcap, E, L, hloc, hown⟩ := hR
+  dsimp only at hσ hγ hwf hcap hloc hown
+  subst hσ hγ
+  obtain ⟨ℓ', E', L', hof, hloc', -, hres⟩ := Located.fwd_offer hoff hloc (Or.inl hown) hwf trivial
+  have hγ' : s'.view = γ := hoff.view_eq
+  refine ⟨⟨ℓ', s'.store, s'.view⟩, hof, rfl, rfl, FlattenWf.offer hoff hwf,
+    by rw [hγ']; exact hcap, E', L', hloc', ?_⟩
+  rcases hres with ⟨hown', -⟩ | ⟨rfl, -, rfl⟩
+  · exact hown'
+  · exact Proc.toCcfg_exit_owns_nil body
+
+/-- **Offers, backward.** An offer of the graph from the residual's location
+    is an offer of the residual, and the two stay related; the exit offers
+    nothing. `fire` offers no computation event. -/
+theorem IRel.bwd_offer {body : Proc} {N : ChanId → ℕ}
+    {fire : Evt → LocalStore → ChanView → LocalStore → Prop}
+    (hfire : ∀ a blk σ γ σ', ¬ fire (.comp a blk) σ γ σ')
+    {s : LocalState} {c c' : CcfgState}
+    (hof : Ccfg.EvtOffer body.toCcfg fire c c') (hR : IRel body N s c) :
+    ∃ s', EvtOffer N fire s s' ∧ IRel body N s' c' := by
+  obtain ⟨ρ, σ, γ⟩ := s
+  obtain ⟨ℓ, σc, γc⟩ := c
+  obtain ⟨ℓ', σ', γ'⟩ := c'
+  obtain ⟨hσ, hγ, hwf, hcap, E, L, hloc, hown⟩ := hR
+  dsimp only at hσ hγ hwf hcap hloc hown
+  subst hσ hγ
+  obtain ⟨e, he, hsrc, hvia⟩ := hof.via
+  obtain ⟨-, hres⟩ := hloc.bwd_offer (N := N) hfire (Or.inl hown) hwf.toOpen e (hown e he hsrc) hvia
+  rcases hres with ⟨ρ', hoff, hr⟩ | ⟨-, hexit⟩
+  · obtain ⟨E', L', hloc', -, hres'⟩ := hr.closed
+    have hγ' : γ' = γ := hoff.view_eq
+    refine ⟨⟨ρ', σ', γ'⟩, hoff, rfl, rfl, FlattenWf.offer hoff hwf,
+      by rw [hγ']; exact hcap, E', L', hloc', ?_⟩
+    rcases hres' with ⟨hown', -⟩ | ⟨rfl, -, rfl⟩
+    · exact hown'
+    · exact Proc.toCcfg_exit_owns_nil body
+  · obtain ⟨e', he', hsrc', -⟩ := hexit.via
+    exact absurd (Proc.toCcfg_exit_owns_nil body e' he' hsrc') (by simp)
+
+/-- Silently to an exit is at an exit. -/
+theorem Ccfg.AtExit.of_silent {G : Ccfg} {ℓ ℓ' : ℕ} {σ : LocalStore} {γ : ChanView}
+    (hs : Ccfg.Silent G ℓ ℓ' σ γ) (hx : ℓ' ∈ G.exits) : Ccfg.AtExit G ℓ σ γ := by
+  induction hs with
+  | refl => exact .here hx
+  | eps he hevt hg _ ih => exact .eps he hevt hg (ih hx)
+
+/-- At an exit is silently to one. -/
+theorem Ccfg.AtExit.silent {G : Ccfg} {ℓ : ℕ} {σ : LocalStore} {γ : ChanView}
+    (h : Ccfg.AtExit G ℓ σ γ) : ∃ X ∈ G.exits, Ccfg.Silent G ℓ X σ γ := by
+  induction h with
+  | here hex => exact ⟨_, hex, .refl⟩
+  | eps he hevt hg _ ih =>
+    obtain ⟨X, hX, hs⟩ := ih
+    exact ⟨X, hX, .eps he hevt hg hs⟩
+
+/-- The residual has terminated exactly when its location is at the exit. -/
+theorem IRel.terminated_iff {body : Proc} {N : ChanId → ℕ} {ρ : Proc} {σ : LocalStore}
+    {γ : ChanView} {ℓ : ℕ} (hR : IRel body N ⟨ρ, σ, γ⟩ ⟨ℓ, σ, γ⟩) :
+    terminated N σ γ ρ ↔ Ccfg.AtExit body.toCcfg ℓ σ γ := by
+  obtain ⟨-, -, hwf, hcap, E, L, hloc, hown⟩ := hR
+  constructor
+  · intro ht
+    exact Ccfg.AtExit.of_silent (hloc.terminated_silent trivial ht)
+      (by rw [Proc.toCcfg_exits]; exact Finset.mem_singleton_self 1)
+  · intro hx
+    obtain ⟨X, hX, hs⟩ := hx.silent
+    rw [Proc.toCcfg_exits, Finset.mem_singleton] at hX
+    subst hX
+    exact (hloc.silent_terminated hown hwf.toOpen hcap hs hloc.exit_not_mem).2.1
+
+/-- The residual waits on `c` exactly when the graph does at its location. -/
+theorem IRel.waitsOn_iff {body : Proc} {N : ChanId → ℕ} {ρ : Proc} {σ : LocalStore}
+    {γ : ChanView} {ℓ : ℕ} {c : ChanId} (hR : IRel body N ⟨ρ, σ, γ⟩ ⟨ℓ, σ, γ⟩) :
+    waitsOn N σ γ ρ c ↔ Ccfg.WaitsOn body.toCcfg ℓ σ γ c := by
+  have hwf := hR.2.2.1
+  have hr := recGuarded_of_closed_allMuGuarded ρ hwf.closed hwf.guarded
+  constructor
+  · intro hw
+    obtain ⟨_, hoff⟩ := EvtOffer.of_waitsOn (N := N) default ρ hr hwf.guarded hwf.mus hw
+    obtain ⟨c', hof, -⟩ := hR.fwd_offer hoff
+    exact ⟨default, c', hof⟩
+  · rintro ⟨_, _, hof⟩
+    obtain ⟨_, hoff, -⟩ := hR.bwd_offer recvFire_not_comp hof
+    exact hoff.waitsOn hr
+
+/-- The residual can step exactly when the graph can at its location. -/
+theorem IRel.canStep_iff {body : Proc} {N : ChanId → ℕ} (envF : FnEnv) {ρ : Proc}
+    {σ : LocalStore} {γ : ChanView} {ℓ : ℕ} (hR : IRel body N ⟨ρ, σ, γ⟩ ⟨ℓ, σ, γ⟩) :
+    canStep N σ γ ρ ↔ ∃ l c', Ccfg.Step body.toCcfg envF N ⟨ℓ, σ, γ⟩ l c' := by
+  have hwf := hR.2.2.1
+  have hr := recGuarded_of_closed_allMuGuarded ρ hwf.closed hwf.guarded
+  constructor
+  · intro hc
+    obtain ⟨l, s', hstep⟩ := localTr_of_canStep (env := envF) ρ hr hwf.mus hc
+    obtain ⟨c', l', hst, -, -⟩ := hR.fwd hstep
+    exact ⟨l', c', hst⟩
+  · rintro ⟨l', c', hst⟩
+    obtain ⟨s', l, hstep, -, -⟩ := hR.bwd hst
+    exact canStep_of_localTr hstep hr
 
 -- ───────────────────────────────────────────────────────────────────
 -- From the program: the bundle in the view
