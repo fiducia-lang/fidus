@@ -230,7 +230,7 @@ structure Orchestration where
       invocation, for one message. A PD never retires: when the invocation
       is over (terminated, e.g. via `default Skip`, or back at its head) the
       PD is in its event loop, and the scheduler invokes the body afresh for
-      the next message — MK-Restart, a rule of the global composition
+      the next message — HandlerLoop, a rule of the global composition
       (`GlobalState.invocation`, `Microkit/Scheduler.lean`), not of the term. -/
   notifiedBody : Proc
   /-- Body of the `protected` entry point: what answers a protected procedure
