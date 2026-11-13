@@ -463,7 +463,9 @@ theorem flatten_located (G : Ccfg) (ρ : Proc) :
     rcases seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
       | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
     · rw [flatten_seq_skipL env hs₁] at hsub hstray ⊢
-      exact .seq_skipL hs₁ (ih₂ G env ℓᵢ ℓₒ g n hi ho hne henv ⟨hfr.1.2, hfr.2.imp (·.2) id⟩
+      exact .seq_skipL hs₁ (ih₂ G env ℓᵢ ℓₒ g n hi ho hne henv
+        ⟨hfr.1.2, hfr.2.imp (fun h => h.2.resolve_right fun h' => Proc.not_acts_of_isSkip hs₁ h'.1)
+          id⟩
         hcl.2 hsub hstray)
     · rw [flatten_seq_skipR env hs₁ hs₂] at hsub hstray ⊢
       exact .seq_skipR hs₂ (ih₁ G env ℓᵢ ℓₒ g n hi ho hne henv ⟨hfr.1.1, hfr.2.imp (·.1) id⟩
@@ -472,7 +474,7 @@ theorem flatten_located (G : Ccfg) (ρ : Proc) :
       have hh := henv y ℓ_h hy
       have hne_h : ℓᵢ ≠ ℓ_h := by
         rcases hfr.2 with h | h
-        · exact h.2.elim
+        · exact h.2.elim (fun h' => h'.elim) (fun h' => absurd rfl (h'.2 y))
         · exact fun heq => h y ℓ_h hy heq.symm
       exact .seq_rvar hne_h hy (ih₁ G env ℓᵢ ℓ_h g n hi hh hne_h henv
         ⟨hfr.1.1, hfr.2.imp (·.1) id⟩ hcl.1 hsub hstray) (by simp only [rangeL]; omega)

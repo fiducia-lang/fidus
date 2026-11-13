@@ -27,7 +27,8 @@ guarded by the negation of the other branches' guards.
 * **`Ω` (`Proc.div`) is primitive**, standing for `μX. X`, the sole unguarded
   recursion, with its own Div rule. All other recursion is guarded:
   `Proc.recGuarded` requires every `rvar` to sit beneath an event prefix
-  (conservative at `seq`; write loops prefix-headed, `μX. evt → (…; X)`).
+  (at `seq`, a left side that performs an event guards a right side that is
+  not a bare variable: `μX. (evt → Skip) ; ([b] X [] …)` is guarded).
 * **`X` (`Proc.rvar`)** is not surface syntax; it appears only bound inside
   `μX.ρ` and during substitution-based unfolding.
 * The **local store** is a total function `ℕ → Val` with default `""`,
@@ -348,16 +349,32 @@ def hasAccess (prog : Program) (p : PDId) (m : RegionId) : Prop :=
 -- Process structural predicates
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Guarded recursion (paper §4): every `rvar` lies beneath an event prefix, so
-    each unfolding performs at least one event before recurring. Conservative at
-    `seq`: the left component's events are not credited to the right — write
-    loops prefix-headed (`μX. evt → (…; X)`), as the paper's examples do. -/
+/-- `ρ` performs an event before it can finish: no store and no buffers find
+    it terminated (`Proc.acts.not_terminated`). An event prefix acts; `Skip`
+    and a bare variable do not; a choice acts if both sides do, a `;` if
+    either side does. -/
+def Proc.acts : Proc → Prop
+  | .skip | .rvar _              => False
+  | .div | .evtPfx _ _           => True
+  | .guard _ ρ                   => ρ.acts
+  | .seq ρ₁ ρ₂                   => ρ₁.acts ∨ ρ₂.acts
+  | .extChoice ρ₁ ρ₂             => ρ₁.acts ∧ ρ₂.acts
+  | .mu _ ρ                      => ρ.acts
+
+/-- Guarded recursion (paper §4): every `rvar` lies beneath an event, so each
+    unfolding performs at least one event before recurring. At `ρ₁ ; ρ₂`, the
+    right side is reached only once the left has finished, so a left side
+    that performs an event before it can finish (`Proc.acts`) guards a right
+    side that is not a bare variable: `μX. (evt → Skip) ; ([b] X [] …)` is
+    guarded. A bare variable on the right is still guarded on its own: write
+    `evt → X` for `(evt → Skip) ; X`. -/
 def Proc.recGuarded : Proc → Prop
   | .skip | .div                 => True
   | .rvar _                      => False
   | .evtPfx _ _                  => True
   | .guard _ ρ                   => ρ.recGuarded
-  | .seq ρ₁ ρ₂                   => ρ₁.recGuarded ∧ ρ₂.recGuarded
+  | .seq ρ₁ ρ₂                   =>
+      ρ₁.recGuarded ∧ (ρ₂.recGuarded ∨ (ρ₁.acts ∧ ∀ y, ρ₂ ≠ .rvar y))
   | .extChoice ρ₁ ρ₂             => ρ₁.recGuarded ∧ ρ₂.recGuarded
   | .mu _ ρ                      => ρ.recGuarded
 

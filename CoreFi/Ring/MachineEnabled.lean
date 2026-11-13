@@ -146,7 +146,7 @@ theorem localTr_recv_waitsOn {s s' : LocalState} {l : LocalLabel} (h : LocalTr e
   | extL _ ih => exact fun hr => .inl (ih hl hr.1)
   | extR _ ih => exact fun hr => .inr (ih hl hr.2)
   | seqStep _ ih => exact fun hr => .inl (ih hl hr.1)
-  | seqTerm ht _ ih => exact fun hr => .inr ⟨ht, ih hl hr.2⟩
+  | seqTerm ht _ ih => exact fun hr => .inr ⟨ht, ih hl (hr.right ht)⟩
   | @muUnfold y ρ _ _ _ _ _ _ _ ih =>
     exact fun hr => (waitsOn_subst ρ hr).mp (ih hl (recGuarded_subst ρ hr))
 
