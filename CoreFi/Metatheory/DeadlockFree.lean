@@ -476,6 +476,25 @@ theorem dependsOn_of_syncEdge {prog : Program} {a b : PDId} (h : SyncEdge prog a
   · simp only [hch]
     exact Or.inr ⟨hkind, trivial, trivial⟩
 
+/-- A receive that a declared PD waits on is on an async channel. Its run
+    is not over, so it waits on none in a run: it is in its event loop, at
+    the head of its `notified` body, which receives on no sync channel. -/
+theorem waitsOn_async {prog : Program} {gs : GlobalState} (hwf : WellFormed prog)
+    {p : PDId} (hp : p ∈ prog.pds)
+    (hs : gs.proc p = .skip ∨ ¬ returned prog.capacity (gs.store p) gs.chan (gs.proc p))
+    {c : ChanId} (hw : waitsOn prog.capacity (gs.store p) gs.chan (gs.invocation prog p) c)
+    {ch : Chan} (hch : prog.channels.lookup c = some ch) : ch.kind = .async := by
+  have hskip : gs.proc p = .skip := by
+    by_contra hne
+    rw [gs.invocation_of_ne_skip hne] at hw
+    exact hs.elim hne (fun hnr => hnr (Or.inr ⟨c, hw⟩))
+  obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
+  rw [gs.invocation_of_skip hskip, bodyOf_eq hpd] at hw
+  have hns := hwf.protectedWf.notifiedAsync p pd hpd c (waitsOn_mentionsRecv _ c hw)
+  cases hk : ch.kind with
+  | async => rfl
+  | sync => exact absurd (Program.mem_syncChans_of_lookup hch hk) hns
+
 /-- Every send a PD's code mentions is on a channel it is the sender of, so by
     its kind the channel is buffered within capacity (async) or has no buffer
     entry (sync). -/
@@ -547,7 +566,7 @@ theorem waitsEnv_of_stuck {prog : Program} {gs : GlobalState}
         · simp only [Program.chans]
           exact Finmap.mem_keys.mpr (Finmap.mem_iff.mpr ⟨_, hch⟩)
         · simp only [hch]
-          exact Or.inl ⟨hrecv.symm, trivial⟩
+          exact Or.inl ⟨waitsOn_async hwf hp (hset p) hw hch, hrecv.symm, trivial⟩
       · exact absurd ⟨p, hp, c, hw, ⟨ch, hch, hs⟩, fun v q' hlk =>
           hq (canStep_of_waitsOn _ c hw ⟨v, q', hlk⟩)⟩ hno
     · exact dependsOn_of_waitsOnSend hwf hinv (hdf.invocation_sends hwf hp) hw hn
