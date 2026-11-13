@@ -17,10 +17,7 @@ the platform structure of `Microkit/Entry.lean`, bundled as `WellFormed`.
 * **Wf3** (choice partition): over the ⊤-convention branches of every
   external choice (`branchesOf`), branches with the same head event have
   mutually exclusive guards; a plain choice is exhaustive; branches are
-  event-headed (`branchWf`); a standalone guard is ill-formed. The **default
-  clause** (`DefaultsLocal`) and its sync consequence (`defaultSyncFree`) are
-  about branches under a `default`, which the calculus no longer has, so they
-  hold of every term; they go when fic's guard rule replaces Wf3 (#64).
+  event-headed (`branchWf`); a standalone guard is ill-formed.
 * **Grammar** (`Proc.grammatical`): a notified body is closed, uses guarded
   recursion, its inner loops recurse only to themselves, and it is
   tail-recursive.
@@ -28,7 +25,7 @@ the platform structure of `Microkit/Entry.lean`, bundled as `WellFormed`.
 Conditions are stated on `notifiedBody`; guards are `BExpr` over `(σ, γ)`.
 
 * **The protected entry point** (`ProtectedWf`): a protected body meets the
-  grammar fact, Wf3 with its default clause and channel usage, as a notified
+  grammar fact, Wf3 and channel usage, as a notified
   body does; it is `Skip` or receives at its head only (`recvAtHead`), on
   sync channels its PD is the receiver of; and a notified body receives no
   sync channel.
@@ -159,63 +156,6 @@ end
 def Wf3 (prog : Program) : Prop :=
   prog.allPDs fun pd => choicesWf pd.notifiedBody
 
--- ── Wf3, default clause ─────────────────────────────────────────────
-
-/-- Every branch head directly under a `default` satisfies `P`. -/
-def defaultHeads (P : Option EvtHead → Prop) : Proc → Prop
-  | .skip | .div | .rvar _       => True
-  | .seq ρ₁ ρ₂                   => defaultHeads P ρ₁ ∧ defaultHeads P ρ₂
-  | .evtPfx _ k                  => defaultHeads P k
-  | .guard _ ρ                   => defaultHeads P ρ
-  | .extChoice ρ₁ ρ₂             => defaultHeads P ρ₁ ∧ defaultHeads P ρ₂
-  | .mu _ ρ                      => defaultHeads P ρ
-
-theorem defaultHeads_mono {P Q : Option EvtHead → Prop} (hPQ : ∀ h, P h → Q h) :
-    ∀ ρ : Proc, defaultHeads P ρ → defaultHeads Q ρ
-  | .skip, h | .div, h | .rvar _, h => h
-  | .seq ρ₁ ρ₂, h => ⟨defaultHeads_mono hPQ ρ₁ h.1, defaultHeads_mono hPQ ρ₂ h.2⟩
-  | .evtPfx _ k, h => defaultHeads_mono hPQ k h
-  | .guard _ ρ, h => defaultHeads_mono hPQ ρ h
-  | .extChoice ρ₁ ρ₂, h => ⟨defaultHeads_mono hPQ ρ₁ h.1, defaultHeads_mono hPQ ρ₂ h.2⟩
-  | .mu _ ρ, h => defaultHeads_mono hPQ ρ h
-
-/-- A head whose enabledness the local semantics decides: a computation
-    event, or a send on an async channel. A receive on an empty buffer is
-    disabled under a true guard, and a sync event's readiness is its
-    partner's, which the local semantics cannot see. -/
-def localHead (isSync : ChanId → Prop) : Option EvtHead → Prop
-  | some (.comp _) => True
-  | some (.send c) => ¬ isSync c
-  | _              => False
-
-/-- **Wf3, default clause**: every branch directly under a `default` of a
-    notified body has a local head, at the declared sync channels. Empty now
-    that the calculus has no `default` (fic desugars it into a guard); it
-    goes with Wf3 (#64). -/
-def DefaultsLocal (prog : Program) : Prop :=
-  prog.allPDs fun pd => defaultHeads (localHead (· ∈ prog.syncChans)) pd.notifiedBody
-
-/-- The sync consequence: no branch under a `default` heads a sync event.
-    Parameterised by the sync predicate, so it can travel along runs. -/
-def defaultSyncFree (isSync : ChanId → Prop) : Proc → Prop :=
-  defaultHeads fun h => ∀ c, isSync c → h ≠ some (.send c) ∧ h ≠ some (.recv c)
-
-theorem localHead_syncFree {isSync : ChanId → Prop} :
-    ∀ {h : Option EvtHead}, localHead isSync h →
-      ∀ c, isSync c → h ≠ some (.send c) ∧ h ≠ some (.recv c)
-  | some (.comp _), _, _, _ => ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
-  | some (.send _), hl, _, hc => ⟨fun h => (by cases h; exact hl hc), fun h => nomatch h⟩
-  | some (.recv _), hl, _, _ => (hl : False).elim
-  | none, hl, _, _ => (hl : False).elim
-
-/-- Fewer sync channels, more local heads. -/
-theorem localHead_mono {isSync isSync' : ChanId → Prop} (h : ∀ c, isSync' c → isSync c) :
-    ∀ {hd : Option EvtHead}, localHead isSync hd → localHead isSync' hd
-  | some (.comp _), _ => trivial
-  | some (.send c), hl => fun hc => hl (h c hc)
-  | some (.recv _), hl => (hl : False).elim
-  | none, hl => (hl : False).elim
-
 -- ── Grammar ─────────────────────────────────────────────────────────
 
 /-- No recursion variable inside the left operand of a `;`: a named process
@@ -249,15 +189,12 @@ def ChanUsageWf (prog : Program) : Prop :=
 -- ── The protected entry point ───────────────────────────────────────
 
 /-- **The protected side of well-formedness.** A protected body meets what a
-    notified body does (the grammar fact, Wf3 with its default clause, and
-    channel usage), and the platform facts of `Microkit/Entry.lean`: it is
+    notified body does (the grammar fact, Wf3 and channel usage), and the platform facts of `Microkit/Entry.lean`: it is
     `Skip` or receives at its head only, it receives sync channels only, and
     a notified body receives none. -/
 structure ProtectedWf (prog : Program) : Prop where
   grammatical : prog.allPDs fun pd => pd.protectedBody.grammatical
   wf3 : prog.allPDs fun pd => choicesWf pd.protectedBody
-  defaultsLocal : prog.allPDs fun pd =>
-    defaultHeads (localHead (· ∈ prog.syncChans)) pd.protectedBody
   /-- A protected body sends only on channels its PD is the sender of, and
       receives only on sync channels its PD is the receiver of. -/
   chanUsage : ∀ (p : PDId) (pd : Orchestration), prog.orchestrations.lookup p = some pd →
@@ -273,15 +210,13 @@ structure ProtectedWf (prog : Program) : Prop where
 
 -- ── WellFormed ────────────────────────────────────────────────────────
 
-/-- A well-formed CoreFi system: Wf1–Wf3 with the default clause, the
-    grammar fact, the declaration facts, and the MicroKit platform structure
+/-- A well-formed CoreFi system: Wf1–Wf3, the grammar fact, the declaration facts, and the MicroKit platform structure
     (`Microkit/Entry.lean`). Capacities come from the declarations
     (`prog.capacity`). -/
 structure WellFormed (prog : Program) : Prop where
   wf1 : Wf1 prog
   wf2 : Wf2 prog
   wf3 : Wf3 prog
-  defaultsLocal : DefaultsLocal prog
   /-- Every notified body is in the image of the surface grammar. -/
   notifiedGrammatical : prog.allPDs fun pd => pd.notifiedBody.grammatical
   chanUsage : ChanUsageWf prog
@@ -312,10 +247,6 @@ theorem notifiedMusClosed (hwf : WellFormed prog) : prog.allPDs fun pd => pd.not
 
 theorem notifiedTailRec (hwf : WellFormed prog) : prog.allPDs fun pd => pd.notifiedBody.tailRec :=
   fun p pd h => (hwf.notifiedGrammatical p pd h).2.2.2
-
-theorem defaultsSyncFree (hwf : WellFormed prog) :
-    prog.allPDs fun pd => defaultSyncFree (· ∈ prog.syncChans) pd.notifiedBody :=
-  fun p pd h => defaultHeads_mono (fun _ hl => localHead_syncFree hl) _ (hwf.defaultsLocal p pd h)
 
 end WellFormed
 

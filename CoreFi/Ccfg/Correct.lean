@@ -27,12 +27,9 @@ the boot (`boot_invocation_correct`), where every PD is parked.
 
 ## From the program
 
-The bundle `FlattenWf` reads the sync predicate as "not in the domain of γ".
-From the program it follows from `WellFormed` and the buffer invariant of the
-reachable configuration: the declared default clause becomes the view's
-(`defaultHeads_localHead_view`), because a body mentions only declared
-channels and Γ's domain is exactly the async ones; buffers within capacity is
-the invariant's second clause (`hcap_of_gammaBufWf`).
+The bundle `FlattenWf` follows from `WellFormed`; buffers within capacity,
+from the buffer invariant of the reachable configuration
+(`hcap_of_gammaBufWf`).
 
 Not covered: a residual mid-invocation across a call, and a `protected`
 body. `G-Sync` moves the sender by an offer, which the graph's interpretation
@@ -61,14 +58,6 @@ theorem Proc.toCcfg_exit_owns_nil (ρ : Proc) : ρ.toCcfg.Owns 1 [] := by
   have he' : e ∈ (ρ.flatten (fun _ => none) 0 1 none 2).1 := he
   rcases Proc.flatten_src (fun _ => none) ρ 0 1 none 2 e he' with h | ⟨h, _⟩ <;> omega
 
-/-- The bundle read in a view with the same domain. -/
-theorem FlattenWf.view_congr {γ γ' : ChanView} {ρ : Proc}
-    (hdom : ∀ c, γ'.lookup c = none ↔ γ.lookup c = none)
-    (h : FlattenWf (fun c => γ.lookup c = none) ρ) :
-    FlattenWf (fun c => γ'.lookup c = none) ρ :=
-  ⟨h.grammatical, h.choices,
-    defaultHeads_mono (fun _ hl => localHead_mono (fun c hc => (hdom c).mp hc) hl) _ h.defaults⟩
-
 -- ───────────────────────────────────────────────────────────────────
 -- The invocation–graph correspondence
 -- ───────────────────────────────────────────────────────────────────
@@ -78,13 +67,13 @@ theorem FlattenWf.view_congr {γ γ' : ChanView} {ρ : Proc}
     read in that view and the buffers within capacity. -/
 def IRel (body : Proc) (N : ChanId → ℕ) (s : LocalState) (c : CcfgState) : Prop :=
   s.store = c.store ∧ s.view = c.view ∧
-  FlattenWf (fun ch => s.view.lookup ch = none) s.proc ∧
+  FlattenWf s.proc ∧
   (∀ ch q, s.view.lookup ch = some q → q.length ≤ N ch) ∧
   ∃ E L, Located body.toCcfg (fun _ => none) s.proc c.loc 1 none E L ∧ body.toCcfg.Owns c.loc E
 
 /-- The fresh body is related to the head. -/
 theorem IRel.init {body : Proc} {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
-    (hwf : FlattenWf (fun c => γ.lookup c = none) body)
+    (hwf : FlattenWf body)
     (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c) :
     IRel body N ⟨body, σ, γ⟩ ⟨0, σ, γ⟩ :=
   ⟨rfl, rfl, hwf, hcap, _, _, (Proc.toCcfg_located body hwf.closed hwf.guarded).1,
@@ -162,7 +151,7 @@ theorem invocation_isBisimulation (body : Proc) (envF : FnEnv) (N : ChanId → �
     invocation and the head. -/
 theorem Orchestration.notifiedCcfg_correct (d : Orchestration) (envF : FnEnv) (N : ChanId → ℕ)
     {σ : LocalStore} {γ : ChanView}
-    (hwf : FlattenWf (fun c => γ.lookup c = none) d.notifiedBody)
+    (hwf : FlattenWf d.notifiedBody)
     (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c) :
     LTS.IsBisimulation (localEventLTS envF N) (d.notifiedCcfg.eventLTS envF N)
         (IRel d.notifiedBody N) ∧
@@ -198,26 +187,6 @@ theorem mentionsSend_of_head {c : ChanId} :
   | .skip, h | .rvar _, h | .guard _ _, h | .extChoice _ _, h
   | .seq _ _, h | .mu _ _, h => by simp [evtHead] at h
 
-/-- The declared default clause, read in a view whose domain is the async
-    channels, for a term whose sends are declared: a branch under a `default`
-    heading a send does so on a declared channel that is not sync, so it is
-    async and buffered. -/
-theorem defaultHeads_localHead_view {prog : Program} {N : ChanId → ℕ} {Γ : ChanState}
-    (hΓ : GammaBufWf prog N Γ) :
-    ∀ ρ : Proc, defaultHeads (localHead (· ∈ prog.syncChans)) ρ →
-      (∀ c, mentionsSend c ρ → ∃ ch, prog.channels.lookup c = some ch) →
-      defaultHeads (localHead (fun c => Γ.lookup c = none)) ρ
-  | .skip, _, _ | .div, _, _ | .rvar _, _, _ => trivial
-  | .seq ρ₁ ρ₂, hd, hs =>
-      ⟨defaultHeads_localHead_view hΓ ρ₁ hd.1 (fun c h => hs c (Or.inl h)),
-       defaultHeads_localHead_view hΓ ρ₂ hd.2 (fun c h => hs c (Or.inr h))⟩
-  | .evtPfx _ k, hd, hs => defaultHeads_localHead_view hΓ k hd (fun c h => hs c (Or.inr h))
-  | .guard _ ρ, hd, hs => defaultHeads_localHead_view hΓ ρ hd hs
-  | .extChoice ρ₁ ρ₂, hd, hs =>
-      ⟨defaultHeads_localHead_view hΓ ρ₁ hd.1 (fun c h => hs c (Or.inl h)),
-       defaultHeads_localHead_view hΓ ρ₂ hd.2 (fun c h => hs c (Or.inr h))⟩
-  | .mu _ ρ, hd, hs => defaultHeads_localHead_view hΓ ρ hd hs
-
 /-- Buffers are within capacity in a view satisfying `GammaBufWf`. -/
 theorem hcap_of_gammaBufWf {prog : Program} {N : ChanId → ℕ} {Γ : ChanState}
     (hΓ : GammaBufWf prog N Γ) : ∀ c q, Γ.lookup c = some q → q.length ≤ N c := by
@@ -226,27 +195,22 @@ theorem hcap_of_gammaBufWf {prog : Program} {N : ChanId → ℕ} {Γ : ChanState
   simpa [ChanState.qlen, hq] using this
 
 /-- The bundle of a PD's body in a view, from the program. -/
-theorem flattenWf_of_wellFormed {prog : Program} {N : ChanId → ℕ} {Γ : ChanState} {p : PDId}
+theorem flattenWf_of_wellFormed {prog : Program} {p : PDId}
     {pd : Orchestration} (hwf : WellFormed prog)
-    (hd : prog.orchestrations.lookup p = some pd) (hΓ : GammaBufWf prog N Γ) :
-    FlattenWf (fun c => Γ.lookup c = none) pd.notifiedBody where
+    (hd : prog.orchestrations.lookup p = some pd) :
+    FlattenWf pd.notifiedBody where
   grammatical := hwf.notifiedGrammatical p pd hd
   choices := Or.inl (hwf.wf3 p pd hd)
-  defaults := defaultHeads_localHead_view hΓ _ (hwf.defaultsLocal p pd hd)
-    (fun c hm => let ⟨ch, h, _⟩ := (hwf.chanUsage p pd hd).1 c hm; ⟨ch, h⟩)
 
 /-- The correspondence survives a change of Γ by the other PDs: the located
-    residual does not depend on the view, and the two data-state clauses are
+    residual does not depend on the view, and buffers within capacity is
     re-established from the buffer invariant. -/
 theorem IRel.env_change {prog : Program} {N : ChanId → ℕ} {body ρ : Proc} {σ : LocalStore}
     {Γ Γ' : ChanState} {ℓ : ℕ} (h : IRel body N ⟨ρ, σ, Γ⟩ ⟨ℓ, σ, Γ⟩)
-    (hΓ : GammaBufWf prog N Γ) (hΓ' : GammaBufWf prog N Γ') :
+    (hΓ' : GammaBufWf prog N Γ') :
     IRel body N ⟨ρ, σ, Γ'⟩ ⟨ℓ, σ, Γ'⟩ := by
-  have hdom : ∀ c, Γ'.lookup c = none ↔ Γ.lookup c = none := by
-    intro c
-    rw [← Option.not_isSome_iff_eq_none, ← Option.not_isSome_iff_eq_none, hΓ.1, hΓ'.1]
   obtain ⟨-, -, hwf, -, E, L, hloc, hown⟩ := h
-  exact ⟨rfl, rfl, hwf.view_congr hdom, hcap_of_gammaBufWf hΓ', E, L, hloc, hown⟩
+  exact ⟨rfl, rfl, hwf, hcap_of_gammaBufWf hΓ', E, L, hloc, hown⟩
 
 -- ───────────────────────────────────────────────────────────────────
 -- From the program: a parked PD, and the boot
@@ -269,7 +233,7 @@ theorem parked_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ gs : Gl
   have hinv : gs.invocationState prog p = ⟨pd.notifiedBody, gs.store p, gs.chan⟩ := by
     rw [GlobalState.invocationState, gs.invocation_of_skip hparked, bodyOf_eq hd]
   rw [hinv]
-  exact pd.notifiedCcfg_correct envF prog.capacity (flattenWf_of_wellFormed hwf hd hΓ)
+  exact pd.notifiedCcfg_correct envF prog.capacity (flattenWf_of_wellFormed hwf hd)
     (hcap_of_gammaBufWf hΓ)
 
 /-- At the booted configuration every PD is parked: each declared PD's first

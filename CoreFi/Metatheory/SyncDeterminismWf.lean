@@ -3,7 +3,7 @@ module
 public import CoreFi.Metatheory.DeterminismWf
 
 /-!
-# Offer determinism from well-formedness, and the sync clause along runs
+# Offer determinism from well-formedness, and the bundle along runs
 
 `G-Sync` fires a rendezvous from a `SendOffer` of the sender and a
 `RecvOffer` of the receiver. Per-label determinism of rendezvous labels
@@ -11,12 +11,9 @@ therefore needs offer determinism: two send offers on the same sync channel
 from one local state agree on the value and the continuation, and two
 receive offers of the same value agree on the continuation.
 
-Offer determinism is proved here from `LocalWf`. The sync clause of Wf3
-(`defaultSyncFree`, `WellFormed.lean`) is about branches under a `default`,
-which the calculus no longer has, so it holds of every term; it is still
-carried along runs (`DetInv`, with the `LocalWf` bundle, for every declared
-PD's residual; a PD's invocation then has both, `DetInv.invocation`), and it
-goes with Wf3 when fic's guard rule replaces it (#64).
+Offer determinism is proved here from `LocalWf`, which is carried along
+runs (`DetInv`, for every declared PD's residual; a PD's invocation then has
+it, `DetInv.invocation`).
 -/
 
 @[expose] public section
@@ -25,163 +22,7 @@ namespace CoreFi
 
 variable {env : FnEnv} {N : ChanId → ℕ}
 
--- ───────────────────────────────────────────────────────────────────
--- The sync clause under substitution, steps and offers
--- ───────────────────────────────────────────────────────────────────
-
-section SyncFree
-variable {isSync : ChanId → Prop}
-
-/-- `defaultHeads P` survives substitution into a `choicesWf`/`branchWf`
-    term. -/
-theorem defaultHeads_subst {P : Option EvtHead → Prop} {x : Var} {A : Proc}
-    (hA : defaultHeads P A) :
-    ∀ ρ : Proc, (choicesWf ρ ∨ branchWf ρ) → defaultHeads P ρ → defaultHeads P (substProc x A ρ)
-  | .skip, _, _ => trivial
-  | .div, _, _ => trivial
-  | .rvar y, _, _ => by
-      by_cases hxy : x = y
-      · subst hxy; simpa [substProc] using hA
-      · have hbeq : ¬ (x == y) := by simpa [beq_iff_eq] using hxy
-        show defaultHeads P (if x == y then A else .rvar y)
-        rw [ite_eq_right hbeq]; trivial
-  | .seq ρ₁ ρ₂, hw, hd => by
-      have hw' : choicesWf (.seq ρ₁ ρ₂) := hw.elim id (fun h => h.elim)
-      exact ⟨defaultHeads_subst hA ρ₁ (Or.inl hw'.1) hd.1,
-             defaultHeads_subst hA ρ₂ (Or.inl hw'.2) hd.2⟩
-  | .evtPfx _ k, hw, hd => by
-      have hw' : choicesWf k := hw.elim id id
-      exact defaultHeads_subst hA k (Or.inl hw') hd
-  | .guard _ ρ, hw, hd => by
-      have hw' : branchWf ρ := hw.elim (fun h => h.elim) id
-      exact defaultHeads_subst hA ρ (Or.inr hw') hd
-  | .extChoice ρ₁ ρ₂, hw, hd => by
-      have hb : branchWf ρ₁ ∧ branchWf ρ₂ := hw.elim (fun h => ⟨h.1, h.2.1⟩) id
-      exact ⟨defaultHeads_subst hA ρ₁ (Or.inr hb.1) hd.1,
-             defaultHeads_subst hA ρ₂ (Or.inr hb.2) hd.2⟩
-  | .mu y ρ, hw, hd => by
-      have hw' : choicesWf ρ := hw.elim id (fun h => h.elim)
-      by_cases hxy : x = y
-      · subst hxy; simpa [substProc] using hd
-      · have hbeq : ¬ (x == y) := by simpa [beq_iff_eq] using hxy
-        show defaultHeads P (if x == y then .mu y ρ else .mu y (substProc x A ρ))
-        rw [ite_eq_right hbeq]
-        exact defaultHeads_subst hA ρ (Or.inl hw') hd
-
-/-- The sync clause survives substitution of a sync-free term. -/
-theorem defaultSyncFree_subst {x : Var} {A : Proc} (hA : defaultSyncFree isSync A) :
-    ∀ ρ : Proc, (choicesWf ρ ∨ branchWf ρ) → defaultSyncFree isSync ρ →
-      defaultSyncFree isSync (substProc x A ρ) :=
-  defaultHeads_subst hA
-
-/-- `defaultHeads P` is preserved by every local step (side conditions as in
-    `localWf_preserved`, which supplies the bundle for the μ-unfold case). -/
-theorem defaultHeads_localTr {P : Option EvtHead → Prop} {s : LocalState} {l : LocalLabel}
-    {s' : LocalState} (h : LocalTr env N s l s') :
-    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    (choicesWf s.proc ∨ branchWf s.proc) →
-    defaultHeads P s.proc → defaultHeads P s'.proc := by
-  induction h with
-  | divStep => intro _ _ _ _ hd; exact hd
-  | evtComp => intro _ _ _ _ hd; exact hd
-  | evtSend _ _ => intro _ _ _ _ hd; exact hd
-  | evtLoss _ _ => intro _ _ _ _ hd; exact hd
-  | evtRecv _ => intro _ _ _ _ hd; exact hd
-  | guardT _ _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.elim) id)) hd
-  | extL _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1))) hd.1
-  | extR _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2))) hd.2
-  | seqStep _ ih =>
-      intro hc hg hm hw hd
-      have hw' := hw.elim id (fun h => h.elim)
-      exact ⟨ih hc.1 hg.1 hm.1 (Or.inl hw'.1) hd.1, hd.2⟩
-  | seqTerm _ _ ih =>
-      intro hc hg hm hw hd
-      have hw' := hw.elim id (fun h => h.elim)
-      exact ih hc.2 hg.2 hm.2 (Or.inl hw'.2) hd.2
-  | @muUnfold y ρ _ _ _ _ _ _ _ ih =>
-      intro hc hg hm hw hd
-      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id (fun h => h.elim)
-      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw' hm ρ hm.2 hw'))
-        (defaultHeads_subst hd ρ (Or.inl hw') hd)
-
-/-- The sync clause is preserved by every local step. -/
-theorem defaultSyncFree_localTr {s : LocalState} {l : LocalLabel} {s' : LocalState}
-    (h : LocalTr env N s l s') :
-    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    (choicesWf s.proc ∨ branchWf s.proc) →
-    defaultSyncFree isSync s.proc → defaultSyncFree isSync s'.proc :=
-  defaultHeads_localTr h
-
-/-- `defaultSyncFree` is preserved by firing a send offer. -/
-theorem defaultSyncFree_sendOffer {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (h : SendOffer env N s c v s') :
-    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    (choicesWf s.proc ∨ branchWf s.proc) →
-    defaultSyncFree isSync s.proc → defaultSyncFree isSync s'.proc := by
-  induction h with
-  | here => intro _ _ _ _ hd; exact hd
-  | guardT _ _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.elim) id)) hd
-  | extL _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1))) hd.1
-  | extR _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2))) hd.2
-  | seqStep _ ih =>
-      intro hc hg hm hw hd
-      have hw' := hw.elim id (fun h => h.elim)
-      exact ⟨ih hc.1 hg.1 hm.1 (Or.inl hw'.1) hd.1, hd.2⟩
-  | seqTerm _ _ ih =>
-      intro hc hg hm hw hd
-      have hw' := hw.elim id (fun h => h.elim)
-      exact ih hc.2 hg.2 hm.2 (Or.inl hw'.2) hd.2
-  | @muUnfold y ρ _ _ _ _ _ _ ih =>
-      intro hc hg hm hw hd
-      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id (fun h => h.elim)
-      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw' hm ρ hm.2 hw'))
-        (defaultSyncFree_subst hd ρ (Or.inl hw') hd)
-
-/-- `defaultSyncFree` is preserved by firing a receive offer. -/
-theorem defaultSyncFree_recvOffer {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (h : RecvOffer env N s c v s') :
-    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    (choicesWf s.proc ∨ branchWf s.proc) →
-    defaultSyncFree isSync s.proc → defaultSyncFree isSync s'.proc := by
-  induction h with
-  | here => intro _ _ _ _ hd; exact hd
-  | guardT _ _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.elim) id)) hd
-  | extL _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1))) hd.1
-  | extR _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2))) hd.2
-  | seqStep _ ih =>
-      intro hc hg hm hw hd
-      have hw' := hw.elim id (fun h => h.elim)
-      exact ⟨ih hc.1 hg.1 hm.1 (Or.inl hw'.1) hd.1, hd.2⟩
-  | seqTerm _ _ ih =>
-      intro hc hg hm hw hd
-      have hw' := hw.elim id (fun h => h.elim)
-      exact ih hc.2 hg.2 hm.2 (Or.inl hw'.2) hd.2
-  | @muUnfold y ρ _ _ _ _ _ _ ih =>
-      intro hc hg hm hw hd
-      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id (fun h => h.elim)
-      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw' hm ρ hm.2 hw'))
-        (defaultSyncFree_subst hd ρ (Or.inl hw') hd)
+section Offers
 
 -- ───────────────────────────────────────────────────────────────────
 -- Offers from branch trees
@@ -324,53 +165,48 @@ theorem branchTree_recvOffer_det {ρ : Proc} (hb : branchWf ρ)
     · exact hR j i hj hi hgt hheads.symm σ γ ⟨hg₂, hg₁⟩
 
 -- ───────────────────────────────────────────────────────────────────
--- Terminated terms offer nothing on sync channels
+-- Terminated terms offer nothing
 -- ───────────────────────────────────────────────────────────────────
 
-/-- A terminated `LocalWf`, sync-free term makes no send offer on a sync
-    channel (offer analogue of `terminated_no_localTr`, from Wf3 alone). -/
+/-- A terminated `LocalWf` term makes no send offer (offer analogue of
+    `terminated_no_localTr`, from Wf3 alone). -/
 theorem terminated_no_sendOffer_wf {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
     (h : SendOffer env N s c v s') :
-    LocalWf s.proc → defaultSyncFree isSync s.proc → isSync c →
-    terminated N s.store s.view s.proc → False := by
+    LocalWf s.proc → terminated N s.store s.view s.proc → False := by
   induction h with
-  | here => intro _ _ _ ht; exact ht
-  | guardT _ _ _ => intro hw _ _ _; exact (hw.2.2.2 : choicesWf (.guard _ _)).elim
-  | extL _ _ => intro _ _ _ ht; exact ht
-  | extR _ _ => intro _ _ _ ht; exact ht
-  | seqStep _ ih => intro hw hd hc ht; exact ih (LocalWf.seq_left hw) hd.1 hc ht.1
-  | seqTerm _ _ ih => intro hw hd hc ht; exact ih (LocalWf.seq_right hw) hd.2 hc ht.2
+  | here => intro _ ht; exact ht
+  | guardT _ _ _ => intro hw _; exact (hw.2.2.2 : choicesWf (.guard _ _)).elim
+  | extL _ _ => intro _ ht; exact ht
+  | extR _ _ => intro _ ht; exact ht
+  | seqStep _ ih => intro hw ht; exact ih (LocalWf.seq_left hw) ht.1
+  | seqTerm _ _ ih => intro hw ht; exact ih (LocalWf.seq_right hw) ht.2
   | @muUnfold x ρ _ _ _ _ _ _ ih =>
-      intro hw hd hc ht
-      exact ih (LocalWf.unfold hw) (defaultSyncFree_subst hd ρ (Or.inl hw.2.2.2) hd) hc
-        (by rw [terminated_subst hw.2.1.1]; exact ht)
+      intro hw ht
+      exact ih (LocalWf.unfold hw) (by rw [terminated_subst hw.2.1.1]; exact ht)
 
 /-- Receive-offer analogue of `terminated_no_sendOffer_wf`. -/
 theorem terminated_no_recvOffer_wf {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
     (h : RecvOffer env N s c v s') :
-    LocalWf s.proc → defaultSyncFree isSync s.proc → isSync c →
-    terminated N s.store s.view s.proc → False := by
+    LocalWf s.proc → terminated N s.store s.view s.proc → False := by
   induction h with
-  | here => intro _ _ _ ht; exact ht
-  | guardT _ _ _ => intro hw _ _ _; exact (hw.2.2.2 : choicesWf (.guard _ _)).elim
-  | extL _ _ => intro _ _ _ ht; exact ht
-  | extR _ _ => intro _ _ _ ht; exact ht
-  | seqStep _ ih => intro hw hd hc ht; exact ih (LocalWf.seq_left hw) hd.1 hc ht.1
-  | seqTerm _ _ ih => intro hw hd hc ht; exact ih (LocalWf.seq_right hw) hd.2 hc ht.2
+  | here => intro _ ht; exact ht
+  | guardT _ _ _ => intro hw _; exact (hw.2.2.2 : choicesWf (.guard _ _)).elim
+  | extL _ _ => intro _ ht; exact ht
+  | extR _ _ => intro _ ht; exact ht
+  | seqStep _ ih => intro hw ht; exact ih (LocalWf.seq_left hw) ht.1
+  | seqTerm _ _ ih => intro hw ht; exact ih (LocalWf.seq_right hw) ht.2
   | @muUnfold x ρ _ _ _ _ _ _ ih =>
-      intro hw hd hc ht
-      exact ih (LocalWf.unfold hw) (defaultSyncFree_subst hd ρ (Or.inl hw.2.2.2) hd) hc
-        (by rw [terminated_subst hw.2.1.1]; exact ht)
+      intro hw ht
+      exact ih (LocalWf.unfold hw) (by rw [terminated_subst hw.2.1.1]; exact ht)
 
 -- ───────────────────────────────────────────────────────────────────
--- Offer determinism from `LocalWf` and the sync clause
+-- Offer determinism from `LocalWf`
 -- ───────────────────────────────────────────────────────────────────
 
-/-- **Send-offer determinism from well-formedness**: on a sync channel, two
-    send offers from a `LocalWf`, sync-free state agree on the value and the
-    continuation. -/
+/-- **Send-offer determinism from well-formedness**: two send offers on one
+    channel from a `LocalWf` state agree on the value and the continuation. -/
 theorem sendOffer_det_wf {s s₁ s₂ : LocalState} {c : ChanId} {v₁ v₂ : Val}
-    (hw : LocalWf s.proc) (hd : defaultSyncFree isSync s.proc) (hc : isSync c)
+    (hw : LocalWf s.proc)
     (h₁ : SendOffer env N s c v₁ s₁) (h₂ : SendOffer env N s c v₂ s₂) :
     v₁ = v₂ ∧ s₁ = s₂ := by
   induction h₁ generalizing v₂ s₂ with
@@ -385,27 +221,27 @@ theorem sendOffer_det_wf {s s₁ s₂ : LocalState} {c : ChanId} {v₁ v₂ : Va
   | seqStep hoff ih =>
       cases h₂ with
       | seqStep hoff₂ =>
-          obtain ⟨hv, hs⟩ := ih (LocalWf.seq_left hw) hd.1 hc hoff₂
+          obtain ⟨hv, hs⟩ := ih (LocalWf.seq_left hw) hoff₂
           injection hs with e₁ e₂ e₃
           subst e₁; subst e₂; subst e₃
           exact ⟨hv, rfl⟩
       | seqTerm hterm₂ _ =>
-          exact (terminated_no_sendOffer_wf hoff (LocalWf.seq_left hw) hd.1 hc hterm₂).elim
+          exact (terminated_no_sendOffer_wf hoff (LocalWf.seq_left hw) hterm₂).elim
   | seqTerm hterm hoff ih =>
       cases h₂ with
       | seqStep hoff₂ =>
-          exact (terminated_no_sendOffer_wf hoff₂ (LocalWf.seq_left hw) hd.1 hc hterm).elim
-      | seqTerm _ hoff₂ => exact ih (LocalWf.seq_right hw) hd.2 hc hoff₂
+          exact (terminated_no_sendOffer_wf hoff₂ (LocalWf.seq_left hw) hterm).elim
+      | seqTerm _ hoff₂ => exact ih (LocalWf.seq_right hw) hoff₂
   | @muUnfold x ρ _ _ _ _ _ _ ih =>
       cases h₂ with
       | muUnfold hoff₂ =>
-          exact ih (LocalWf.unfold hw) (defaultSyncFree_subst hd ρ (Or.inl hw.2.2.2) hd) hc hoff₂
+          exact ih (LocalWf.unfold hw) hoff₂
 
-/-- **Receive-offer determinism from well-formedness**: on a sync channel,
-    two receive offers of the same value from a `LocalWf`, sync-free state
-    agree on the continuation. -/
+/-- **Receive-offer determinism from well-formedness**: two receive offers
+    of one value on one channel from a `LocalWf` state agree on the
+    continuation. -/
 theorem recvOffer_det_wf {s s₁ s₂ : LocalState} {c : ChanId} {v : Val}
-    (hw : LocalWf s.proc) (hd : defaultSyncFree isSync s.proc) (hc : isSync c)
+    (hw : LocalWf s.proc)
     (h₁ : RecvOffer env N s c v s₁) (h₂ : RecvOffer env N s c v s₂) : s₁ = s₂ := by
   induction h₁ generalizing s₂ with
   | here => cases h₂ with | here => rfl
@@ -419,97 +255,76 @@ theorem recvOffer_det_wf {s s₁ s₂ : LocalState} {c : ChanId} {v : Val}
   | seqStep hoff ih =>
       cases h₂ with
       | seqStep hoff₂ =>
-          have hs := ih (LocalWf.seq_left hw) hd.1 hc hoff₂
+          have hs := ih (LocalWf.seq_left hw) hoff₂
           injection hs with e₁ e₂ e₃
           subst e₁; subst e₂; subst e₃
           rfl
       | seqTerm hterm₂ _ =>
-          exact (terminated_no_recvOffer_wf hoff (LocalWf.seq_left hw) hd.1 hc hterm₂).elim
+          exact (terminated_no_recvOffer_wf hoff (LocalWf.seq_left hw) hterm₂).elim
   | seqTerm hterm hoff ih =>
       cases h₂ with
       | seqStep hoff₂ =>
-          exact (terminated_no_recvOffer_wf hoff₂ (LocalWf.seq_left hw) hd.1 hc hterm).elim
-      | seqTerm _ hoff₂ => exact ih (LocalWf.seq_right hw) hd.2 hc hoff₂
+          exact (terminated_no_recvOffer_wf hoff₂ (LocalWf.seq_left hw) hterm).elim
+      | seqTerm _ hoff₂ => exact ih (LocalWf.seq_right hw) hoff₂
   | @muUnfold x ρ _ _ _ _ _ _ ih =>
       cases h₂ with
       | muUnfold hoff₂ =>
-          exact ih (LocalWf.unfold hw) (defaultSyncFree_subst hd ρ (Or.inl hw.2.2.2) hd) hc hoff₂
+          exact ih (LocalWf.unfold hw) hoff₂
 
-end SyncFree
+end Offers
 
 -- ───────────────────────────────────────────────────────────────────
 -- The determinism invariant along global runs
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The sync clause of Wf3 at a term, relative to the declared sync channels. -/
-abbrev SyncFree (prog : Program) (ρ : Proc) : Prop :=
-  defaultSyncFree (fun c => c ∈ prog.syncChans) ρ
-
-/-- The body's sync clause, from `WellFormed`. -/
-theorem WellFormed.bodySyncFree {prog : Program} (hwf : WellFormed prog) {p : PDId}
-    {pd : Orchestration} (hpd : prog.orchestrations.lookup p = some pd) :
-    SyncFree prog pd.notifiedBody :=
-  hwf.defaultsSyncFree p pd hpd
-
-/-- The protected body's sync clause, from `WellFormed`. -/
-theorem WellFormed.protectedSyncFree {prog : Program} (hwf : WellFormed prog) {p : PDId}
-    {pd : Orchestration} (hpd : prog.orchestrations.lookup p = some pd) :
-    SyncFree prog pd.protectedBody :=
-  defaultHeads_mono (fun _ hl => localHead_syncFree hl) _ (hwf.protectedWf.defaultsLocal p pd hpd)
-
 /-- Every declared PD's residual — of a `notified` run, or of a `protected`
-    run after a rendezvous — satisfies the bundle and the sync clause. -/
+    run after a rendezvous — satisfies the bundle. -/
 structure DetInv (prog : Program) (gs : GlobalState) : Prop where
-  procs : ∀ p ∈ prog.pds, LocalWf (gs.proc p) ∧ SyncFree prog (gs.proc p)
+  procs : ∀ p ∈ prog.pds, LocalWf (gs.proc p)
 
-/-- The bundle and the sync clause of a declared PD's invocation: the
-    residual's, or the body's. -/
+/-- The bundle of a declared PD's invocation: the residual's, or the body's. -/
 theorem DetInv.invocation {prog : Program} {gs : GlobalState}
     (hwf : WellFormed prog) (hdet : DetInv prog gs) {p : PDId} (hp : p ∈ prog.pds) :
-    LocalWf (gs.invocation prog p) ∧ SyncFree prog (gs.invocation prog p) := by
+    LocalWf (gs.invocation prog p) := by
   obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
   rcases gs.invocation_cases prog p with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [h]
-  · rw [bodyOf_eq hpd]; exact ⟨hwf.bodyWf hpd, hwf.bodySyncFree hpd⟩
+  · rw [bodyOf_eq hpd]; exact hwf.bodyWf hpd
   · exact hdet.procs p hp
 
-/-- The bundle and the sync clause of a declared PD's protected body. -/
+/-- The bundle of a declared PD's protected body. -/
 theorem WellFormed.protected_det {prog : Program} (hwf : WellFormed prog) {p : PDId}
-    (hp : p ∈ prog.pds) :
-    LocalWf (protectedOf prog p) ∧ SyncFree prog (protectedOf prog p) := by
+    (hp : p ∈ prog.pds) : LocalWf (protectedOf prog p) := by
   obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
   rw [protectedOf_eq hpd]
-  exact ⟨hwf.protectedLocalWf hpd, hwf.protectedSyncFree hpd⟩
+  exact hwf.protectedLocalWf hpd
 
 /-- `DetInv` holds at the initial configuration: every PD is in its event
     loop, at `Skip`. -/
 theorem detInv_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) :
     DetInv prog (initGlobalState initStore Γ₀) :=
-  ⟨fun _ _ => ⟨localWf_skip, trivial⟩⟩
+  ⟨fun _ _ => localWf_skip⟩
 
 /-- `DetInv` is preserved by every step of the glts on MicroKit: a residual
     that moves is the target of a step, or of an offer, of a term that has
-    the bundle and the sync clause — the PD's invocation, or, for the
+    the bundle — the PD's invocation, or, for the
     receiver of a rendezvous, its `protected` body. -/
 theorem detInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} (hwf : WellFormed prog)
     (h : GlobalTr MicroKit prog env gs α gs') (hinv : DetInv prog gs) : DetInv prog gs' := by
   -- Settling leaves a residual as it is or resets it to `Skip`.
   have hsettle : ∀ (gs₁ : GlobalState) (q : PDId),
-      LocalWf (gs₁.proc q) ∧ SyncFree prog (gs₁.proc q) →
-      LocalWf ((gs₁.settle prog).proc q) ∧ SyncFree prog ((gs₁.settle prog).proc q) := by
+      LocalWf (gs₁.proc q) → LocalWf ((gs₁.settle prog).proc q) := by
     intro gs₁ q hq
     rcases GlobalState.settle_proc_cases prog gs₁ q with h | h <;> rw [h]
-    · exact ⟨localWf_skip, trivial⟩
+    · exact localWf_skip
     · exact hq
   cases h with
   | @ileave p₀ l sp' gs hloc =>
     refine ⟨fun q hq => hsettle _ q ?_⟩
     by_cases hqp : q = p₀
     · subst hqp
-      obtain ⟨hk, hsf⟩ := hinv.invocation hwf hq
       rw [GlobalState.setLocalFrom_proc_self]
-      exact ⟨localWf_step hloc hk,
-        defaultSyncFree_localTr hloc hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
+      exact localWf_step hloc (hinv.invocation hwf hq)
     · rw [gs.setLocalFrom_proc_ne sp' hqp]
       exact hinv.procs q hq
   | @gSync c ch v ss' sr' gs hch hkind hΓ hne hready hs hr =>
@@ -517,16 +332,12 @@ theorem detInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     by_cases hqr : q = ch.receiver
     · subst hqr
       rw [GlobalState.setLocalFrom_proc_self]
-      obtain ⟨hk, hsf⟩ := hwf.protected_det hq
-      exact ⟨localWf_recvOffer' hr hk,
-        defaultSyncFree_recvOffer hr hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
+      exact localWf_recvOffer' hr (hwf.protected_det hq)
     · rw [GlobalState.setLocalFrom_proc_ne _ sr' hqr]
       by_cases hqs : q = ch.sender
       · subst hqs
-        obtain ⟨hk, hsf⟩ := hinv.invocation hwf hq
         rw [GlobalState.setLocalFrom_proc_self]
-        exact ⟨localWf_sendOffer' hs hk,
-          defaultSyncFree_sendOffer hs hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
+        exact localWf_sendOffer' hs (hinv.invocation hwf hq)
       · rw [gs.setLocalFrom_proc_ne ss' hqs]
         exact hinv.procs q hq
 
