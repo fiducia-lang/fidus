@@ -1,4 +1,4 @@
-import CoreFi.Microkit.Call
+import CoreFi.Microkit.PPCall
 import CoreFi.SyncOffers
 
 /-!
@@ -12,7 +12,7 @@ The global configuration `⟨ (ρ_p, σ_p)_p , Γ ⟩` and the write-back of a s
 result are in `GlobalState.lean`. Two things the rules read are MicroKit's:
 the invocation a PD is in and when a run is over (MK-Restart,
 `Microkit/Scheduler.lean`), and what a PD's thread runs when a send on a
-sync channel is a protected procedure call (`Microkit/Call.lean`).
+sync channel is a protected procedure call (`Microkit/PPCall.lean`).
 
 ## Rules
 

@@ -6,7 +6,7 @@ import CoreFi.Metatheory.Offers
 # The invariant of the calls
 
 What every reachable configuration keeps of the protected procedure calls in
-progress (`GlobalState.calls`, `Microkit/Call.lean`):
+progress (`GlobalState.calls`, `Microkit/PPCall.lean`):
 
 * `frames`: a frame's callee is declared, its residual has the `LocalWf`
   bundle, and it mentions only what the callee's protected body mentions.

@@ -7,7 +7,7 @@ import CoreFi.SyncOffers
 import CoreFi.WaitsOn
 import CoreFi.GlobalState
 import CoreFi.Microkit.Scheduler
-import CoreFi.Microkit.Call
+import CoreFi.Microkit.PPCall
 import CoreFi.Glts
 import CoreFi.Ccfg
 import CoreFi.Ccfg.Flatten
@@ -28,9 +28,12 @@ import CoreFi.Metatheory.Offers
 import CoreFi.Metatheory.CallInv
 import CoreFi.Metatheory.DeadlockFree
 import CoreFi.Microkit.BootSound
+import CoreFi.Microkit.Notify
 import CoreFi.Microkit.Park
 import CoreFi.Microkit.ParkWf
 import CoreFi.Microkit.ParkSound
+import CoreFi.Microkit.ParkInv
+import CoreFi.Microkit.ParkBisim
 import CoreFi.Ring.Arithmetic
 import CoreFi.Ring.Queue
 import CoreFi.Ring.Ends
@@ -70,8 +73,8 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/WaitsOn` | §5.3 | The offers at a term's enabled frontier, by `canStep`'s descent: receive-offers (`waitsOn`) and send-offers (`waitsOnSend`); an offer with its buffer premise met is a step, and an offer is a mention |
 | `CoreFi/GlobalState` | §Global Composition (def:global-store) | The global configuration ⟨(ρ_p,σ_p)_p, Γ⟩ (Γ-as-view, G-Coh by construction), with the protected procedure calls each PD's thread is in (`Frame`, `calls`; empty until G-Sync is a call); `setLocalFrom` and the write-back algebra; `initGlobalState` |
 | `CoreFi/Microkit/Scheduler` | §Global Composition (MK-Restart, G₀) | MicroKit's scheduler, as definitions. The entry points' bodies (`bodyOf`, `initOf`, `protectedOf`). MK-Restart: a run is over when terminated or back at a receive (`returned`); `GlobalState.invocation` (a PD in its event loop, at `Skip`, is in a fresh run of its body, folded into the next step; the residual alone is read, so a finished run is not tested again), `invocationState`. MK-Init: `emptyBuffers`, `InitRun` (a constructor's llts run to a terminated residual), `BootFrom`/`Boot` in `bootOrder` (by priority) |
-| `CoreFi/Microkit/Call` | — (MicroKit's protected procedure call) | What the glts reads of the calls in progress: what a PD's thread runs (`runner`, `runState`: its invocation, or the innermost callee's `protected` residual) and whether it may (`runs`); a PD can take a call when `idle`; the write-backs `setRun`, `enter`, and `settle`, which records the runs that are over: a `notified` residual is reset to `Skip` and a call is dropped (`settle_proc_settled`, `settle_head`) |
-| `CoreFi/Glts`   | §Global Composition | The glts ζ = \|\|\|ₚ llts_p over `GlobalState`: `GlobalLabel` with `comp p a`; `Ileave` (`liftLabel`) lifts a step of what a thread runs, and `G-Sync` is a protected procedure call into the receiver's `protected` (`Microkit/Call`); every step settles, so a return has no label |
+| `CoreFi/Microkit/PPCall` | — (MicroKit's protected procedure call) | What the glts reads of the calls in progress: what a PD's thread runs (`runner`, `runState`: its invocation, or the innermost callee's `protected` residual) and whether it may (`runs`); a PD can take a call when `idle`; the write-backs `setRun`, `enter`, and `settle`, which records the runs that are over: a `notified` residual is reset to `Skip` and a call is dropped (`settle_proc_settled`, `settle_head`) |
+| `CoreFi/Glts`   | §Global Composition | The glts ζ = \|\|\|ₚ llts_p over `GlobalState`: `GlobalLabel` with `comp p a`; `Ileave` (`liftLabel`) lifts a step of what a thread runs, and `G-Sync` is a protected procedure call into the receiver's `protected` (`Microkit/PPCall`); every step settles, so a return has no label |
 | `CoreFi/Ccfg`   | §Unification (Ccfg table) | Ccfg `(ℓ₀, X, E)`: head, exits, edges `(ℓ, g, e, ℓ')`; interpretation `Ccfg.Step` over ⟨ℓ, σ, γ⟩ (one invocation), `AtExit`, `Step.fires` |
 | `CoreFi/Ccfg/Flatten` | §Unification (Ccfg table) | `Proc.flatten` per the table (guards pend onto the next edge, default as an event-less edge, tail `X` as a back-edge, a prefix or `;` joins a skip-like continuation or operand and a tail variable); `Proc.flatten_silent_guarded` (every silent edge carries a guard); `Orchestration.notifiedCcfg`/`initCcfg` |
 | `CoreFi/Ccfg/Located` | §Unification (flattening correctness) | `Located G env ρ ℓᵢ ℓₒ g E` (term at a location, owning edges `E`), `Owns`, `Silent`; `flatten_located`/`toCcfg_located` (the flattening is located, exactly); `Located.env_congr`, `Located.subst` (μ-unfolding keeps the location) |
@@ -83,9 +86,12 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
 | `CoreFi/Microkit/Entry` | §4 Entry Points | MicroKit's entry points: a `notified` and a `protected` body receive at the head only and run to completion (`recvAtHead`, which gives `recvHeaded`); `Proc.straight`; environment-sourced channels (`Program.envChan`, `ChanEndpointsWf`) |
 | `CoreFi/Microkit/BootSound` | §Global Composition (G₀), §4 Entry Points | The boot is sound, what is proved of MK-Init (`Microkit/Scheduler`): `InitWf` (receive-free, sync-free, straight-line `init`); distinct priorities fix the boot order (`InitWf.bootOrder_unique`); `Boot.invariants`; `deadlock_freedom_boot`, `determinism_boot`; `straight_mtr_length` (a constructor's runs are bounded by its size) |
-| `CoreFi/Microkit/Park` | — (MicroKit's notifications) | The glts with `awake`, `signalled` and `pend` (`ParkState`): Ileave for an awake PD (a send that goes in notifies if a signal was requested), **MK-Park** and **MK-Wake** (`ParkTr`, `parkLTS`); `ParkTr.forget` (a visible step is the glts's, a `τ` step changes nothing); the state after the boot (`ParkState.boot`). The machine has no G-Sync yet, so it is for configurations with no call in progress |
+| `CoreFi/Microkit/Notify` | — (MicroKit's notifications) | Per channel, the receiver's request (`signalled`, sDDF's signal word) and MicroKit's pending notification (`pend`): a send that goes in (`sendsIn`) sets the signal word and notifies if a signal was requested (`signalledAfter`, `pendAfter`); a buffer holds a value (`hasValue`, `chanReady`); what a local step does to the buffers (`localTr_sendsIn_cases`, `localTr_sendsIn_hasValue`, `localTr_fills`) |
+| `CoreFi/Microkit/Park` | — (MK-Park, MK-Wake) | The glts with `awake`, `signalled` and `pend` (`ParkState`): Ileave for an awake PD (a send that goes in notifies if a signal was requested), **MK-Park** and **MK-Wake** (`ParkTr`, `parkLTS`); `ParkTr.forget` (a visible step is the glts's, a `τ` step changes nothing); the state after the boot (`ParkState.boot`). The machine has no G-Sync yet, so it is for configurations with no call in progress |
 | `CoreFi/Microkit/ParkWf` | — | What the park asks of a configuration (`ParkWf`): a parked PD is in its event loop (`ended`), is `ParkStable` (enabled only by a value on a channel it waits on), and waits only on channels it receives on (`waits_receiver`, in a well-formed system). The second follows from the first at a receive-headed body (`parkStable_of_skip`, with `recvHeaded_value` and `recvHeaded_waitsOn_iff`) |
 | `CoreFi/Microkit/ParkSound` | — | The park is sound: `NoLostWakeup` holds after the boot (`NoLostWakeup.boot`) and every step keeps it given `ParkWf` (`ParkTr.noLostWakeup`, `noLostWakeup_run`), so a parked PD that can step can be woken (`NoLostWakeup.wake`) |
+| `CoreFi/Microkit/ParkInv` | — | The park's invariant `ParkInv` (buffer invariant, `DFInv`, no run that is over left, undeclared PDs at `Skip`, no call in progress, a parked PD in its event loop), for a well-formed program in the async fragment (`Program.asyncOnly`): a quiet PD is in its event loop (`ParkInv.quiet_skip`); the invariant holds after the boot (`Boot.parkInv`), every step of the machine keeps it (`ParkTr.parkInv`), and it gives `ParkWf` (`ParkInv.parkWf`); `Boot.noLostWakeup`; `park_run` (the invariant and no lost wake-up along a run) |
+| `CoreFi/Microkit/ParkBisim` | — | For such a program: a step of the glts is a step of the machine after at most one wake (`ParkTr.of_globalTr`); the machine and the glts are weakly bisimilar (`park_isWeakBisimulation`, on `parkSumLTS`; `boot_weakBisimilar` from the boot); deadlock freedom carries over (`park_deadlock_freedom`) |
 | `CoreFi/WellFormed` | def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ)) with the `default` clause (`DefaultsLocal`: local heads under `default`, giving `defaultSyncFree` and `Proc.defaultRecvFree`); grammar (`Proc.grammatical`: closed, guarded, tail-recursive); the protected side (`ProtectedWf`: the same for a protected body, received sync channels only, at its head only); `WellFormed` bundle |
 | `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
 | `CoreFi/Metatheory/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every `GlobalTr` rule (`preservation`, `invariants_reachable`) |
