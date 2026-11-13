@@ -99,7 +99,8 @@ def setRing (c : ChanId) (r : Ends Val) : Machine :=
 noncomputable def parkPD (p : PDId) : Machine :=
   { m with
     awake := Function.update m.awake p false
-    rings := fun c => if prog.ringReceiver c p then { (m.rings c) with awake := false } else m.rings c }
+    rings := fun c =>
+      if prog.ringReceiver c p then { (m.rings c) with awake := false } else m.rings c }
 
 /-- The notification on `c` runs PD `p` again, and is cleared: the ring of `c`
     is woken, the other rings `p` receives on run. -/
