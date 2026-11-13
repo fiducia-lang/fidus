@@ -37,6 +37,8 @@ public import CoreFi.Microkit.ParkSound
 public import CoreFi.Microkit.ParkInv
 public import CoreFi.Microkit.ParkBisim
 public import CoreFi.Ring.Arithmetic
+public import CoreFi.Ring.Filib
+public import CoreFi.Ring.FilibArithmetic
 public import CoreFi.Ring.Queue
 public import CoreFi.Ring.Ends
 public import CoreFi.Ring.Linearizable
@@ -105,6 +107,8 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Metatheory/CallInv` | — | The invariant of the calls in progress (`CallInv`): frames well-formed (`FrameWf`), each call on a declared sync channel (`Linked`, `SyncEdge`), a PD's `protected` on one thread at most, no innermost run over; kept by every step (`callInv_step`) |
 | `CoreFi/Metatheory/DeadlockFree` | thm:deadlock-freedom | blocked trichotomy (canStep ∨ terminated ∨ waitsOn ∨ waitsOnSend); bundle + mention invariants of every residual (`DFInv`), carried to the invocation (`DFInv.invocation_localWf`, `invocation_waits`); `waitsEnv_of_stuck` core (a stuck PD depends on another: by a call in progress, a call not taken, or a receive with no message); `deadlock_freedom`/`progress` over `GlobalTr` |
 | `CoreFi/Ring/Arithmetic` | — (fic's runtime ring) | The ring's indices mod `2N` against Lamport's unbounded counters: `len` is the count (`len_mod`, with the empty and full tests), `advance` the counter's `+ 1` (`advance_mod`), `slotIdx` the counter mod `N` (`slotIdx_mod`) |
+| `CoreFi/Ring/Filib` | — (fic's runtime ring) | fic's `filib/src/arithmetic.rs` as Lean, written by Aeneas, unedited: `filib.arithmetic.len`, `advance`, `slot_idx` over `U32` |
+| `CoreFi/Ring/FilibArithmetic` | — (fic's runtime ring) | The code's three functions return what `Ring/Arithmetic`'s do: `arithmetic.len_spec`, `advance_spec`, `slot_idx_spec` (a capacity up to `maxCapacity`; for `len`, a head index below `2N`); how to regenerate `Filib` |
 | `CoreFi/Ring/Queue` | rules Send, Loss, Recv, as the ring's specification | `queueLTS`: a FIFO queue of at most `N` values, its steps Send, Loss, Recv and a receive that finds nothing (`Op`, with `τ` for the implementation); `QueueTr.det`, `send_or_loss`, `not_send_and_loss`, `send_iff`, `loss_iff`, `recv_iff`, `empty_iff`; `queue_bounded`; `fifo`, `fifo_empty` (what went in is what came out, in order, then what is held) |
 | `CoreFi/Ring/Ends` | — (fic's runtime ring) | `endsLTS`: the ring's sender and receiver, one step per access to shared memory, interleaved under any scheduler (`fi_send`, `fi_recv`, park, wake, run), with the ghost state `Ghost` (Lamport's counters and `requested`, read by no step); `Tracks` (the indices are Lamport's counters mod `2N`, `EndsTr.tracks`); `EndsTr.empty_requested` (a receive that finds nothing leaves the receiver's request standing); `Signalling` (the signalling protocol, `EndsTr.signalling`); `Signalling.owes`, `no_lost_wakeup`, `reachable_no_lost_wakeup` |
 | `CoreFi/Ring/Linearizable` | — (fic's runtime ring) | `contents` (Lamport's state function: the slots from the oldest value to the newest); `Linked`; `EndsTr.refines` (one step of the ends is one step of the queue, or none, with each call's linearization point); `run_refines`, `linearizable` (a run of the ends, internal steps dropped, is a run of the queue); `ends_fifo`; `stands_simulation` (the same as a `Cslib.LTS.IsSimulation` of the saturated ends by the saturated queue) |
