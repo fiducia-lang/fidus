@@ -1,6 +1,8 @@
-import CoreFi.Ccfg.Located
-import CoreFi.Metatheory.SubjectReduction
-import CoreFi.Metatheory.SyncDeterminismWf
+module
+
+public import CoreFi.Ccfg.Located
+public import CoreFi.Metatheory.SubjectReduction
+public import CoreFi.Metatheory.SyncDeterminismWf
 
 /-!
 # Forward simulation: llts steps are graph steps
@@ -33,6 +35,8 @@ which the default clause makes true.
 prefix off a derivation, yielding a head form at a location reached by
 `Silent` with its exactness.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

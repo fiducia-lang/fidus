@@ -1,4 +1,6 @@
-import CoreFi.Syntax
+module
+
+public import CoreFi.Syntax
 
 /-!
 # MicroKit's entry points
@@ -27,6 +29,8 @@ about `notified` and the channels are fields of `WellFormed`
 * A channel whose sender is not a PD is the environment's, an interrupt;
   every receiver is a PD.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

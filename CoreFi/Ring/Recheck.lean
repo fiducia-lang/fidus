@@ -1,4 +1,6 @@
-import CoreFi.Ring.Ends
+module
+
+public import CoreFi.Ring.Ends
 
 /-!
 # The receiver's re-check is needed
@@ -24,6 +26,8 @@ The value then waits for as long as the sender sends nothing more: the
 request stands, so the next send would notify, and nothing else on this ring
 will.
 -/
+
+@[expose] public section
 
 namespace CoreFi.Ring
 

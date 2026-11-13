@@ -1,4 +1,6 @@
-import CoreFi.Glts
+module
+
+public import CoreFi.Glts
 
 /-!
 # Invariants
@@ -15,6 +17,8 @@ declarations (`prog.capacity`); the lemmas are generic over `N : ChanId → ℕ`
 (G-Coh) holds by construction (γ_p is the projection of Γ, never stored — see
 `Glts`).
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

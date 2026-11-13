@@ -1,5 +1,7 @@
-import CoreFi.Metatheory.DeadlockFree
-import CoreFi.Metatheory.DeterminismGlobal
+module
+
+public import CoreFi.Metatheory.DeadlockFree
+public import CoreFi.Metatheory.DeterminismGlobal
 
 /-!
 # The boot is sound: what is proved of MK-Init
@@ -31,6 +33,8 @@ it and a local step preserves it (`localTr_gammaBufWf`, the local half of
 booted configuration (`deadlock_freedom_boot`, `determinism_boot`) with
 well-formedness and the boot as their only hypotheses.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

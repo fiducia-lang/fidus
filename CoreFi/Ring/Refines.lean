@@ -1,5 +1,7 @@
-import CoreFi.Glts
-import CoreFi.Ring.Queue
+module
+
+public import CoreFi.Glts
+public import CoreFi.Ring.Queue
 
 /-!
 # The queue is the llts's channel buffer
@@ -24,6 +26,8 @@ are the rules Send, Loss and Recv.
 The signal word, the pending notification and parking have no counterpart
 here: the llts has no notion of them, and the queue has none either.
 -/
+
+@[expose] public section
 
 namespace CoreFi.Ring
 

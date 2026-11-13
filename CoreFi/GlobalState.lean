@@ -1,4 +1,6 @@
-import CoreFi.Llts
+module
+
+public import CoreFi.Llts
 
 /-!
 # The global configuration `⟨ (ρ_p, σ_p)_p , Γ ⟩`
@@ -14,6 +16,8 @@ The write-back and its algebra are here, and the initial configuration
 (`initGlobalState`); the invocation a step reads (`invocationState`) is
 MicroKit's, in `Microkit/Scheduler.lean`, and the rules are in `Glts.lean`.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 
