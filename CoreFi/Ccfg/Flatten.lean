@@ -377,14 +377,15 @@ example :
       [⟨0, none, some (.comp "a" []), 2⟩, ⟨2, none, some (.comp "b" []), 0⟩] := by
   decide
 
-/-- The diode body: a receive into a drain loop whose guarded branches
+/-- A diode body: a receive into a drain loop whose guarded branches
     forward or drop, and exit when neither guard holds (fic's `default
-    Skip`, desugared). -/
+    Skip`, desugared). The guards read the store: whether a frame is held
+    (slot 1) and whether the way on is full (slot 2). -/
 example :
     let o2d : ChanId := ⟨0⟩
     let d2i : ChanId := ⟨1⟩
-    let hm  : BExpr := .not (.eq (.bufNth o2d 0) (.const ""))
-    let full : BExpr := .not (.eq (.bufNth d2i 0) (.const ""))
+    let hm  : BExpr := .eq (.var 1) (.const "1")
+    let full : BExpr := .eq (.var 2) (.const "1")
     let drain : Proc := .mu "D" (.extChoice
         (.extChoice
           (.guard (.and hm (.not full))
