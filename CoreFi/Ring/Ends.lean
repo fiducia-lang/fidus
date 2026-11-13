@@ -11,7 +11,8 @@ fic's runtime ring as its sender and its receiver run it (`filib/src/ring.rs`,
 share, taken in the order `fi_send` and `fi_recv` make them, and the steps of
 the two ends interleave freely. That is a single core preempted anywhere,
 under sequential consistency; the weaker orderings the code asks for are a
-separate matter (Lê et al., SBAC-PAD 2013).
+separate matter (Lê et al., SBAC-PAD 2013; #67, and the README's *What is
+assumed*).
 
 ## The shared words
 

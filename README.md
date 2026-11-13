@@ -94,6 +94,49 @@ boot as the glts is (`MachineEnabled`, `MachineDeadlock`).
 
 - A machine-checked example run of a concrete program (#89).
 - The translation to UPPAAL's timed automata and its validity (#76).
+- The rings under C++20's memory model (#67; see below).
+
+## What is assumed
+
+The theorems are about the models in this repository. Between them and a
+running system stand the following assumptions, which no proof here
+discharges.
+
+- **Sequentially consistent memory, for the rings.** Every result about the
+  rings takes each access to shared memory as one indivisible step, with all
+  accesses in one global order. That covers linearizability and no lost
+  wake-up (`Ring/Ends` onwards), and the machine with rings: refinement,
+  wake progress and deadlock freedom. fic's ring (`filib/src/ring.rs`) uses
+  Rust's atomics, whose model is C++20's: relaxed and acquire/release
+  accesses, SeqCst fences, and a non-atomic copy of the slot. That these
+  orderings are enough is not proved (#67), and it is not a matter of one
+  ring alone. C++20 lets the acquire load of another ring's `head`, in a
+  send, read a value older than the release store of `head` that ends the
+  receive before it. So two PDs that each receive and then send can both
+  lose a send that the glts would let through. The machine's results are
+  results about the code under sequential consistency, not under C++20.
+  The memory model is separate future work.
+- **MicroKit and seL4.** The scheduler (`Microkit/Scheduler`: the handler
+  loop, the boot, park and wake on notifications, protected procedure calls)
+  and the machine built on it model MicroKit's behaviour as those modules
+  state it. They are not checked against libmicrokit's code or seL4's
+  specification.
+- **fic's code.** The models of fic's own code are written by hand after its
+  sources: the ring (`Ring/Ends`, after `ring.rs` and `chan.rs`) and the
+  flattening to a control-flow graph (`Ccfg/Flatten`, after fic's). That
+  they agree with the Rust is not proved. The exception is the ring's index
+  arithmetic, which Aeneas translates from the Rust (`Ring/Filib`), so it
+  is trusted as Aeneas is.
+- **Well-formedness.** The theorems hold for well-formed programs
+  (`WellFormed`). In three places fic's checker accepts more than
+  `WellFormed` does (#47; fic#686, fic#687, fic#688), so a program fic
+  accepts may fall outside the theorems until fic checks the same.
+- **Async channels, for the machine with rings.** Sync channels have no ring:
+  the machine's deadlock freedom is stated for programs whose channels are
+  all asynchronous (`Program.asyncOnly`).
+- **External functions** are opaque: any function of the store (`FnEnv`).
+- **The XTA backend.** The translation to UPPAAL and `verifyta`'s model
+  checking are outside (#76).
 
 An earlier line, with an abstracted local LTS and a global LTS composed from
 it, is archived on branch `alts-glts` (tag `alts-glts-2026-09-23`).

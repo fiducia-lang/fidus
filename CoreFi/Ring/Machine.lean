@@ -36,6 +36,13 @@ asynchronous.
 ring's two ends (`EndsTr`), so what is proved of the two ends holds of every
 ring of the machine. `MachineRefines.lean` proves the machine refines the
 glts on MicroKit.
+
+**Memory is sequentially consistent here**: each access is one step, in one
+global order. fic's code runs under C++20's model (Rust's atomics), and that
+its orderings are enough is not proved. Rings that each behave correctly can
+still go wrong together: a receive's release store of `head`, then the
+acquire load of another ring's `head` in a send, is store buffering, which
+C++20 allows (README, *What is assumed*; #67).
 -/
 
 @[expose] public section

@@ -9,7 +9,7 @@ Lean 4 mechanisation of [CoreFi](corefi.pdf), the formal kernel of the full lang
 - **CoreFi metatheory**: subject reduction, preservation, deadlock freedom, determinism (under appropriate well-formedness conditions Wf1–Wf3).
 - **Translation validity**: CoreFi → UPPAAL XTA is a *timed weak bisimulation*, modulo a value abstraction `α` and an observability projection `obs`.
 
-The XTA system produced by the translation is then handed to `verifyta` (out of repo) for actual model checking. **Our trust boundary ends at XTA** — `verifyta` and the execution-side toolchain are not in scope.
+The XTA system produced by the translation is then handed to `verifyta` (out of repo) for actual model checking. **Our trust boundary ends at XTA** — `verifyta` and the execution-side toolchain are not in scope. What else the theorems assume (sequentially consistent memory for the rings, MicroKit as the modules state it, hand-written models of fic's code, fic's laxer checks) is listed in the README's *What is assumed*; keep it current when a result's scope changes.
 
 ## Companion repositories
 
