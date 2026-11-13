@@ -38,9 +38,6 @@ theorem localTr_comp_view {s l s'} (h : LocalTr env N s l s') :
   | guardT _ _ ih => intro hc; exact ih (by rw [gmerge_base] at hc; exact hc)
   | extL _ ih => intro hc; exact ih hc
   | extR _ ih => intro hc; exact ih hc
-  | extDefaultL _ ih => intro hc; exact ih hc
-  | extDefaultR _ ih => intro hc; exact ih hc
-  | extDefault _ _ _ ih => intro hc; exact ih hc
   | seqStep _ ih => intro hc; exact ih hc
   | seqTerm _ _ ih => intro hc; exact ih hc
   | muUnfold _ ih => intro hc; exact ih hc
@@ -61,9 +58,6 @@ theorem localTr_view_cases {s l s'} (h : LocalTr env N s l s') :
   | guardT _ _ ih => exact ih
   | extL _ ih => exact ih
   | extR _ ih => exact ih
-  | extDefaultL _ ih => exact ih
-  | extDefaultR _ ih => exact ih
-  | extDefault _ _ _ ih => exact ih
   | seqStep _ ih => exact ih
   | seqTerm _ _ ih => exact ih
   | muUnfold _ ih => exact ih

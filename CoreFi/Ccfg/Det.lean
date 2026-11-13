@@ -13,8 +13,7 @@ steps from one state with the same event are the same step (`Ccfg.det`).
 The flattening of a body whose choices are well-formed (Wf3, `choicesWf`)
 satisfies `Ccfg.Det` (`toCcfg_det`): the head edges of a choice correspond one
 to one to its collected branches (`flatten_heads`), so `branchesDisjoint`
-transfers, and every start edge of the `default` arm carries the negated
-branch guards, so it is exclusive with every branch. This is what the paper
+transfers. This is what the paper
 calls Wf3 on the Ccfg, one traversal per location, and it is what the checker
 tests.
 -/
@@ -217,7 +216,7 @@ theorem Proc.flatten_heads (env : LoopEnv) :
       exact List.rel_append (Proc.flatten_heads env ρ₁ h.1 ℓᵢ ℓₒ g n hi)
         (Proc.flatten_heads env ρ₂ h.2 ℓᵢ ℓₒ g _ (lt_of_lt_of_le hi (Proc.flatten_le env ρ₁ _ _ _ _)))
   | .skip, h, _, _, _, _, _ | .rvar _, h, _, _, _, _, _ | .seq _ _, h, _, _, _, _, _
-  | .mu _ _, h, _, _, _, _, _ | .extChoiceDefault _ _ _, h, _, _, _, _, _ => h.elim
+  | .mu _ _, h, _, _, _, _, _ => h.elim
 
 /-- Wf3's disjointness makes the head edges of a choice pairwise exclusive. -/
 theorem heads_excl {g : Option BExpr} {heads : List Edge} {bs : List (BExpr × Proc)}
@@ -228,18 +227,6 @@ theorem heads_excl {g : Option BExpr} {heads : List Edge} {bs : List (BExpr × P
   have hsame : evtHead p.2 = evtHead p'.2 := by rw [← hh, ← hh', heq]
   exact hs hsame σ γ ⟨((hg σ γ).mp hge).2, ((hg' σ γ).mp hge').2⟩
 
-/-- An edge whose guard implies the negated branch guards, as every start
-    edge of the `default` arm does, is exclusive with every branch edge. -/
-theorem head_excl_default {g : Option BExpr} {e : Edge} {p : BExpr × Proc} {bs : List (BExpr × Proc)}
-    (h : HeadOf g e p) (hp : p ∈ bs) {g' : Option BExpr}
-    (hg' : ∀ σ γ, guardHolds σ γ g' → (defaultGuard bs).eval σ γ = true) {evt : Option Evt} {t : ℕ}
-    {src : ℕ} : edgeExcl e ⟨src, g', evt, t⟩ := by
-  intro σ γ hge hgd
-  exfalso
-  have hall := (defaultGuard_eval_iff bs).mp (hg' σ γ hgd)
-  have := ((h.2 σ γ).mp hge).2
-  rw [hall p hp] at this
-  cases this
 
 /-- A filtered list with all sources elsewhere is empty. -/
 theorem filter_src_eq_nil_of_range {es : List Edge} {ℓᵢ a b ℓ : ℕ}
@@ -318,54 +305,6 @@ theorem Proc.flatten_det (ρ : Proc) :
       · rw [filter_src_eq_nil_of_range (Proc.flatten_src env ρ₁ _ _ _ _) hℓi (Or.inr (by omega)),
           List.nil_append]
         exact ih₂ env ℓᵢ ℓₒ g _ (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inr hb.2) ℓ (fun h => (hℓi h).elim)
-  | extChoiceDefault ρ₁ ρ₂ ρ_d ih₁ ih₂ ih_d =>
-    intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
-    have hwf' : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.elim id (fun h => h.elim)
-    obtain ⟨hb₁, hb₂, hdisj, hwd⟩ := hwf'
-    have h12 := Proc.flatten_le env ρ₁ ℓᵢ ℓₒ g n
-    have h23 := Proc.flatten_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2
-    have h3d := Proc.flatten_le env ρ_d ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂))) (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).2
-    have hheads := List.rel_append (Proc.flatten_heads env ρ₁ hb₁ ℓᵢ ℓₒ g n hi)
-      (Proc.flatten_heads env ρ₂ hb₂ ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2 (by omega))
-    -- the branches, at the start location
-    have hbr : ((ρ₁.flatten env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓᵢ) ++
-        (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).1.filter (fun e => e.src = ℓᵢ)).Pairwise
-          edgeExcl := heads_excl hheads hdisj
-    -- the arm's start edges carry the negated guards: exclusive with every branch
-    have hfall : ∀ e ∈ (ρ₁.flatten env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓᵢ) ++
-          (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).1.filter (fun e => e.src = ℓᵢ),
-        ∀ e' ∈ (ρ_d.flatten env ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂))) (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).2).1.filter (fun e => e.src = ℓᵢ),
-          edgeExcl e e' := by
-      intro e he e' he'
-      obtain ⟨p, hp, hr⟩ := forall₂_mem_left hheads e he
-      obtain ⟨he'', hsrc⟩ := List.mem_filter.mp he'
-      have hg' := Proc.flatten_head_guard env ρ_d ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂))) (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).2 (by omega) e' he''
-        (by simpa using hsrc)
-      obtain ⟨src, g', evt, t⟩ := e'
-      exact head_excl_default hr hp (fun σ γ h => ((guardHolds_pendGuard g _).mp (hg' σ γ h)).2)
-    simp only [Proc.flatten, List.filter_append]
-    by_cases hℓi : ℓ = ℓᵢ
-    · subst hℓi
-      rw [List.pairwise_append]
-      exact ⟨hbr, ih_d env ℓ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
-        (ρ₂.flatten env ℓ ℓₒ g (ρ₁.flatten env ℓ ℓₒ g n).2).2 (by omega) (by omega)
-        (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwd) ℓ (fun _ => hwd), hfall⟩
-    · by_cases hlt : ℓ < (ρ₁.flatten env ℓᵢ ℓₒ g n).2
-      · rw [filter_src_eq_nil_of_range (Proc.flatten_src env ρ₂ _ _ _ _) hℓi (Or.inl hlt),
-          filter_src_eq_nil_of_range (Proc.flatten_src env ρ_d _ _ _ _) hℓi (Or.inl (by omega)),
-          List.append_nil, List.append_nil]
-        exact ih₁ env ℓᵢ ℓₒ g n hi ho henv (Or.inr hb₁) ℓ (fun h => (hℓi h).elim)
-      · by_cases hlt₂ : ℓ < (ρ₂.flatten env ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2).2
-        · rw [filter_src_eq_nil_of_range (Proc.flatten_src env ρ₁ _ _ _ _) hℓi (Or.inr (by omega)),
-            filter_src_eq_nil_of_range (Proc.flatten_src env ρ_d _ _ _ _) hℓi (Or.inl hlt₂),
-            List.nil_append, List.append_nil]
-          exact ih₂ env ℓᵢ ℓₒ g _ (by omega) (by omega)
-            (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inr hb₂) ℓ (fun h => (hℓi h).elim)
-        · rw [filter_src_eq_nil_of_range (Proc.flatten_src env ρ₁ _ _ _ _) hℓi (Or.inr (by omega)),
-            filter_src_eq_nil_of_range (Proc.flatten_src env ρ₂ _ _ _ _) hℓi (Or.inr (by omega)),
-            List.nil_append, List.nil_append]
-          exact ih_d env ℓᵢ ℓₒ _ _ (by omega) (by omega)
-            (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwd) ℓ (fun h => (hℓi h).elim)
   | seq ρ₁ ρ₂ ih₁ ih₂ =>
     intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
     have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)

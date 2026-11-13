@@ -118,9 +118,6 @@ theorem localTr_send_queue {s : LocalState} {v : Val}
   | evtRecv _ => simp [LocalLabel.base] at hl
   | extL _ ih => exact ih hl hq
   | extR _ ih => exact ih hl hq
-  | extDefaultL _ ih => exact ih hl hq
-  | extDefaultR _ ih => exact ih hl hq
-  | extDefault _ _ _ ih => exact ih hl hq
   | seqStep _ ih => exact ih hl hq
   | seqTerm _ _ ih => exact ih hl hq
   | muUnfold _ ih => exact ih hl hq
@@ -143,9 +140,6 @@ theorem localTr_recv_queue {s : LocalState} {v : Val}
   | evtLoss _ _ => simp [LocalLabel.base] at hl
   | extL _ ih => exact ih hl hq
   | extR _ ih => exact ih hl hq
-  | extDefaultL _ ih => exact ih hl hq
-  | extDefaultR _ ih => exact ih hl hq
-  | extDefault _ _ _ ih => exact ih hl hq
   | seqStep _ ih => exact ih hl hq
   | seqTerm _ _ ih => exact ih hl hq
   | muUnfold _ ih => exact ih hl hq

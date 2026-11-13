@@ -61,13 +61,6 @@ theorem mentions_substProc {P : Evt → Prop} {x : Var} {A : Proc} :
       rcases h with h | h
       · exact (mentions_substProc ρ₁ h).imp_right Or.inl
       · exact (mentions_substProc ρ₂ h).imp_right Or.inr
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, h => by
-      rw [substProc, mentions] at h
-      rw [mentions]
-      rcases h with h | h | h
-      · exact (mentions_substProc ρ₁ h).imp_right Or.inl
-      · exact (mentions_substProc ρ₂ h).imp_right (Or.inr ∘ Or.inl)
-      · exact (mentions_substProc ρ_d h).imp_right (Or.inr ∘ Or.inr)
   | .mu y ρ, h => by
       rw [substProc] at h
       by_cases hxy : x == y
@@ -90,11 +83,6 @@ theorem localTr_mentions_back {env : FnEnv} {N : ChanId → ℕ} {P : Evt → Pr
   | guardT _ _ ih => exact fun hc => by rw [mentions]; exact ih hc
   | extL _ ih => exact fun hc => by rw [mentions]; exact Or.inl (ih hc)
   | extR _ ih => exact fun hc => by rw [mentions]; exact Or.inr (ih hc)
-  | extDefaultL _ ih => exact fun hc => by rw [mentions]; exact Or.inl (ih hc)
-  | extDefaultR _ ih =>
-      exact fun hc => by rw [mentions]; exact Or.inr (Or.inl (ih hc))
-  | extDefault _ _ _ ih =>
-      exact fun hc => by rw [mentions]; exact Or.inr (Or.inr (ih hc))
   | seqStep _ ih =>
       intro hc
       rw [mentions] at hc
@@ -133,15 +121,6 @@ theorem localWf_sendOffer {env : FnEnv} {N : ChanId → ℕ}
   | extR _ ih =>
       intro hc hg hm hw
       exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2)))
-  | extDefaultL _ ih =>
-      intro hc hg hm hw
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.elim)))
-  | extDefaultR _ ih =>
-      intro hc hg hm hw
-      exact ih hc.2.1 hg.2.1 hm.2.1 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.elim)))
-  | extDefault _ _ _ ih =>
-      intro hc hg hm hw
-      exact ih hc.2.2 hg.2.2 hm.2.2 (Or.inl (hw.elim (fun h => h.2.2.2) (fun h => h.elim)))
   | seqStep _ ih =>
       intro hc hg hm hw
       have hw' := hw.elim id (fun h => h.elim)
@@ -180,15 +159,6 @@ theorem localWf_recvOffer {env : FnEnv} {N : ChanId → ℕ}
   | extR _ ih =>
       intro hc hg hm hw
       exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2)))
-  | extDefaultL _ ih =>
-      intro hc hg hm hw
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.elim)))
-  | extDefaultR _ ih =>
-      intro hc hg hm hw
-      exact ih hc.2.1 hg.2.1 hm.2.1 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.elim)))
-  | extDefault _ _ _ ih =>
-      intro hc hg hm hw
-      exact ih hc.2.2 hg.2.2 hm.2.2 (Or.inl (hw.elim (fun h => h.2.2.2) (fun h => h.elim)))
   | seqStep _ ih =>
       intro hc hg hm hw
       have hw' := hw.elim id (fun h => h.elim)
@@ -229,9 +199,6 @@ theorem sendOffer_mentions_back {env : FnEnv} {N : ChanId → ℕ} {P : Evt → 
   | guardT _ _ ih => exact fun hc => ih hc
   | extL _ ih => exact fun hc => Or.inl (ih hc)
   | extR _ ih => exact fun hc => Or.inr (ih hc)
-  | extDefaultL _ ih => exact fun hc => Or.inl (ih hc)
-  | extDefaultR _ ih => exact fun hc => Or.inr (Or.inl (ih hc))
-  | extDefault _ _ _ ih => exact fun hc => Or.inr (Or.inr (ih hc))
   | seqStep _ ih =>
       intro hc
       rw [mentions] at hc
@@ -253,9 +220,6 @@ theorem recvOffer_mentions_back {env : FnEnv} {N : ChanId → ℕ} {P : Evt → 
   | guardT _ _ ih => exact fun hc => ih hc
   | extL _ ih => exact fun hc => Or.inl (ih hc)
   | extR _ ih => exact fun hc => Or.inr (ih hc)
-  | extDefaultL _ ih => exact fun hc => Or.inl (ih hc)
-  | extDefaultR _ ih => exact fun hc => Or.inr (Or.inl (ih hc))
-  | extDefault _ _ _ ih => exact fun hc => Or.inr (Or.inr (ih hc))
   | seqStep _ ih =>
       intro hc
       rw [mentions] at hc

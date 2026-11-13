@@ -85,7 +85,7 @@ theorem localTr_sendsIn_cases {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalSt
     exact .inl ⟨by simp [sendsIn, LocalLabel.base, hq, hfull], .inl rfl⟩
   | @evtRecv c x k σ γ v q' hq => exact .inl ⟨rfl, .inr ⟨c, v, q', hq, rfl⟩⟩
   | guardT _ _ ih => rw [gmerge_base]; exact ih
-  | extL _ ih | extR _ ih | extDefaultL _ ih | extDefaultR _ ih | extDefault _ _ _ ih
+  | extL _ ih | extR _ ih
   | seqStep _ ih | seqTerm _ _ ih | muUnfold _ ih => exact ih
 
 /-- A send that goes in leaves a value in the buffer. -/
