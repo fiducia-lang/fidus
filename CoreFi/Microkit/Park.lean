@@ -1,4 +1,5 @@
 import CoreFi.Metatheory.DeadlockFree
+import CoreFi.Microkit.Notify
 
 /-!
 # MK-Park and MK-Wake: the glts with MicroKit's notifications
@@ -9,8 +10,8 @@ a notification is delivered. This is the glts with that.
 
 **The state** is a `GlobalState`, and per PD `awake` (it runs; `false` when it
 has returned to the kernel), per channel `signalled` (`false`: the receiver
-requests a signal) and `pend` (MicroKit's pending notification). The names
-are those of `Ring/Ends.lean`, which are sDDF's.
+requests a signal) and `pend` (MicroKit's pending notification): the
+notification state of `Notify.lean`, with what a send does to it.
 
 | Rule | Step | What it does |
 |---|---|---|
@@ -51,10 +52,6 @@ inductive ParkLabel : Type where
 
 instance : HasTau ParkLabel := ⟨.τ⟩
 
-/-- The buffer of `c` holds a value. -/
-def hasValue (Γ : ChanState) (c : ChanId) : Prop :=
-  ∃ v q', Γ.lookup c = some (v :: q')
-
 /-- PD `p` has no local step enabled. -/
 def GlobalState.quiet (prog : Program) (gs : GlobalState) (p : PDId) : Prop :=
   ¬ canStep prog.capacity (gs.store p) gs.chan (gs.invocation prog p)
@@ -62,24 +59,6 @@ def GlobalState.quiet (prog : Program) (gs : GlobalState) (p : PDId) : Prop :=
 /-- PD `p` offers a receive on `c` at its frontier. -/
 def GlobalState.waits (prog : Program) (gs : GlobalState) (p : PDId) (c : ChanId) : Prop :=
   waitsOn prog.capacity (gs.store p) gs.chan (gs.invocation prog p) c
-
-/-- The channel an event sends into, when there is room (Send, not Loss). -/
-def sendsIn (N : ChanId → ℕ) (Γ : ChanState) : PrimEvent → Option ChanId
-  | .send c _ =>
-    match Γ.lookup c with
-    | some q => if q.length < N c then some c else none
-    | none => none
-  | _ => none
-
-/-- The signal word after a step: a send that went in on `c` has set it
-    (`net_require_signal`, `net_cancel_signal`). -/
-def signalledAfter (signalled : ChanId → Bool) (sent : Option ChanId) (c : ChanId) : Bool :=
-  signalled c || decide (sent = some c)
-
-/-- The pending notifications after a step: a send that went in on `c`
-    notifies if a signal was requested. -/
-def pendAfter (signalled pend : ChanId → Bool) (sent : Option ChanId) (c : ChanId) : Bool :=
-  pend c || (decide (sent = some c) && !signalled c)
 
 /-- The glts with MicroKit's notifications. -/
 inductive ParkTr (prog : Program) (env : FnEnv) : ParkState → ParkLabel → ParkState → Prop where
@@ -125,12 +104,6 @@ theorem ParkTr.forget {prog : Program} {env : FnEnv} {m m' : ParkState} {μ : Pa
   | ileave _ h => exact .inl ⟨_, rfl, .of_invocation hcalls h⟩
   | park => exact .inr ⟨rfl, rfl⟩
   | wake => exact .inr ⟨rfl, rfl⟩
-
-/-- The buffer of `c` holds a value, as a Boolean. -/
-def chanReady (Γ : ChanState) (c : ChanId) : Bool :=
-  match Γ.lookup c with
-  | some (_ :: _) => true
-  | _ => false
 
 /-- **The machine after the boot.** Every PD is parked. A zeroed ring
     requests a signal, so a constructor's first send into a channel notifies:
