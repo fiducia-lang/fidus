@@ -365,7 +365,7 @@ def Proc.toCcfg (ρ : Proc) : Ccfg :=
   { init := 0, exits := {1}, edges := r.1 }
 
 /-- MicroKit's two entry points as graphs, one invocation each. Re-invoking
-    `notified` (MK-Restart, `GlobalState.invocation`), and running `init`
+    `notified` (HandlerLoop, `GlobalState.invocation`), and running `init`
     once before it, are the scheduler's: the glts composes the two graphs. -/
 def Orchestration.notifiedCcfg (d : Orchestration) : Ccfg := d.notifiedBody.toCcfg
 

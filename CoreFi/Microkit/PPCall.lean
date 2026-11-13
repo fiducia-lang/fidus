@@ -14,7 +14,7 @@ its callee. So the configuration records, per PD, the calls its thread is in
 
 * `runner`, `runState`: what PD `p`'s thread runs. In a call, the innermost
   frame's residual, on the callee's store; in no call, `p`'s own invocation
-  (MK-Restart).
+  (HandlerLoop).
 * `runs`: the thread may run. In a call it always may; in none, only while
   its PD serves no call.
 * `returned` (`Scheduler.lean`): a run is over when its residual has

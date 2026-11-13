@@ -19,7 +19,7 @@ about `notified` and the channels are fields of `WellFormed`
   its head and nowhere else (`recvAtHead`), so an invocation takes its
   message and runs to its end without waiting for another. The scheduler
   invokes it afresh, for the next message, once that run is over
-  (MK-Restart, `Scheduler.lean`).
+  (HandlerLoop, `Scheduler.lean`).
 * `protected` answers a protected procedure call: a send on a sync channel
   invokes the receiver's `protected`, and the sender waits until it returns
   (`Microkit/PPCall.lean`). Its body is `Skip`, or receive-headed with no

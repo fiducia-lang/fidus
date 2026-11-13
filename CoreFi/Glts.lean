@@ -12,7 +12,7 @@ Composition, Table tab:sos-compose).
 
 The global configuration `⟨ (ρ_p, σ_p)_p , Γ ⟩` and the write-back of a step's
 result are in `GlobalState.lean`. Two things the rules read are MicroKit's:
-the invocation a PD is in and when a run is over (MK-Restart,
+the invocation a PD is in and when a run is over (HandlerLoop,
 `Microkit/Scheduler.lean`), and what a PD's thread runs when a send on a
 sync channel is a protected procedure call (`Microkit/PPCall.lean`).
 
@@ -129,7 +129,7 @@ inductive GlobalTr (prog : Program) (env : FnEnv) :
       against the current `Γ`; the result is written back, the guard is
       erased from the label and a computation event is qualified by the PD
       whose code ran. With the invocation of a PD in its event loop being
-      a fresh body, this is also MK-Restart. -/
+      a fresh body, this is also HandlerLoop. -/
   | ileave {p : PDId} {l : LocalLabel} {sp' : LocalState} {gs : GlobalState}
       (hruns : gs.runs p)
       (h : LocalTr env prog.capacity (gs.runState prog p) l sp') :
