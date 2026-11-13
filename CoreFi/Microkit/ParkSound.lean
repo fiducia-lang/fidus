@@ -19,60 +19,6 @@ namespace CoreFi
 open Cslib
 
 -- ───────────────────────────────────────────────────────────────────
--- A local step and the buffers
--- ───────────────────────────────────────────────────────────────────
-
-/-- How a local step changes the buffers, by whether it is a send that goes
-    in. -/
-theorem localTr_sendsIn_cases {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
-    (h : LocalTr env N s l s') :
-    (sendsIn N s.view l.base = none ∧
-      (s'.view = s.view ∨
-        ∃ c v q', s.view.lookup c = some (v :: q') ∧ s'.view = s.view.insert c q')) ∨
-    (∃ c v q, sendsIn N s.view l.base = some c ∧ s.view.lookup c = some q ∧
-      s'.view = s.view.insert c (q ++ [v])) := by
-  induction h with
-  | divStep => exact .inl ⟨rfl, .inl rfl⟩
-  | evtComp => exact .inl ⟨rfl, .inl rfl⟩
-  | @evtSend c e k σ γ q hq hlt =>
-    exact .inr ⟨c, e.eval σ γ, q, by simp [sendsIn, LocalLabel.base, hq, hlt], hq, rfl⟩
-  | @evtLoss c e k σ γ q hq hfull =>
-    exact .inl ⟨by simp [sendsIn, LocalLabel.base, hq, hfull], .inl rfl⟩
-  | @evtRecv c x k σ γ v q' hq => exact .inl ⟨rfl, .inr ⟨c, v, q', hq, rfl⟩⟩
-  | guardT _ _ ih => rw [gmerge_base]; exact ih
-  | extL _ ih | extR _ ih | extDefaultL _ ih | extDefaultR _ ih | extDefault _ _ _ ih
-  | seqStep _ ih | seqTerm _ _ ih | muUnfold _ ih => exact ih
-
-/-- A send that goes in leaves a value in the buffer. -/
-theorem localTr_sendsIn_hasValue {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState}
-    {l : LocalLabel} {c : ChanId} (h : LocalTr env N s l s')
-    (hin : sendsIn N s.view l.base = some c) : hasValue s'.view c := by
-  rcases localTr_sendsIn_cases h with ⟨hnone, _⟩ | ⟨c₀, v, q, hsome, _, hview⟩
-  · rw [hnone] at hin; cases hin
-  · obtain rfl : c₀ = c := Option.some.inj (hsome.symm.trans hin)
-    rw [hview]
-    cases q <;> simp [hasValue]
-
-/-- A buffer gets its first value only by a send that goes in. -/
-theorem localTr_fills {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
-    {c : ChanId} (h : LocalTr env N s l s') (hno : ¬ hasValue s.view c)
-    (hyes : hasValue s'.view c) : sendsIn N s.view l.base = some c := by
-  have keep : ∀ {c₀ : ChanId} {q : List Val}, c ≠ c₀ → s'.view = s.view.insert c₀ q → False :=
-    fun hc hview => by
-      rw [hview] at hyes
-      obtain ⟨v, q', h'⟩ := hyes
-      exact hno ⟨v, q', by rwa [Finmap.lookup_insert_of_ne _ hc] at h'⟩
-  rcases localTr_sendsIn_cases h with ⟨_, hview | ⟨c₀, v, q', hq, hview⟩⟩ |
-    ⟨c₀, v, q, hsome, _, hview⟩
-  · rw [hview] at hyes; exact absurd hyes hno
-  · by_cases hc : c = c₀
-    · subst hc; exact absurd ⟨v, q', hq⟩ hno
-    · exact (keep hc hview).elim
-  · by_cases hc : c = c₀
-    · subst hc; exact hsome
-    · exact (keep hc hview).elim
-
--- ───────────────────────────────────────────────────────────────────
 -- What a PD's enabledness reads
 -- ───────────────────────────────────────────────────────────────────
 
@@ -127,10 +73,6 @@ theorem NoLostWakeup.wake {prog : Program} {env : FnEnv} {m : ParkState} {p : PD
   rcases inv p hpark with ⟨c, ch, hpend, hch, hrecv⟩ | ⟨hq, _⟩
   · exact ⟨_, .wake hpark hpend hch hrecv, by simp, rfl⟩
   · exact absurd hq hcan
-
-theorem chanReady_iff {Γ : ChanState} {c : ChanId} : chanReady Γ c = true ↔ hasValue Γ c := by
-  unfold chanReady hasValue
-  rcases Γ.lookup c with _ | (_ | ⟨v, q⟩) <;> simp
 
 /-- **No wake-up is lost at the boot**, when a PD that can step has a value
     on a channel it waits on (`value_of_skip`) and waits only on channels it
