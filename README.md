@@ -43,8 +43,8 @@ own notions; `GlobalTr MicroKit` is the global LTS on MicroKit.
   completion.
 - **The scheduler** (`Scheduler`): HandlerLoop (after libmicrokit's
   `handler_loop`, MicroKit's `HandlerLoop`) invokes `notified` once per
-  message, and a run that is over stays over; MK-Init, the boot, runs the
-  constructors in priority order from empty buffers; MK-Park and MK-Wake
+  message, and a run that is over stays over; Init, the boot, runs the
+  constructors in priority order from empty buffers; Park and Wake
   park and wake PDs on notifications. What is proved of the boot is in
   `BootSound`.
 - **The protected procedure call** (`PPCall`, MicroKit's `Rendezvous`): the

@@ -4,15 +4,15 @@ public import CoreFi.Metatheory.DeadlockFree
 public import CoreFi.Metatheory.DeterminismGlobal
 
 /-!
-# The boot is sound: what is proved of MK-Init
+# The boot is sound: what is proved of Init
 
-The boot (MK-Init, `Scheduler.lean`) is sound as the start of the system: the
+The boot (Init, `Scheduler.lean`) is sound as the start of the system: the
 configuration it reaches satisfies the invariants (`Boot.invariants`), so
 deadlock freedom and determinism hold from it (`deadlock_freedom_boot`,
 `determinism_boot`).
 
 The paper's `G₀` is the configuration reached once every `init()` has run
-(def:global-lts). It is defined rather than assumed (MK-Init, `Scheduler.lean`):
+(def:global-lts). It is defined rather than assumed (Init, `Scheduler.lean`):
 `Boot prog env gs₀`
 runs each declared PD's constructor, in priority order, from the empty store
 over the buffers the previous constructors left, starting from empty buffers

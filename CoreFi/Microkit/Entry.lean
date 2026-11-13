@@ -14,7 +14,7 @@ about `notified` and the channels are fields of `WellFormed`
 * `init` runs once at boot, before any notification, so it never receives;
   no PD is in `notified` to meet it, so it never synchronises; and it
   returns, so it is straight-line (`Proc.straight`): no recursion, no Ω.
-  The constructors define the initial configuration (MK-Init, `Scheduler.lean`).
+  The constructors define the initial configuration (Init, `Scheduler.lean`).
 * `notified` is the kernel's dispatch for a message: its body receives at
   its head and nowhere else (`recvAtHead`), so an invocation takes its
   message and runs to its end without waiting for another. The scheduler

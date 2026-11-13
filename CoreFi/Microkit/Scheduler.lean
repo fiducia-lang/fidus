@@ -8,7 +8,7 @@ public import Cslib.Foundations.Semantics.LTS.HasTau
 public import Mathlib.Data.List.Sort
 
 /-!
-# MicroKit's scheduler: HandlerLoop, MK-Init, MK-Park and MK-Wake
+# MicroKit's scheduler: HandlerLoop, Init, Park and Wake
 
 MicroKit's scheduling rules, as definitions: the handler loop, which the
 glts reads through its `HandlerLoop` interface (MicroKit's implementation is
@@ -36,7 +36,7 @@ so a later change of the store or of a buffer cannot bring a finished run
 back. The same holds of a `protected` run after a rendezvous
 (`PPCall.lean`). Initially every PD is in its event loop.
 
-## MK-Init
+## Init
 
 `Boot prog env gs₀` runs each declared PD's constructor, in priority order
 (`bootOrder`), from the empty store over the buffers the previous
@@ -44,7 +44,7 @@ constructors left, starting from empty buffers (`emptyBuffers`); the result
 parks every PD (`initGlobalState`). A constructor run (`InitRun`) is an llts
 run of `init` to a terminated residual.
 
-## MK-Park and MK-Wake
+## Park and Wake
 
 The glts lets a quiet PD step as soon as a receive at its frontier has a
 value. On MicroKit a PD that has returned to the kernel steps again only when
@@ -58,8 +58,8 @@ notification state of `Notify.lean`, with what a send does to it.
 | Rule | Step | What it does |
 |---|---|---|
 | Ileave | the glts's | for a PD that is awake; a send that goes in sets `signalled`, and raises `pend` if a signal was requested; a run that is over is recorded, as in the glts (`settle`) |
-| **MK-Park** | `τ` | an awake PD with no step enabled returns to the kernel, and requests a signal on every channel it waits on |
-| **MK-Wake** | `τ` | a parked PD with a notification pending on a channel it is the receiver of runs again; the notification is cleared |
+| **Park** | `τ` | an awake PD with no step enabled returns to the kernel, and requests a signal on every channel it waits on |
+| **Wake** | `τ` | a parked PD with a notification pending on a channel it is the receiver of runs again; the notification is cleared |
 
 Which PD runs next is not decided: the steps interleave freely, as in the
 glts. `ParkTr.forget`: without the three fields, a visible step is a step of
@@ -182,7 +182,7 @@ noncomputable instance : HandlerLoop MicroKit where
     gs.runState MicroKit prog p = gs.invocationState prog p := rfl
 
 -- ───────────────────────────────────────────────────────────────────
--- MK-Init: the boot
+-- Init: the boot
 -- ───────────────────────────────────────────────────────────────────
 
 /-- Every async channel holds `[]`; nothing else is in the domain. -/
@@ -213,7 +213,7 @@ instance (prog : Program) : IsTrans PDId (bootLE prog) := ⟨fun _ _ _ h₁ h₂
 noncomputable def bootOrder (prog : Program) : List PDId :=
   prog.pds.toList.insertionSort (bootLE prog)
 
-/-- **MK-Init.** The constructors of `ps` run in order, each from the empty
+/-- **Init.** The constructors of `ps` run in order, each from the empty
     store over the buffers the previous ones left; when all have run, every
     PD is parked over its constructor's store (`initGlobalState`). -/
 inductive BootFrom (prog : Program) (env : FnEnv) :
@@ -232,7 +232,7 @@ def Boot (prog : Program) (env : FnEnv) (gs₀ : GlobalState) : Prop :=
   BootFrom prog env (bootOrder prog) (fun _ => LocalStore.empty) (emptyBuffers prog) gs₀
 
 -- ───────────────────────────────────────────────────────────────────
--- MK-Park and MK-Wake: the machine with notifications
+-- Park and Wake: the machine with notifications
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The glts's configuration with MicroKit's notification state. -/
@@ -272,7 +272,7 @@ inductive ParkTr (prog : Program) (env : FnEnv) : ParkState → ParkLabel → Pa
           gs := (m.gs.setLocalFrom p sp').settle prog
           signalled := signalledAfter m.signalled (sendsIn prog.capacity m.gs.chan l.base)
           pend := pendAfter m.signalled m.pend (sendsIn prog.capacity m.gs.chan l.base) }
-  /-- **MK-Park.** An awake PD with no step enabled returns to the kernel,
+  /-- **Park.** An awake PD with no step enabled returns to the kernel,
       and requests a signal on every channel it waits on
       (`net_request_signal`). -/
   | park {m : ParkState} {p : PDId} {signalled' : ChanId → Bool}
@@ -282,7 +282,7 @@ inductive ParkTr (prog : Program) (env : FnEnv) : ParkState → ParkLabel → Pa
       (hkeep : ∀ c, ¬ m.gs.waits prog p c → signalled' c = m.signalled c) :
       ParkTr prog env m .τ
         { m with awake := Function.update m.awake p false, signalled := signalled' }
-  /-- **MK-Wake.** A parked PD with a notification pending on a channel it is
+  /-- **Wake.** A parked PD with a notification pending on a channel it is
       the receiver of runs again; the notification is cleared. -/
   | wake {m : ParkState} {p : PDId} {c : ChanId} {ch : Chan}
       (hawake : m.awake p = false) (hpend : m.pend c = true)
