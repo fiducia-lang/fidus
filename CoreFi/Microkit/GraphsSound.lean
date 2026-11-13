@@ -20,10 +20,9 @@ First, each entry point on its own: the graph of a `notified` or a
 (`notifiedCcfg_correct`, `protectedCcfg_correct`, from
 `invocation_isBisimulation`), and deterministic per event under Wf3
 (`notifiedCcfg_det`). From the program, the bundle `FlattenWf` follows from
-`WellFormed` (`flattenWf_of_wellFormed`) and the buffers are within capacity
-by the buffer invariant, so the correspondence holds at a parked PD of any
-reachable configuration (`parked_invocation_correct`) and at the boot
-(`boot_invocation_correct`).
+`WellFormed` (`flattenWf_of_wellFormed`), so the correspondence holds at a
+parked PD of any configuration (`parked_invocation_correct`), the boot among
+them (`boot_invocation_correct`).
 
 The relation (`SysRel`): the same stores and channels, the buffer invariant,
 and for every PD either both sides in its event loop (`Skip`, `idle`), or a
@@ -53,23 +52,21 @@ variable {prog : Program} {env : FnEnv}
     invocation and the head. -/
 theorem Orchestration.notifiedCcfg_correct (d : Orchestration) (envF : FnEnv) (N : ChanId → ℕ)
     {σ : LocalStore} {γ : ChanView}
-    (hwf : FlattenWf d.notifiedBody)
-    (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c) :
+    (hwf : FlattenWf d.notifiedBody) :
     LTS.IsBisimulation (localEventLTS envF N) (d.notifiedCcfg.eventLTS envF N)
-        (IRel d.notifiedBody N) ∧
-      IRel d.notifiedBody N ⟨d.notifiedBody, σ, γ⟩ ⟨d.notifiedCcfg.init, σ, γ⟩ :=
-  ⟨invocation_isBisimulation _ _ _, IRel.init hwf hcap⟩
+        (IRel d.notifiedBody) ∧
+      IRel d.notifiedBody ⟨d.notifiedBody, σ, γ⟩ ⟨d.notifiedCcfg.init, σ, γ⟩ :=
+  ⟨invocation_isBisimulation _ _ _, IRel.init hwf⟩
 
 /-- A PD's protected body and its `protected` graph are bisimilar from a fresh
     run and the head. -/
 theorem Orchestration.protectedCcfg_correct (d : Orchestration) (envF : FnEnv) (N : ChanId → ℕ)
     {σ : LocalStore} {γ : ChanView}
-    (hwf : FlattenWf d.protectedBody)
-    (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c) :
+    (hwf : FlattenWf d.protectedBody) :
     LTS.IsBisimulation (localEventLTS envF N) (d.protectedCcfg.eventLTS envF N)
-        (IRel d.protectedBody N) ∧
-      IRel d.protectedBody N ⟨d.protectedBody, σ, γ⟩ ⟨d.protectedCcfg.init, σ, γ⟩ :=
-  ⟨invocation_isBisimulation _ _ _, IRel.init hwf hcap⟩
+        (IRel d.protectedBody) ∧
+      IRel d.protectedBody ⟨d.protectedBody, σ, γ⟩ ⟨d.protectedCcfg.init, σ, γ⟩ :=
+  ⟨invocation_isBisimulation _ _ _, IRel.init hwf⟩
 
 /-- **Determinism of the notified graph** (paper thm:determinism on the Ccfg):
     under Wf3, two steps from one state with the same event are the same
@@ -94,13 +91,6 @@ theorem notifiedCcfg_det_of_wf3 {prog : Program} (hwf3 : Wf3 prog) {p : PDId} {d
 -- From the program: a parked PD, and the boot
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Buffers are within capacity in a view satisfying `GammaBufWf`. -/
-theorem hcap_of_gammaBufWf {prog : Program} {N : ChanId → ℕ} {Γ : ChanState}
-    (hΓ : GammaBufWf prog N Γ) : ∀ c q, Γ.lookup c = some q → q.length ≤ N c := by
-  intro c q hq
-  have := hΓ.2 c (hΓ.async_of_lookup hq)
-  simpa [ChanState.qlen, hq] using this
-
 /-- The bundle of a PD's body, from the program. -/
 theorem flattenWf_of_wellFormed {prog : Program} {p : PDId}
     {pd : Orchestration} (hwf : WellFormed prog)
@@ -110,34 +100,28 @@ theorem flattenWf_of_wellFormed {prog : Program} {p : PDId}
   choices := (hwf.wf3 p pd hd).2
 
 /-- The correspondence survives a change of Γ by the other PDs: the located
-    residual does not depend on the view, and buffers within capacity is
-    re-established from the buffer invariant. -/
-theorem IRel.env_change {prog : Program} {N : ChanId → ℕ} {body ρ : Proc} {σ : LocalStore}
-    {Γ Γ' : ChanState} {ℓ : ℕ} (h : IRel body N ⟨ρ, σ, Γ⟩ ⟨ℓ, σ, Γ⟩)
-    (hΓ' : GammaBufWf prog N Γ') :
-    IRel body N ⟨ρ, σ, Γ'⟩ ⟨ℓ, σ, Γ'⟩ := by
-  obtain ⟨-, -, hwf, -, E, L, hloc, hown⟩ := h
-  exact ⟨rfl, rfl, hwf, hcap_of_gammaBufWf hΓ', E, L, hloc, hown⟩
+    residual does not depend on the view. -/
+theorem IRel.env_change {body ρ : Proc} {σ : LocalStore} {Γ Γ' : ChanState} {ℓ : ℕ}
+    (h : IRel body ⟨ρ, σ, Γ⟩ ⟨ℓ, σ, Γ⟩) : IRel body ⟨ρ, σ, Γ'⟩ ⟨ℓ, σ, Γ'⟩ := by
+  obtain ⟨-, -, hwf, E, L, hloc, hown⟩ := h
+  exact ⟨rfl, rfl, hwf, E, L, hloc, hown⟩
 
 /-- **Flattening correctness, from the program.** In a well-formed system,
-    at any reachable configuration, a parked PD's invocation — the fresh body
+    at any configuration, a parked PD's invocation — the fresh body
     (HandlerLoop) — and the head of its `notified` graph are related by a
     bisimulation, over the PD's store and the shared Γ. -/
-theorem parked_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ gs : GlobalState}
+theorem parked_invocation_correct {prog : Program} {envF : FnEnv} {gs : GlobalState}
     {p : PDId} {pd : Orchestration} (hwf : WellFormed prog)
-    (hinv₀ : Invariants prog prog.capacity gs₀) (hreach : Reachable MicroKit prog envF gs₀ gs)
     (hd : prog.orchestrations.lookup p = some pd)
     (hparked : gs.proc p = .skip) :
     LTS.IsBisimulation (localEventLTS envF prog.capacity)
-        (pd.notifiedCcfg.eventLTS envF prog.capacity) (IRel pd.notifiedBody prog.capacity) ∧
-      IRel pd.notifiedBody prog.capacity (gs.invocationState prog p)
+        (pd.notifiedCcfg.eventLTS envF prog.capacity) (IRel pd.notifiedBody) ∧
+      IRel pd.notifiedBody (gs.invocationState prog p)
         ⟨pd.notifiedCcfg.init, gs.store p, gs.chan⟩ := by
-  have hΓ : GammaBufWf prog prog.capacity gs.chan := (invariants_reachable hinv₀ hreach).gamWf
   have hinv : gs.invocationState prog p = ⟨pd.notifiedBody, gs.store p, gs.chan⟩ := by
     rw [GlobalState.invocationState, gs.invocation_of_skip hparked, bodyOf_eq hd]
   rw [hinv]
   exact pd.notifiedCcfg_correct envF prog.capacity (flattenWf_of_wellFormed hwf hd)
-    (hcap_of_gammaBufWf hΓ)
 
 /-- At the booted configuration every PD is parked: each declared PD's first
     invocation and the head of its graph are related by a bisimulation. -/
@@ -145,11 +129,11 @@ theorem boot_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ : GlobalS
     {p : PDId} {pd : Orchestration} (hwf : WellFormed prog) (hboot : Boot prog envF gs₀)
     (hd : prog.orchestrations.lookup p = some pd) :
     LTS.IsBisimulation (localEventLTS envF prog.capacity)
-        (pd.notifiedCcfg.eventLTS envF prog.capacity) (IRel pd.notifiedBody prog.capacity) ∧
-      IRel pd.notifiedBody prog.capacity (gs₀.invocationState prog p)
+        (pd.notifiedCcfg.eventLTS envF prog.capacity) (IRel pd.notifiedBody) ∧
+      IRel pd.notifiedBody (gs₀.invocationState prog p)
         ⟨pd.notifiedCcfg.init, gs₀.store p, gs₀.chan⟩ := by
   obtain ⟨store, Γ₀, rfl⟩ := hboot.exists_init
-  exact parked_invocation_correct hwf hboot.invariants ⟨[], .refl⟩ hd rfl
+  exact parked_invocation_correct hwf hd rfl
 
 -- ───────────────────────────────────────────────────────────────────
 -- The bodies' bundles; a run's end on both sides
@@ -177,7 +161,7 @@ theorem flattenWf_entryBody (hwf : WellFormed prog) (p : PDId) :
 
 /-- A residual's run is over exactly when its location's is. -/
 theorem IRel.returned_iff {body : Proc} {N : ChanId → ℕ} {ρ : Proc} {σ : LocalStore}
-    {γ : ChanView} {ℓ : ℕ} (hR : IRel body N ⟨ρ, σ, γ⟩ ⟨ℓ, σ, γ⟩) :
+    {γ : ChanView} {ℓ : ℕ} (hR : IRel body ⟨ρ, σ, γ⟩ ⟨ℓ, σ, γ⟩) :
     returned N σ γ ρ ↔ Ccfg.Returned body.toCcfg ℓ σ γ :=
   or_congr hR.terminated_iff (exists_congr fun _ => hR.waitsOn_iff)
 
@@ -190,7 +174,7 @@ theorem IRel.returned_iff {body : Proc} {N : ChanId → ℕ} {ρ : Proc} {σ : L
 def PreRel (prog : Program) (gs : GlobalState) (gg : GraphState) (p : PDId) : Prop :=
   (gs.proc p = .skip ∧ gg.mode p = .idle) ∨
     ∃ e ℓ, gg.mode p = .run e ℓ ∧
-      IRel (entryBody prog p e) prog.capacity ⟨gs.proc p, gs.store p, gs.chan⟩
+      IRel (entryBody prog p e) ⟨gs.proc p, gs.store p, gs.chan⟩
         ⟨ℓ, gs.store p, gs.chan⟩
 
 /-- The relation before settling. -/
@@ -209,7 +193,7 @@ structure SysRel (prog : Program) (gs : GlobalState) (gg : GraphState) : Prop wh
   inv   : Invariants prog prog.capacity gs
   pds   : ∀ p, (gs.proc p = .skip ∧ gg.mode p = .idle) ∨
     ∃ e ℓ, gg.mode p = .run e ℓ ∧ gs.proc p ≠ .skip ∧
-      IRel (entryBody prog p e) prog.capacity ⟨gs.proc p, gs.store p, gs.chan⟩
+      IRel (entryBody prog p e) ⟨gs.proc p, gs.store p, gs.chan⟩
         ⟨ℓ, gs.store p, gs.chan⟩
 
 theorem SysRel.pre {gs : GlobalState} {gg : GraphState} (h : SysRel prog gs gg) :
@@ -217,16 +201,15 @@ theorem SysRel.pre {gs : GlobalState} {gg : GraphState} (h : SysRel prog gs gg) 
   ⟨h.store, h.chan, fun p => (h.pds p).imp id (fun ⟨e, ℓ, hm, _, hR⟩ => ⟨e, ℓ, hm, hR⟩)⟩
 
 /-- A fresh run of an entry point is related to the head of its graph. -/
-theorem SysRel.head (hwf : WellFormed prog) {gs : GlobalState} {gg : GraphState}
-    (h : SysRel prog gs gg) (p : PDId) (e : EntryPoint) :
-    IRel (entryBody prog p e) prog.capacity ⟨entryBody prog p e, gs.store p, gs.chan⟩
+theorem IRel.head (hwf : WellFormed prog) (gs : GlobalState) (p : PDId) (e : EntryPoint) :
+    IRel (entryBody prog p e) ⟨entryBody prog p e, gs.store p, gs.chan⟩
       ⟨0, gs.store p, gs.chan⟩ :=
-  IRel.init (flattenWf_entryBody hwf p e) (hcap_of_gammaBufWf h.inv.gamWf)
+  IRel.init (flattenWf_entryBody hwf p e)
 
 /-- What PD `p` runs, on both sides: the invocation and the graph's state. -/
 theorem SysRel.runState (hwf : WellFormed prog) {gs : GlobalState} {gg : GraphState}
     (h : SysRel prog gs gg) (p : PDId) :
-    IRel (entryBody prog p (gg.entry p)) prog.capacity (gs.runState MicroKit prog p)
+    IRel (entryBody prog p (gg.entry p)) (gs.runState MicroKit prog p)
       (gg.cstate p) := by
   rcases h.pds p with ⟨hs, hi⟩ | ⟨e, ℓ, hm, hne, hR⟩
   · have he : gg.entry p = .notified := by simp [GraphState.entry, hi]
@@ -234,7 +217,7 @@ theorem SysRel.runState (hwf : WellFormed prog) {gs : GlobalState} {gg : GraphSt
       simp [GraphState.cstate, GraphState.loc, hi, h.store, h.chan]
     rw [he, hc, GlobalState.runState_microkit, GlobalState.invocationState,
       GlobalState.invocation_of_skip hs]
-    exact h.head hwf p .notified
+    exact IRel.head hwf gs p .notified
   · have he : gg.entry p = e := by simp [GraphState.entry, hm]
     have hc : gg.cstate p = ⟨ℓ, gs.store p, gs.chan⟩ := by
       simp [GraphState.cstate, GraphState.loc, hm, h.store, h.chan]
@@ -246,8 +229,7 @@ theorem SysRel.runState (hwf : WellFormed prog) {gs : GlobalState} {gg : GraphSt
     others follow the change of the channels. -/
 theorem PreSys.update {gs : GlobalState} {gg : GraphState} (h : PreSys prog gs gg)
     {p : PDId} {e : EntryPoint} {sp' : LocalState} {c' : CcfgState}
-    (hR : IRel (entryBody prog p e) prog.capacity sp' c')
-    (hΓ : GammaBufWf prog prog.capacity sp'.view) :
+    (hR : IRel (entryBody prog p e) sp' c') :
     PreSys prog (gs.setLocalFrom p sp') (gg.setRun p e c') := by
   obtain ⟨ρ', σ', γ'⟩ := sp'
   obtain ⟨ℓ', σc, γc⟩ := c'
@@ -267,7 +249,7 @@ theorem PreSys.update {gs : GlobalState} {gg : GraphState} (h : PreSys prog gs g
     · rcases h.pds q with ⟨hs, hi⟩ | ⟨e', ℓ, hm, hRq⟩
       · exact Or.inl ⟨by simp [GlobalState.setLocalFrom, hq, hs], by simp [GraphState.setRun, hq, hi]⟩
       · refine Or.inr ⟨e', ℓ, by simp [GraphState.setRun, hq, hm], ?_⟩
-        simpa [GlobalState.setLocalFrom, hq] using hRq.env_change (Γ' := γ') hΓ
+        simpa [GlobalState.setLocalFrom, hq] using hRq.env_change (Γ' := γ')
 
 /-- **Settling on both sides**: the same runs are over. -/
 theorem PreSys.settle {gs : GlobalState} {gg : GraphState} (h : PreSys prog gs gg)
@@ -276,7 +258,7 @@ theorem PreSys.settle {gs : GlobalState} {gg : GraphState} (h : PreSys prog gs g
   refine ⟨h.store, h.chan, hinv, fun p => ?_⟩
   rcases h.pds p with ⟨hs, hi⟩ | ⟨e, ℓ, hm, hR⟩
   · exact Or.inl ⟨GlobalState.settle_proc_of_skip hs, by simp [GraphState.settle, hi]⟩
-  · have hiff := hR.returned_iff
+  · have hiff := hR.returned_iff (N := prog.capacity)
     by_cases hret : returned prog.capacity (gs.store p) gs.chan (gs.proc p)
     · have hg : Ccfg.Returned (entryBody prog p e).toCcfg ℓ (gg.store p) gg.chan := by
         rw [← h.store, ← h.chan]; exact hiff.mp hret
@@ -296,9 +278,9 @@ theorem PreSys.settle {gs : GlobalState} {gg : GraphState} (h : PreSys prog gs g
 /-- A receiver ready in the glts is ready on the graphs, and conversely. -/
 theorem SysRel.ready_iff (hwf : WellFormed prog) {gs : GlobalState} {gg : GraphState}
     (h : SysRel prog gs gg) (r : PDId) : gs.ready prog r ↔ gg.ready prog env r := by
-  have hR : IRel (bodyOf prog r) prog.capacity ⟨bodyOf prog r, gs.store r, gs.chan⟩
-      ⟨0, gs.store r, gs.chan⟩ := h.head hwf r .notified
-  have hcan := hR.canStep_iff env
+  have hR : IRel (bodyOf prog r) ⟨bodyOf prog r, gs.store r, gs.chan⟩
+      ⟨0, gs.store r, gs.chan⟩ := IRel.head hwf gs r .notified
+  have hcan := hR.canStep_iff (N := prog.capacity) env
   have hmode : gs.proc r = .skip ↔ gg.mode r = .idle := by
     rcases h.pds r with ⟨hs, hi⟩ | ⟨e, ℓ, hm, hne, -⟩
     · exact ⟨fun _ => hi, fun _ => hs⟩
@@ -320,17 +302,13 @@ theorem SysRel.fwd (hwf : WellFormed prog) {gs gs' : GlobalState} {gg : GraphSta
   | @ileave p l sp' _ hloc =>
     obtain ⟨c', l', hst, hb, hR'⟩ := (h.runState hwf p).fwd hloc
     refine ⟨_, (liftLabel_congr hb) ▸ GraphTr.ileave hst, ?_⟩
-    exact (h.pre.update hR' hinv'.gamWf).settle hinv'
+    exact (h.pre.update hR').settle hinv'
   | @gSync c ch v ss' sr' _ hch hkind hΓ hne hready hs hr =>
     obtain ⟨cs', hofs, hRs⟩ := (h.runState hwf ch.sender).fwd_offer hs.toEvtOffer
-    obtain ⟨cr', hofr, hRr⟩ := (h.head hwf ch.receiver .ppcall).fwd_offer hr.toEvtOffer
-    have hvs : ss'.view = gs.chan := hs.toEvtOffer.view_eq
-    have hvr : sr'.view = gs.chan := hr.toEvtOffer.view_eq
+    obtain ⟨cr', hofr, hRr⟩ := (IRel.head hwf gs ch.receiver .ppcall).fwd_offer hr.toEvtOffer
     refine ⟨_, GraphTr.gSync hch hkind (h.chan ▸ hΓ) hne ((h.ready_iff hwf _).mp hready) hofs
       (by rw [← h.store, ← h.chan]; exact hofr), ?_⟩
-    have hΓs : GammaBufWf prog prog.capacity ss'.view := hvs ▸ h.inv.gamWf
-    have hΓr : GammaBufWf prog prog.capacity sr'.view := hvr ▸ h.inv.gamWf
-    exact ((h.pre.update hRs hΓs).update (e := .ppcall) hRr hΓr).settle hinv'
+    exact ((h.pre.update hRs).update (e := .ppcall) hRr).settle hinv'
 
 /-- **Backward.** A step of the graphs is a step of the glts on MicroKit, with
     the same label, to related configurations. -/
@@ -344,10 +322,10 @@ theorem SysRel.bwd (hwf : WellFormed prog) {gs : GlobalState} {gg gg' : GraphSta
         (HandlerLoop.settle (π := MicroKit) prog (gs.setLocalFrom p sp')) := .ileave hloc
     refine ⟨_, (liftLabel_congr hb) ▸ htr', ?_⟩
     have hinv' := preservation h.inv htr'
-    exact (h.pre.update hR' hinv'.gamWf).settle hinv'
+    exact (h.pre.update hR').settle hinv'
   | @gSync c ch v cs' cr' _ hch hkind hΓ hne hready hs hr =>
     obtain ⟨ss', hoffs, hRs⟩ := (h.runState hwf ch.sender).bwd_offer sendFire_not_comp hs
-    obtain ⟨sr', hoffr, hRr⟩ := (h.head hwf ch.receiver .ppcall).bwd_offer recvFire_not_comp
+    obtain ⟨sr', hoffr, hRr⟩ := (IRel.head hwf gs ch.receiver .ppcall).bwd_offer recvFire_not_comp
       (by rw [h.store, h.chan]; exact hr)
     have htr' : GlobalTr MicroKit prog env gs (.sync c v)
         (HandlerLoop.settle (π := MicroKit) prog
@@ -356,11 +334,7 @@ theorem SysRel.bwd (hwf : WellFormed prog) {gs : GlobalState} {gg gg' : GraphSta
         hoffr.toRecvOffer
     refine ⟨_, htr', ?_⟩
     have hinv' := preservation h.inv htr'
-    have hvs : ss'.view = gs.chan := hoffs.view_eq
-    have hvr : sr'.view = gs.chan := hoffr.view_eq
-    have hΓs : GammaBufWf prog prog.capacity ss'.view := hvs ▸ h.inv.gamWf
-    have hΓr : GammaBufWf prog prog.capacity sr'.view := hvr ▸ h.inv.gamWf
-    exact ((h.pre.update hRs hΓs).update (e := .ppcall) hRr hΓr).settle hinv'
+    exact ((h.pre.update hRs).update (e := .ppcall) hRr).settle hinv'
 
 -- ───────────────────────────────────────────────────────────────────
 -- The theorem

@@ -26,8 +26,7 @@ their start location, each of their first edges carries an event or a
 pending guard. Where a term starts at a location of its own, the graph's
 out-edges there are exactly the term's (`Ccfg.Owns`); at a shared one, the
 term leads (`Proc.leads`) or a guard is pending — what the simulation needs
-before it unfolds a loop. The data-state fact used is that every buffer in
-γ is within capacity.
+before it unfolds a loop. No fact about the buffers is used.
 
 ## Head forms
 
@@ -271,14 +270,13 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
       Located G env s.proc ℓᵢ ℓₒ g E L →
       (G.Owns ℓᵢ E ∨ s.proc.leads ∨ g ≠ none) →
       FlattenWf s.proc →
-      (∀ c q, s.view.lookup c = some q → q.length ≤ N c) →
       guardHolds s.store s.view g →
       ∃ ℓ' l' E' L', Ccfg.Step G envF N ⟨ℓᵢ, s.store, s.view⟩ l' ⟨ℓ', s'.store, s'.view⟩ ∧
         l'.base = l.base ∧ Located G env s'.proc ℓ' ℓₒ none E' L' ∧ (∀ ℓ, L' ℓ → L ℓ) ∧
         ((G.Owns ℓ' E' ∧ L' ℓ') ∨ (ℓ' = ℓₒ ∧ s'.proc.isSkip = true ∧ E' = [])) := by
   induction hstep with
   | @divStep σ γ =>
-    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
+    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
     cases hH with
     | div hne hne' he hl hown hL =>
@@ -286,57 +284,57 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
         .div hne' hne' hl hl hown (fun _ => by simp), ?_, Or.inl ⟨hown, rfl⟩⟩
       intro ℓ hℓ; simp only at hℓ; subst hℓ; exact hLs _ ((hL _).mpr (Or.inr rfl))
   | @evtComp a blk k σ γ =>
-    intro env ℓᵢ ℓₒ g E L hloc _ hwf _ hg
+    intro env ℓᵢ ℓₒ g E L hloc _ hwf hg
     exact hloc.fwd_evt hwf hg (fun _ he hevt hg' => ⟨_, .comp he hevt hg', by rw [edgeLabel_base]; rfl⟩)
   | @evtSend c ex k σ γ q hq hlt =>
-    intro env ℓᵢ ℓₒ g E L hloc _ hwf _ hg
+    intro env ℓᵢ ℓₒ g E L hloc _ hwf hg
     exact hloc.fwd_evt hwf hg
       (fun _ he hevt hg' => ⟨_, .send he hevt hg' hq hlt, by rw [edgeLabel_base]; rfl⟩)
   | @evtLoss c ex k σ γ q hq hfull =>
-    intro env ℓᵢ ℓₒ g E L hloc _ hwf _ hg
+    intro env ℓᵢ ℓₒ g E L hloc _ hwf hg
     exact hloc.fwd_evt hwf hg
       (fun _ he hevt hg' => ⟨_, .loss he hevt hg' hq hfull, by rw [edgeLabel_base]; rfl⟩)
   | @evtRecv c x k σ γ v q' hq =>
-    intro env ℓᵢ ℓₒ g E L hloc _ hwf _ hg
+    intro env ℓᵢ ℓₒ g E L hloc _ hwf hg
     exact hloc.fwd_evt hwf hg
       (fun _ he hevt hg' => ⟨_, .recv he hevt hg' hq, by rw [edgeLabel_base]; rfl⟩)
   | @guardT b ρ' ρ'' σ σ' γ γ' l hb hstep' ih =>
-    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
+    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
     cases hH with
     | guard h' =>
       have hexact' : G.Owns ℓs Es ∨ ρ'.leads ∨ pendGuard g' b ≠ none :=
         Or.inr (Or.inr (by cases g' <;> simp [pendGuard]))
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
-        ih h' hexact' hwf.guard hcap ((guardHolds_pendGuard g' b).mpr ⟨hg', hb⟩)
+        ih h' hexact' hwf.guard ((guardHolds_pendGuard g' b).mpr ⟨hg', hb⟩)
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, by rw [hb', gmerge_base], hloc',
         fun ℓ hℓ => hLs _ (hsub ℓ hℓ), hres⟩
   | @extL ρ₁ ρ₁' ρ₂ σ σ' γ γ' l _ ih =>
-    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
+    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
     cases hH with
     | extChoice h₁ h₂ hL =>
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
-        ih h₁ (Or.inr (Or.inl hwf.choices.1)) hwf.choice_left hcap hg'
+        ih h₁ (Or.inr (Or.inl hwf.choices.1)) hwf.choice_left hg'
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inl (hsub ℓ hℓ))), hres⟩
   | @extR ρ₁ ρ₂ ρ₂' σ σ' γ γ' l _ ih =>
-    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
+    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
     cases hH with
     | extChoice h₁ h₂ hL =>
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
-        ih h₂ (Or.inr (Or.inl hwf.choices.2.1)) hwf.choice_right hcap hg'
+        ih h₂ (Or.inr (Or.inl hwf.choices.2.1)) hwf.choice_right hg'
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr (hsub ℓ hℓ))), hres⟩
   | @seqStep ρ₁ ρ₁' ρ₂ σ σ' γ γ' l hstep' ih =>
-    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
+    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
     cases hH with
     | seq hne hne' h₁ h₂ hown hexit hL =>
       rename_i ℓₘ E₂ L₁ L₂
       have hexact₁ : G.Owns ℓs Es ∨ ρ₁.leads ∨ g' ≠ none := exact_of_head hex hexact id
-      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₁ hexact₁ hwf.seq_left hcap hg'
+      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₁ hexact₁ hwf.seq_left hg'
       rcases hres with ⟨hown', hL'⟩ | ⟨rfl, hsk, rfl⟩
       · have hne₁ : ℓ' ≠ ℓₘ := fun h => h₁.exit_not_mem (h ▸ hsub ℓ' hL')
         refine ⟨ℓ', l', E', fun ℓ => L' ℓ ∨ L₂ ℓ, Ccfg.Step.of_silent hsil hst, hb',
@@ -354,7 +352,7 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     | seq_skipL hs h₂ => exact absurd hstep' (Proc.isSkip_not_step hs)
     | seq_skipR hs h₁ =>
       have hexact₁ : G.Owns ℓs Es ∨ ρ₁.leads ∨ g' ≠ none := exact_of_head hex hexact id
-      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₁ hexact₁ hwf.seq_left hcap hg'
+      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₁ hexact₁ hwf.seq_left hg'
       refine ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', .seq_skipR hs hloc',
         fun ℓ hℓ => hLs _ (hsub ℓ hℓ), ?_⟩
       rcases hres with h | ⟨rfl, hsk, rfl⟩
@@ -362,25 +360,25 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
       · exact Or.inr ⟨rfl, by simp [Proc.isSkip, hsk, hs], rfl⟩
     | seq_rvar hne hy h₁ hexit => exact (show False from hwf.closed.2).elim
   | @seqTerm ρ₁ ρ₂ ρ₂' σ σ' γ γ' l hterm hstep' ih =>
-    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
+    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
     cases hH with
     | seq hne hne' h₁ h₂ hown hexit hL =>
       have hsil₁ := h₁.terminated_silent hg' hterm
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
-        ih h₂ (Or.inl hown) hwf.seq_right hcap trivial
+        ih h₂ (Or.inl hown) hwf.seq_right trivial
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent (hsil.trans hsil₁) hst, hb', hloc',
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr (hsub ℓ hℓ))), hres⟩
     | seq_skipL hs h₂ =>
       have hexact₂ : G.Owns ℓs Es ∨ ρ₂.leads ∨ g' ≠ none :=
         exact_of_head hex hexact (fun h => (Proc.isSkip_not_leads _ hs h).elim)
-      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₂ hexact₂ hwf.seq_right hcap hg'
+      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₂ hexact₂ hwf.seq_right hg'
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
         fun ℓ hℓ => hLs _ (hsub ℓ hℓ), hres⟩
     | seq_skipR hs h₁ => exact absurd hstep' (Proc.isSkip_not_step hs)
     | seq_rvar hne hy h₁ hexit => exact (show False from hwf.closed.2).elim
   | @muUnfold y ρ₀ ρ' σ σ' γ γ' l hstep' ih =>
-    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
+    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
     cases hH with
     | mu hne h =>
@@ -392,7 +390,7 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
         fun env' => (Located.mu hne h).env_any hwf.closed
       obtain ⟨L', hloc', hup, hdown⟩ := Located.subst hmu hown h hwf.tail
       obtain ⟨ℓ', l', E', L'', hst, hb', hloc'', hsub, hres⟩ :=
-        ih hloc' (Or.inl hown) hwf.unfold hcap trivial
+        ih hloc' (Or.inl hown) hwf.unfold trivial
       refine ⟨ℓ', l', E', L'', Ccfg.Step.of_silent hsil hst, hb', hloc'', ?_, hres⟩
       intro ℓ hℓ
       rcases hdown ℓ (hsub ℓ hℓ) with hh | hh

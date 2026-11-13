@@ -56,36 +56,34 @@ theorem Proc.toCcfg_exit_owns_nil (ρ : Proc) : ρ.toCcfg.Owns 1 [] := by
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The residual is located at the graph's location, exactly — owning its
-    edges, none at the exit — over the same store and view, with the bundle
-    and the buffers within capacity. -/
-def IRel (body : Proc) (N : ChanId → ℕ) (s : LocalState) (c : CcfgState) : Prop :=
+    edges, none at the exit — over the same store and view, with the bundle.
+    It reads no capacity and no buffer. -/
+def IRel (body : Proc) (s : LocalState) (c : CcfgState) : Prop :=
   s.store = c.store ∧ s.view = c.view ∧
   FlattenWf s.proc ∧
-  (∀ ch q, s.view.lookup ch = some q → q.length ≤ N ch) ∧
   ∃ E L, Located body.toCcfg (fun _ => none) s.proc c.loc 1 none E L ∧ body.toCcfg.Owns c.loc E
 
 /-- The fresh body is related to the head. -/
-theorem IRel.init {body : Proc} {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
-    (hwf : FlattenWf body)
-    (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c) :
-    IRel body N ⟨body, σ, γ⟩ ⟨0, σ, γ⟩ :=
-  ⟨rfl, rfl, hwf, hcap, _, _, (Proc.toCcfg_located body hwf.closed hwf.guarded).1,
+theorem IRel.init {body : Proc} {σ : LocalStore} {γ : ChanView}
+    (hwf : FlattenWf body) :
+    IRel body ⟨body, σ, γ⟩ ⟨0, σ, γ⟩ :=
+  ⟨rfl, rfl, hwf, _, _, (Proc.toCcfg_located body hwf.closed hwf.guarded).1,
     (Proc.toCcfg_located body hwf.closed hwf.guarded).2⟩
 
 /-- **Forward clause.** A local step of the residual is matched by a step of
     the graph from its location. -/
 theorem IRel.fwd {body : Proc} {envF : FnEnv} {N : ChanId → ℕ} {s s' : LocalState}
-    {l : LocalLabel} (hstep : LocalTr envF N s l s') {c : CcfgState} (hR : IRel body N s c) :
-    ∃ c' l', Ccfg.Step body.toCcfg envF N c l' c' ∧ l'.base = l.base ∧ IRel body N s' c' := by
+    {l : LocalLabel} (hstep : LocalTr envF N s l s') {c : CcfgState} (hR : IRel body s c) :
+    ∃ c' l', Ccfg.Step body.toCcfg envF N c l' c' ∧ l'.base = l.base ∧ IRel body s' c' := by
   obtain ⟨ρ, σ, γ⟩ := s
   obtain ⟨ℓ, σc, γc⟩ := c
-  obtain ⟨hσ, hγ, hwf, hcap, E, L, hloc, hown⟩ := hR
-  dsimp only at hσ hγ hwf hcap hloc hown
+  obtain ⟨hσ, hγ, hwf, E, L, hloc, hown⟩ := hR
+  dsimp only at hσ hγ hwf hloc hown
   subst hσ hγ
   obtain ⟨ℓ', l', E', L', hst, hb, hloc', -, hres⟩ :=
-    Located.fwd hstep hloc (Or.inl hown) hwf hcap trivial
+    Located.fwd hstep hloc (Or.inl hown) hwf trivial
   refine ⟨⟨ℓ', s'.store, s'.view⟩, l', hst, hb, rfl, rfl, FlattenWf.step hstep hwf,
-    hcap_localTr hstep hcap, E', L', hloc', ?_⟩
+    E', L', hloc', ?_⟩
   rcases hres with ⟨hown', -⟩ | ⟨rfl, -, rfl⟩
   · exact hown'
   · exact Proc.toCcfg_exit_owns_nil body
@@ -94,20 +92,20 @@ theorem IRel.fwd {body : Proc} {envF : FnEnv} {N : ChanId → ℕ} {s s' : Local
     matched by a local step of the residual; the exit has no step. -/
 theorem IRel.bwd {body : Proc} {envF : FnEnv} {N : ChanId → ℕ} {s : LocalState}
     {c c' : CcfgState} {l' : LocalLabel}
-    (hst : Ccfg.Step body.toCcfg envF N c l' c') (hR : IRel body N s c) :
-    ∃ s' l, LocalTr envF N s l s' ∧ l.base = l'.base ∧ IRel body N s' c' := by
+    (hst : Ccfg.Step body.toCcfg envF N c l' c') (hR : IRel body s c) :
+    ∃ s' l, LocalTr envF N s l s' ∧ l.base = l'.base ∧ IRel body s' c' := by
   obtain ⟨ρ, σ, γ⟩ := s
   obtain ⟨ℓ, σc, γc⟩ := c
   obtain ⟨ℓ', σ', γ'⟩ := c'
-  obtain ⟨hσ, hγ, hwf, hcap, E, L, hloc, hown⟩ := hR
-  dsimp only at hσ hγ hwf hcap hloc hown
+  obtain ⟨hσ, hγ, hwf, E, L, hloc, hown⟩ := hR
+  dsimp only at hσ hγ hwf hloc hown
   subst hσ hγ
   obtain ⟨e, he, hsrc, hvia⟩ := hst.via
-  obtain ⟨-, hres⟩ := hloc.bwd (Or.inl hown) hwf.toOpen hcap e (hown e he hsrc) hvia
+  obtain ⟨-, hres⟩ := hloc.bwd (Or.inl hown) hwf.toOpen e (hown e he hsrc) hvia
   rcases hres with ⟨ρ', l, hstep, hb, hr⟩ | ⟨-, hexit⟩
   · obtain ⟨E', L', hloc', -, hres'⟩ := hr.closed
     refine ⟨⟨ρ', σ', γ'⟩, l, hstep, hb, rfl, rfl, FlattenWf.step hstep hwf,
-      hcap_localTr hstep hcap, E', L', hloc', ?_⟩
+      E', L', hloc', ?_⟩
     rcases hres' with ⟨hown', -⟩ | ⟨rfl, -, rfl⟩
     · exact hown'
     · exact Proc.toCcfg_exit_owns_nil body
@@ -130,7 +128,7 @@ def Ccfg.eventLTS (G : Ccfg) (envF : FnEnv) (N : ChanId → ℕ) : LTS CcfgState
     between the llts and the interpretation of a body's graph, labels
     compared by event. -/
 theorem invocation_isBisimulation (body : Proc) (envF : FnEnv) (N : ChanId → ℕ) :
-    LTS.IsBisimulation (localEventLTS envF N) (body.toCcfg.eventLTS envF N) (IRel body N) := by
+    LTS.IsBisimulation (localEventLTS envF N) (body.toCcfg.eventLTS envF N) (IRel body) := by
   intro s c hr μ
   refine ⟨?_, ?_⟩
   · rintro s₁ ⟨l, hstep, rfl⟩
@@ -148,17 +146,17 @@ theorem invocation_isBisimulation (body : Proc) (envF : FnEnv) (N : ChanId → �
     from its location, and the two stay related. -/
 theorem IRel.fwd_offer {body : Proc} {N : ChanId → ℕ}
     {fire : Evt → LocalStore → ChanView → LocalStore → Prop} {s s' : LocalState}
-    (hoff : EvtOffer N fire s s') {c : CcfgState} (hR : IRel body N s c) :
-    ∃ c', Ccfg.EvtOffer body.toCcfg fire c c' ∧ IRel body N s' c' := by
+    (hoff : EvtOffer N fire s s') {c : CcfgState} (hR : IRel body s c) :
+    ∃ c', Ccfg.EvtOffer body.toCcfg fire c c' ∧ IRel body s' c' := by
   obtain ⟨ρ, σ, γ⟩ := s
   obtain ⟨ℓ, σc, γc⟩ := c
-  obtain ⟨hσ, hγ, hwf, hcap, E, L, hloc, hown⟩ := hR
-  dsimp only at hσ hγ hwf hcap hloc hown
+  obtain ⟨hσ, hγ, hwf, E, L, hloc, hown⟩ := hR
+  dsimp only at hσ hγ hwf hloc hown
   subst hσ hγ
   obtain ⟨ℓ', E', L', hof, hloc', -, hres⟩ := Located.fwd_offer hoff hloc (Or.inl hown) hwf trivial
   have hγ' : s'.view = γ := hoff.view_eq
   refine ⟨⟨ℓ', s'.store, s'.view⟩, hof, rfl, rfl, FlattenWf.offer hoff hwf,
-    by rw [hγ']; exact hcap, E', L', hloc', ?_⟩
+    E', L', hloc', ?_⟩
   rcases hres with ⟨hown', -⟩ | ⟨rfl, -, rfl⟩
   · exact hown'
   · exact Proc.toCcfg_exit_owns_nil body
@@ -170,13 +168,13 @@ theorem IRel.bwd_offer {body : Proc} {N : ChanId → ℕ}
     {fire : Evt → LocalStore → ChanView → LocalStore → Prop}
     (hfire : ∀ a blk σ γ σ', ¬ fire (.comp a blk) σ γ σ')
     {s : LocalState} {c c' : CcfgState}
-    (hof : Ccfg.EvtOffer body.toCcfg fire c c') (hR : IRel body N s c) :
-    ∃ s', EvtOffer N fire s s' ∧ IRel body N s' c' := by
+    (hof : Ccfg.EvtOffer body.toCcfg fire c c') (hR : IRel body s c) :
+    ∃ s', EvtOffer N fire s s' ∧ IRel body s' c' := by
   obtain ⟨ρ, σ, γ⟩ := s
   obtain ⟨ℓ, σc, γc⟩ := c
   obtain ⟨ℓ', σ', γ'⟩ := c'
-  obtain ⟨hσ, hγ, hwf, hcap, E, L, hloc, hown⟩ := hR
-  dsimp only at hσ hγ hwf hcap hloc hown
+  obtain ⟨hσ, hγ, hwf, E, L, hloc, hown⟩ := hR
+  dsimp only at hσ hγ hwf hloc hown
   subst hσ hγ
   obtain ⟨e, he, hsrc, hvia⟩ := hof.via
   obtain ⟨-, hres⟩ := hloc.bwd_offer (N := N) hfire (Or.inl hown) hwf.toOpen e (hown e he hsrc) hvia
@@ -184,7 +182,7 @@ theorem IRel.bwd_offer {body : Proc} {N : ChanId → ℕ}
   · obtain ⟨E', L', hloc', -, hres'⟩ := hr.closed
     have hγ' : γ' = γ := hoff.view_eq
     refine ⟨⟨ρ', σ', γ'⟩, hoff, rfl, rfl, FlattenWf.offer hoff hwf,
-      by rw [hγ']; exact hcap, E', L', hloc', ?_⟩
+      E', L', hloc', ?_⟩
     rcases hres' with ⟨hown', -⟩ | ⟨rfl, -, rfl⟩
     · exact hown'
     · exact Proc.toCcfg_exit_owns_nil body
@@ -209,9 +207,9 @@ theorem Ccfg.AtExit.silent {G : Ccfg} {ℓ : ℕ} {σ : LocalStore} {γ : ChanVi
 
 /-- The residual has terminated exactly when its location is at the exit. -/
 theorem IRel.terminated_iff {body : Proc} {N : ChanId → ℕ} {ρ : Proc} {σ : LocalStore}
-    {γ : ChanView} {ℓ : ℕ} (hR : IRel body N ⟨ρ, σ, γ⟩ ⟨ℓ, σ, γ⟩) :
+    {γ : ChanView} {ℓ : ℕ} (hR : IRel body ⟨ρ, σ, γ⟩ ⟨ℓ, σ, γ⟩) :
     terminated N σ γ ρ ↔ Ccfg.AtExit body.toCcfg ℓ σ γ := by
-  obtain ⟨-, -, hwf, hcap, E, L, hloc, hown⟩ := hR
+  obtain ⟨-, -, hwf, E, L, hloc, hown⟩ := hR
   constructor
   · intro ht
     exact Ccfg.AtExit.of_silent (hloc.terminated_silent trivial ht)
@@ -220,11 +218,11 @@ theorem IRel.terminated_iff {body : Proc} {N : ChanId → ℕ} {ρ : Proc} {σ :
     obtain ⟨X, hX, hs⟩ := hx.silent
     rw [Proc.toCcfg_exits, Finset.mem_singleton] at hX
     subst hX
-    exact (hloc.silent_terminated hown hwf.toOpen hcap hs hloc.exit_not_mem).2.1
+    exact (hloc.silent_terminated hown hwf.toOpen hs hloc.exit_not_mem).2.1
 
 /-- The residual waits on `c` exactly when the graph does at its location. -/
 theorem IRel.waitsOn_iff {body : Proc} {N : ChanId → ℕ} {ρ : Proc} {σ : LocalStore}
-    {γ : ChanView} {ℓ : ℕ} {c : ChanId} (hR : IRel body N ⟨ρ, σ, γ⟩ ⟨ℓ, σ, γ⟩) :
+    {γ : ChanView} {ℓ : ℕ} {c : ChanId} (hR : IRel body ⟨ρ, σ, γ⟩ ⟨ℓ, σ, γ⟩) :
     waitsOn N σ γ ρ c ↔ Ccfg.WaitsOn body.toCcfg ℓ σ γ c := by
   have hwf := hR.2.2.1
   have hr := recGuarded_of_closed_allMuGuarded ρ hwf.closed hwf.guarded
@@ -239,7 +237,7 @@ theorem IRel.waitsOn_iff {body : Proc} {N : ChanId → ℕ} {ρ : Proc} {σ : Lo
 
 /-- The residual can step exactly when the graph can at its location. -/
 theorem IRel.canStep_iff {body : Proc} {N : ChanId → ℕ} (envF : FnEnv) {ρ : Proc}
-    {σ : LocalStore} {γ : ChanView} {ℓ : ℕ} (hR : IRel body N ⟨ρ, σ, γ⟩ ⟨ℓ, σ, γ⟩) :
+    {σ : LocalStore} {γ : ChanView} {ℓ : ℕ} (hR : IRel body ⟨ρ, σ, γ⟩ ⟨ℓ, σ, γ⟩) :
     canStep N σ γ ρ ↔ ∃ l c', Ccfg.Step body.toCcfg envF N ⟨ℓ, σ, γ⟩ l c' := by
   have hwf := hR.2.2.1
   have hr := recGuarded_of_closed_allMuGuarded ρ hwf.closed hwf.guarded
