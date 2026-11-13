@@ -823,7 +823,7 @@ theorem Located.exit_not_mem {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L}
 
 /-- The start is in the footprint, unless the term is skip-like at its exit. -/
 theorem Located.start_mem {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L}
-    (h : Located G env ρ ℓᵢ ℓₒ g E L) (hwf : choicesWf ρ ∨ branchWf ρ) :
+    (h : Located G env ρ ℓᵢ ℓₒ g E L) (hwf : headedChoices ρ ∨ headedBranch ρ) :
     L ℓᵢ ∨ (ρ.isSkip = true ∧ ℓᵢ = ℓₒ ∧ g = none ∧ E = []) := by
   induction h with
   | skip _ _ hL => exact Or.inl ((hL _).mpr rfl)
@@ -835,37 +835,37 @@ theorem Located.start_mem {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L}
   | evtPfx _ _ _ _ hL _ => exact Or.inl ((hL _).mpr (Or.inl rfl))
   | eps _ _ _ _ hL _ => exact Or.inl ((hL _).mpr (Or.inl rfl))
   | @guard _ b ρ _ _ g _ _ _ ih =>
-    have hwf' : choicesWf ρ ∨ branchWf ρ := hwf.elim (fun h => h.elim) Or.inr
+    have hwf' : headedChoices ρ ∨ headedBranch ρ := hwf.elim (fun h => h.elim) Or.inr
     rcases ih hwf' with h | ⟨_, _, hg, _⟩
     · exact Or.inl h
     · cases g <;> simp [pendGuard] at hg
   | @extChoice _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ hL ih₁ _ =>
-    have hb : branchWf ρ₁ ∧ branchWf ρ₂ := hwf.elim (fun h => ⟨h.1, h.2.1⟩) id
+    have hb : headedBranch ρ₁ ∧ headedBranch ρ₂ := hwf.elim (fun h => ⟨h.1, h.2.1⟩) id
     rcases ih₁ (Or.inr hb.1) with h | ⟨hs, -⟩
     · exact Or.inl ((hL _).mpr (Or.inl h))
-    · exact absurd hb.1 (Proc.isSkip_not_branchWf _ hs)
+    · exact absurd hb.1 (Proc.isSkip_not_headedBranch _ hs)
   | @seq _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ hne _ _ _ _ _ hL ih₁ _ =>
-    have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
+    have hwf' : headedChoices (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
     rcases ih₁ (Or.inl hwf'.1) with h | ⟨-, h, -⟩
     · exact Or.inl ((hL _).mpr (Or.inl h))
     · exact absurd h hne
   | @seq_skipL _ ρ₁ ρ₂ _ _ _ _ _ hs _ ih₂ =>
-    have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
+    have hwf' : headedChoices (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
     rcases ih₂ (Or.inl hwf'.2) with h | ⟨hs₂, h, hg, hE⟩
     · exact Or.inl h
     · exact Or.inr ⟨by simp [Proc.isSkip, hs, hs₂], h, hg, hE⟩
   | @seq_skipR _ ρ₁ ρ₂ _ _ _ _ _ hs _ ih₁ =>
-    have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
+    have hwf' : headedChoices (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
     rcases ih₁ (Or.inl hwf'.1) with h | ⟨hs₁, h, hg, hE⟩
     · exact Or.inl h
     · exact Or.inr ⟨by simp [Proc.isSkip, hs, hs₁], h, hg, hE⟩
   | @seq_rvar _ ρ₁ _ _ _ _ _ _ _ hne _ _ _ ih₁ =>
-    have hwf' : choicesWf (.seq ρ₁ (.rvar _)) := hwf.elim id (fun h => h.elim)
+    have hwf' : headedChoices (.seq ρ₁ (.rvar _)) := hwf.elim id (fun h => h.elim)
     rcases ih₁ (Or.inl hwf'.1) with h | ⟨-, h, -⟩
     · exact Or.inl h
     · exact absurd h hne
   | @mu _ y ρ _ _ _ _ hne _ ih =>
-    have hwf' : choicesWf ρ := hwf.elim id (fun h => h.elim)
+    have hwf' : headedChoices ρ := hwf.elim id (fun h => h.elim)
     rcases ih (Or.inl hwf') with h | ⟨-, h, -⟩
     · exact Or.inl h
     · exact absurd h hne

@@ -14,13 +14,13 @@ the platform structure of `Microkit/Entry.lean`, bundled as `WellFormed`.
 * **Wf1** (channel engagement): a declared sender's body sends on the
   channel, the receiver's body receives on it, and async capacity is ≥ 1.
 * **Wf2** (acyclic dependency): the wait relation `dependsOn` is acyclic.
-* **Wf3** (choice partition): over the ⊤-convention branches of every
-  external choice (`branchesOf`), branches with the same head event have
-  mutually exclusive guards; a plain choice is exhaustive; branches are
-  event-headed (`branchWf`); a standalone guard is ill-formed. The **default
-  clause** (`DefaultsLocal`) and its sync consequence (`defaultSyncFree`) are
-  about branches under a `default`, which the calculus no longer has, so they
-  hold of every term; they go when fic's guard rule replaces Wf3 (#64).
+* **Wf3** (the guard rule, fic's): at every choice, and at a guard standing
+  alone, over the ⊤-convention branches (`branchesOf`), some branch's guard
+  holds in every state (`branchesExhaustive`), and no two branches' guards
+  hold together unless both receive, on different channels
+  (`branchesApart`): there the message decides, as at the head of a
+  notified body. A branch need not begin with an event: `[b] Skip` and a
+  guarded loop variable `[b] X` are branches.
 * **Grammar** (`Proc.grammatical`): a notified body is closed, uses guarded
   recursion, its inner loops recurse only to themselves, and it is
   tail-recursive.
@@ -28,7 +28,7 @@ the platform structure of `Microkit/Entry.lean`, bundled as `WellFormed`.
 Conditions are stated on `notifiedBody`; guards are `BExpr` over `(σ, γ)`.
 
 * **The protected entry point** (`ProtectedWf`): a protected body meets the
-  grammar fact, Wf3 with its default clause and channel usage, as a notified
+  grammar fact, Wf3 and channel usage, as a notified
   body does; it is `Skip` or receives at its head only (`recvAtHead`), on
   sync channels its PD is the receiver of; and a notified body receives no
   sync channel.
@@ -81,7 +81,7 @@ def dependsOn (prog : Program) (p q : PDId) : Prop :=
 def Wf2 (prog : Program) : Prop :=
   ∀ p, ¬ Relation.TransGen (dependsOn prog) p p
 
--- ── Wf3: Choice partition ───────────────────────────────────────────
+-- ── Wf3: the guard rule ─────────────────────────────────────────────
 
 /-- The branches of a choice tree with their firing conditions, under the
     ⊤-guard convention: an unguarded branch is `[⊤]`-guarded and nested
@@ -91,9 +91,9 @@ def branchesOf : Proc → List (BExpr × Proc)
   | .extChoice ρ₁ ρ₂ => branchesOf ρ₁ ++ branchesOf ρ₂
   | ρ                => [(.tt, ρ)]
 
-/-- The head event of a branch leaf, for "the same event" in disjointness:
-    sends and receives collide per channel, computation events per name,
-    and `Ω` is the `hang` computation event (rule Div). -/
+/-- The head event of a branch leaf, when it begins with one, its payload
+    erased: sends and receives per channel, computation events per name, and
+    `Ω` the `hang` computation event (rule Div). -/
 inductive EvtHead : Type where
   | comp (a : Var)   : EvtHead
   | send (c : ChanId) : EvtHead
@@ -116,12 +116,20 @@ def evtHead : Proc → Option EvtHead
 theorem evtHead_evtPfx (e : Evt) (k : Proc) : evtHead (.evtPfx e k) = some e.head := by
   cases e <;> rfl
 
-/-- Two branches with the same head event have mutually exclusive firing
-    conditions. Symmetric, so `Pairwise` suffices. -/
-def branchesDisjoint (bs : List (BExpr × Proc)) : Prop :=
-  bs.Pairwise (fun p q => evtHead p.2 = evtHead q.2 →
-    ∀ (σ : LocalStore) (γ : ChanView),
-      ¬ (p.1.eval σ γ = true ∧ q.1.eval σ γ = true))
+/-- Two branches are **apart** in a state: their firing conditions do not
+    both hold in it, or both receive, on different channels. Symmetric. -/
+def BranchesApart (σ : LocalStore) (γ : ChanView) (p q : BExpr × Proc) : Prop :=
+  ¬ (p.1.eval σ γ = true ∧ q.1.eval σ γ = true) ∨
+    ∃ c d, c ≠ d ∧ evtHead p.2 = some (.recv c) ∧ evtHead q.2 = some (.recv d)
+
+theorem BranchesApart.symm {σ : LocalStore} {γ : ChanView} {p q : BExpr × Proc}
+    (h : BranchesApart σ γ p q) : BranchesApart σ γ q p :=
+  h.imp (fun h ⟨h₁, h₂⟩ => h ⟨h₂, h₁⟩) (fun ⟨c, d, hcd, hp, hq⟩ => ⟨d, c, hcd.symm, hq, hp⟩)
+
+/-- In every state the branches are pairwise apart: at most one branch is
+    enabled, but at a choice of receives on different channels. -/
+def branchesApart (bs : List (BExpr × Proc)) : Prop :=
+  ∀ (σ : LocalStore) (γ : ChanView), bs.Pairwise (BranchesApart σ γ)
 
 /-- In every state some branch's firing condition holds. -/
 def branchesExhaustive (bs : List (BExpr × Proc)) : Prop :=
@@ -129,92 +137,37 @@ def branchesExhaustive (bs : List (BExpr × Proc)) : Prop :=
 
 mutual
 
-/-- Wf3 at every choice of a term. A standalone guard is ill-formed (false,
-    it blocks for ever). A plain choice is disjoint and exhaustive over its
-    ⊤-convention branches. -/
+/-- Wf3 at every choice of a term: at a choice, and at a guard standing
+    alone, the branches are apart and exhaustive (`branchesOf` flattens the
+    guards and nested choices below it). -/
 def choicesWf : Proc → Prop
   | .skip | .div | .rvar _       => True
   | .seq ρ₁ ρ₂                   => choicesWf ρ₁ ∧ choicesWf ρ₂
   | .evtPfx _ k                  => choicesWf k
-  | .guard _ _                   => False
+  | .guard b ρ                   =>
+      branchWf ρ ∧ branchesApart (branchesOf (.guard b ρ)) ∧
+      branchesExhaustive (branchesOf (.guard b ρ))
   | .extChoice ρ₁ ρ₂             =>
       branchWf ρ₁ ∧ branchWf ρ₂ ∧
-      branchesDisjoint (branchesOf ρ₁ ++ branchesOf ρ₂) ∧
+      branchesApart (branchesOf ρ₁ ++ branchesOf ρ₂) ∧
       branchesExhaustive (branchesOf ρ₁ ++ branchesOf ρ₂)
   | .mu _ ρ                      => choicesWf ρ
 
-/-- A branch: guards and nested choices over event-prefix or `Ω` leaves,
-    whose continuations satisfy `choicesWf`. Disjointness and exhaustiveness
-    are checked once, at the top of the tree, where `branchesOf` flattens. -/
+/-- Below a choice: guards and nested choices, checked at the top of the tree,
+    over leaves that meet `choicesWf`. On a leaf it is `choicesWf`. -/
 def branchWf : Proc → Prop
-  | .evtPfx _ k      => choicesWf k
-  | .div             => True
-  | .guard _ ρ       => branchWf ρ
-  | .extChoice ρ₁ ρ₂ => branchWf ρ₁ ∧ branchWf ρ₂
-  | _                => False
+  | .guard _ ρ                   => branchWf ρ
+  | .extChoice ρ₁ ρ₂             => branchWf ρ₁ ∧ branchWf ρ₂
+  | .skip | .div | .rvar _       => True
+  | .seq ρ₁ ρ₂                   => choicesWf ρ₁ ∧ choicesWf ρ₂
+  | .evtPfx _ k                  => choicesWf k
+  | .mu _ ρ                      => choicesWf ρ
 
 end
 
-/-- Wf3: every choice of every notified body is partition-correct. -/
+/-- Wf3: every choice of every notified body meets the guard rule. -/
 def Wf3 (prog : Program) : Prop :=
   prog.allPDs fun pd => choicesWf pd.notifiedBody
-
--- ── Wf3, default clause ─────────────────────────────────────────────
-
-/-- Every branch head directly under a `default` satisfies `P`. -/
-def defaultHeads (P : Option EvtHead → Prop) : Proc → Prop
-  | .skip | .div | .rvar _       => True
-  | .seq ρ₁ ρ₂                   => defaultHeads P ρ₁ ∧ defaultHeads P ρ₂
-  | .evtPfx _ k                  => defaultHeads P k
-  | .guard _ ρ                   => defaultHeads P ρ
-  | .extChoice ρ₁ ρ₂             => defaultHeads P ρ₁ ∧ defaultHeads P ρ₂
-  | .mu _ ρ                      => defaultHeads P ρ
-
-theorem defaultHeads_mono {P Q : Option EvtHead → Prop} (hPQ : ∀ h, P h → Q h) :
-    ∀ ρ : Proc, defaultHeads P ρ → defaultHeads Q ρ
-  | .skip, h | .div, h | .rvar _, h => h
-  | .seq ρ₁ ρ₂, h => ⟨defaultHeads_mono hPQ ρ₁ h.1, defaultHeads_mono hPQ ρ₂ h.2⟩
-  | .evtPfx _ k, h => defaultHeads_mono hPQ k h
-  | .guard _ ρ, h => defaultHeads_mono hPQ ρ h
-  | .extChoice ρ₁ ρ₂, h => ⟨defaultHeads_mono hPQ ρ₁ h.1, defaultHeads_mono hPQ ρ₂ h.2⟩
-  | .mu _ ρ, h => defaultHeads_mono hPQ ρ h
-
-/-- A head whose enabledness the local semantics decides: a computation
-    event, or a send on an async channel. A receive on an empty buffer is
-    disabled under a true guard, and a sync event's readiness is its
-    partner's, which the local semantics cannot see. -/
-def localHead (isSync : ChanId → Prop) : Option EvtHead → Prop
-  | some (.comp _) => True
-  | some (.send c) => ¬ isSync c
-  | _              => False
-
-/-- **Wf3, default clause**: every branch directly under a `default` of a
-    notified body has a local head, at the declared sync channels. Empty now
-    that the calculus has no `default` (fic desugars it into a guard); it
-    goes with Wf3 (#64). -/
-def DefaultsLocal (prog : Program) : Prop :=
-  prog.allPDs fun pd => defaultHeads (localHead (· ∈ prog.syncChans)) pd.notifiedBody
-
-/-- The sync consequence: no branch under a `default` heads a sync event.
-    Parameterised by the sync predicate, so it can travel along runs. -/
-def defaultSyncFree (isSync : ChanId → Prop) : Proc → Prop :=
-  defaultHeads fun h => ∀ c, isSync c → h ≠ some (.send c) ∧ h ≠ some (.recv c)
-
-theorem localHead_syncFree {isSync : ChanId → Prop} :
-    ∀ {h : Option EvtHead}, localHead isSync h →
-      ∀ c, isSync c → h ≠ some (.send c) ∧ h ≠ some (.recv c)
-  | some (.comp _), _, _, _ => ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
-  | some (.send _), hl, _, hc => ⟨fun h => (by cases h; exact hl hc), fun h => nomatch h⟩
-  | some (.recv _), hl, _, _ => (hl : False).elim
-  | none, hl, _, _ => (hl : False).elim
-
-/-- Fewer sync channels, more local heads. -/
-theorem localHead_mono {isSync isSync' : ChanId → Prop} (h : ∀ c, isSync' c → isSync c) :
-    ∀ {hd : Option EvtHead}, localHead isSync hd → localHead isSync' hd
-  | some (.comp _), _ => trivial
-  | some (.send c), hl => fun hc => hl (h c hc)
-  | some (.recv _), hl => (hl : False).elim
-  | none, hl => (hl : False).elim
 
 -- ── Grammar ─────────────────────────────────────────────────────────
 
@@ -249,15 +202,12 @@ def ChanUsageWf (prog : Program) : Prop :=
 -- ── The protected entry point ───────────────────────────────────────
 
 /-- **The protected side of well-formedness.** A protected body meets what a
-    notified body does (the grammar fact, Wf3 with its default clause, and
-    channel usage), and the platform facts of `Microkit/Entry.lean`: it is
+    notified body does (the grammar fact, Wf3 and channel usage), and the platform facts of `Microkit/Entry.lean`: it is
     `Skip` or receives at its head only, it receives sync channels only, and
     a notified body receives none. -/
 structure ProtectedWf (prog : Program) : Prop where
   grammatical : prog.allPDs fun pd => pd.protectedBody.grammatical
   wf3 : prog.allPDs fun pd => choicesWf pd.protectedBody
-  defaultsLocal : prog.allPDs fun pd =>
-    defaultHeads (localHead (· ∈ prog.syncChans)) pd.protectedBody
   /-- A protected body sends only on channels its PD is the sender of, and
       receives only on sync channels its PD is the receiver of. -/
   chanUsage : ∀ (p : PDId) (pd : Orchestration), prog.orchestrations.lookup p = some pd →
@@ -273,15 +223,13 @@ structure ProtectedWf (prog : Program) : Prop where
 
 -- ── WellFormed ────────────────────────────────────────────────────────
 
-/-- A well-formed CoreFi system: Wf1–Wf3 with the default clause, the
-    grammar fact, the declaration facts, and the MicroKit platform structure
+/-- A well-formed CoreFi system: Wf1–Wf3, the grammar fact, the declaration facts, and the MicroKit platform structure
     (`Microkit/Entry.lean`). Capacities come from the declarations
     (`prog.capacity`). -/
 structure WellFormed (prog : Program) : Prop where
   wf1 : Wf1 prog
   wf2 : Wf2 prog
   wf3 : Wf3 prog
-  defaultsLocal : DefaultsLocal prog
   /-- Every notified body is in the image of the surface grammar. -/
   notifiedGrammatical : prog.allPDs fun pd => pd.notifiedBody.grammatical
   chanUsage : ChanUsageWf prog
@@ -312,10 +260,6 @@ theorem notifiedMusClosed (hwf : WellFormed prog) : prog.allPDs fun pd => pd.not
 
 theorem notifiedTailRec (hwf : WellFormed prog) : prog.allPDs fun pd => pd.notifiedBody.tailRec :=
   fun p pd h => (hwf.notifiedGrammatical p pd h).2.2.2
-
-theorem defaultsSyncFree (hwf : WellFormed prog) :
-    prog.allPDs fun pd => defaultSyncFree (· ∈ prog.syncChans) pd.notifiedBody :=
-  fun p pd h => defaultHeads_mono (fun _ hl => localHead_syncFree hl) _ (hwf.defaultsLocal p pd h)
 
 end WellFormed
 

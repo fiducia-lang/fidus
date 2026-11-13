@@ -22,7 +22,7 @@ PDs.
 ## Proof structure
 
 1. **Blocked trichotomy** (`blocked_trichotomy`): a shallowly-guarded process
-   with Wf3-disciplined choices, each of whose mentioned send channels is
+   whose choices meet Wf3, each of whose mentioned send channels is
    buffered within capacity (async) or entry-less (sync), either `canStep`s,
    is `terminated`, waits on a receive (`waitsOn`) or holds a ready send-offer
    on an entry-less channel (`waitsOnSend`, a blocked rendezvous sender).
@@ -64,7 +64,9 @@ open Cslib
 theorem recvHeaded_not_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
     ∀ ρ : Proc, recvHeaded ρ → ¬ terminated N σ γ ρ
   | .evtPfx (.recv _ _) _, _, ht => by rw [terminated] at ht; exact ht
-  | .extChoice _ _, _, ht => by rw [terminated] at ht; exact ht
+  | .extChoice ρ₁ ρ₂, hr, ht => by
+      rw [terminated] at ht
+      exact ht.elim (recvHeaded_not_terminated ρ₁ hr.1) (recvHeaded_not_terminated ρ₂ hr.2)
   | .seq ρ₁ ρ₂, hr, ht => by
       rw [terminated] at ht
       exact recvHeaded_not_terminated ρ₁ hr ht.1
@@ -101,103 +103,15 @@ theorem recvHeaded_waits {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} 
 -- canStep ∨ terminated ∨ waitsOn ∨ bufferless waitsOnSend
 -- ───────────────────────────────────────────────────────────────────
 
-/-- An enabled branch (true collected guard) of a well-formed branch tree
-    yields a step or a ready offer: the leaf under the true guards is an event
-    prefix or `Ω` (`branchWf`); computations, `Ω` and buffered sends step,
-    receives offer, and a *bufferless* (declared-sync) send is a ready
-    send-offer awaiting its rendezvous partner. The send hypothesis is
-    kind-split: every mentioned send channel is either buffered within
-    capacity (async, via `GammaBufWf`) or entry-less (sync). -/
-theorem branch_enabled {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
-    ∀ ρ : Proc, branchWf ρ → ∀ pr ∈ branchesOf ρ, pr.1.eval σ γ = true →
-      (∀ c, mentionsSend c ρ →
-        (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none) →
-      canStep N σ γ ρ ∨ (∃ c, waitsOn N σ γ ρ c) ∨
-        (∃ c, waitsOnSend N σ γ ρ c ∧ γ.lookup c = none)
-  | .evtPfx (.comp _ _) _, _, _, _, _, _ => Or.inl trivial
-  | .evtPfx (.send c e) k, _, _, _, _, hsb => by
-      rcases hsb c (Or.inl rfl) with hbuf | hnone
-      · exact Or.inl hbuf
-      · exact Or.inr (Or.inr ⟨c, rfl, hnone⟩)
-  | .evtPfx (.recv c x) k, _, _, _, _, _ => Or.inr (Or.inl ⟨c, rfl⟩)
-  | .div, _, _, _, _, _ => Or.inl trivial
-  | .guard b ρ, hb, pr, hpr, heval, hsb => by
-      rw [branchesOf] at hpr
-      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hpr
-      simp only [BExpr.eval, Bool.and_eq_true] at heval
-      have hsb' : ∀ c, mentionsSend c ρ →
-          (∃ qq, γ.lookup c = some qq ∧ qq.length ≤ N c) ∨ γ.lookup c = none :=
-        fun c hc => hsb c hc
-      rcases branch_enabled ρ hb q hq heval.2 hsb' with hc | ⟨c, hw⟩ | ⟨c, hw, hn⟩
-      · exact Or.inl (by rw [canStep]; exact ⟨heval.1, hc⟩)
-      · exact Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact ⟨heval.1, hw⟩⟩)
-      · exact Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact ⟨heval.1, hw⟩, hn⟩)
-  | .extChoice ρ₁ ρ₂, hb, pr, hpr, heval, hsb => by
-      rw [branchesOf] at hpr
-      have hsb₁ : ∀ c, mentionsSend c ρ₁ →
-          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
-        fun c hc => hsb c (Or.inl hc)
-      have hsb₂ : ∀ c, mentionsSend c ρ₂ →
-          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
-        fun c hc => hsb c (Or.inr hc)
-      rcases List.mem_append.mp hpr with hin | hin
-      · rcases branch_enabled ρ₁ hb.1 pr hin heval hsb₁ with hc | ⟨c, hw⟩ | ⟨c, hw, hn⟩
-        · exact Or.inl (by rw [canStep]; exact Or.inl hc)
-        · exact Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inl hw⟩)
-        · exact Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact Or.inl hw, hn⟩)
-      · rcases branch_enabled ρ₂ hb.2 pr hin heval hsb₂ with hc | ⟨c, hw⟩ | ⟨c, hw, hn⟩
-        · exact Or.inl (by rw [canStep]; exact Or.inr hc)
-        · exact Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inr hw⟩)
-        · exact Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact Or.inr hw, hn⟩)
-  | .skip, hb, _, _, _, _ => hb.elim
-  | .rvar _, hb, _, _, _, _ => hb.elim
-  | .seq _ _, hb, _, _, _, _ => hb.elim
-  | .mu _ _, hb, _, _, _, _ => hb.elim
-
-/-- With every collected guard false, a well-formed branch tree has no enabled
-    transition (leaves carry the ⊤-guard, so an all-false tree has no exposed
-    leaf at all). -/
-theorem branches_disabled {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
-    ∀ ρ : Proc, branchWf ρ → (∀ pr ∈ branchesOf ρ, ¬ pr.1.eval σ γ = true) →
-      ¬ canStep N σ γ ρ
-  | .evtPfx e k, _, hall, _ => by
-      exact hall (.tt, .evtPfx e k) (by simp [branchesOf]) (by simp [BExpr.eval])
-  | .div, _, hall, _ => by
-      exact hall (.tt, .div) (by simp [branchesOf]) (by simp [BExpr.eval])
-  | .guard b ρ, hb, hall, hc => by
-      rw [canStep] at hc
-      refine branches_disabled ρ hb ?_ hc.2
-      intro pr hpr heval
-      refine hall (.and b pr.1, pr.2) ?_ ?_
-      · rw [branchesOf]
-        exact List.mem_map.mpr ⟨pr, hpr, rfl⟩
-      · simp only [BExpr.eval, Bool.and_eq_true]
-        exact ⟨hc.1, heval⟩
-  | .extChoice ρ₁ ρ₂, hb, hall, hc => by
-      rw [canStep] at hc
-      have hall₁ : ∀ pr ∈ branchesOf ρ₁, ¬ pr.1.eval σ γ = true := fun pr hpr =>
-        hall pr (by rw [branchesOf]; exact List.mem_append.mpr (Or.inl hpr))
-      have hall₂ : ∀ pr ∈ branchesOf ρ₂, ¬ pr.1.eval σ γ = true := fun pr hpr =>
-        hall pr (by rw [branchesOf]; exact List.mem_append.mpr (Or.inr hpr))
-      rcases hc with hc | hc
-      · exact branches_disabled ρ₁ hb.1 hall₁ hc
-      · exact branches_disabled ρ₂ hb.2 hall₂ hc
-  | .skip, hb, _, _ => hb.elim
-  | .rvar _, hb, _, _ => hb.elim
-  | .seq _ _, hb, _, _ => hb.elim
-  | .mu _ _, hb, _, _ => hb.elim
-
-/-- **Blocked trichotomy** — now *four* dispositions. A shallowly-guarded
-    process with Wf3-disciplined choices, each of whose mentioned send channels
-    is either buffered within capacity (async) or entry-less (declared sync),
-    either steps, has successfully finished, waits on a receive, or holds a
-    ready send-offer on an entry-less channel (a blocked sync rendezvous
-    sender). The blocking primitives are an empty-buffer receive and a
-    bufferless send: computations and `Ω` always step, buffered sends never
-    block (Send/Loss), and false-guard branch trees are rescued by Wf3
-    exhaustiveness. -/
-theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
-    ∀ ρ : Proc, ρ.recGuarded → choicesWf ρ →
+/-- **The trichotomy, below a choice.** As `blocked_trichotomy`, for a term
+    whose choices meet Wf3, or for a branch of a choice — guards and nested
+    choices, the rule checked above it — one of whose collected branches is
+    enabled: exhaustiveness supplies that branch at the top of the tree, and
+    the descent keeps it, through true guards and into the side of a choice
+    that holds it, down to a leaf. -/
+theorem branch_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
+    ∀ ρ : Proc, ρ.recGuarded →
+      (choicesWf ρ ∨ (branchWf ρ ∧ ∃ pr ∈ branchesOf ρ, pr.1.eval σ γ = true)) →
       (∀ c, mentionsSend c ρ →
         (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none) →
       canStep N σ γ ρ ∨ terminated N σ γ ρ ∨ (∃ c, waitsOn N σ γ ρ c) ∨
@@ -211,51 +125,75 @@ theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView
       · exact Or.inl hbuf
       · exact Or.inr (Or.inr (Or.inr ⟨c, rfl, hnone⟩))
   | .evtPfx (.recv c x) k, _, _, _ => Or.inr (Or.inr (Or.inl ⟨c, rfl⟩))
-  | .guard _ _, _, hw, _ => hw.elim
+  | .guard b ρ, hg, hw, hsb => by
+      -- An enabled collected branch: from exhaustiveness, or given.
+      obtain ⟨hb, pr, hpr, heval⟩ : branchWf ρ ∧ ∃ pr ∈ branchesOf (.guard b ρ),
+          pr.1.eval σ γ = true :=
+        hw.elim (fun ⟨hb, _, hex⟩ => ⟨hb, hex σ γ⟩) id
+      rw [branchesOf] at hpr
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hpr
+      simp only [BExpr.eval, Bool.and_eq_true] at heval
+      rcases branch_trichotomy ρ hg (Or.inr ⟨hb, q, hq, heval.2⟩) hsb with
+        hc | ht | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
+      · exact Or.inl ⟨heval.1, hc⟩
+      · exact Or.inr (Or.inl ⟨heval.1, ht⟩)
+      · exact Or.inr (Or.inr (Or.inl ⟨c, heval.1, hw'⟩))
+      · exact Or.inr (Or.inr (Or.inr ⟨c, ⟨heval.1, hw'⟩, hn⟩))
   | .extChoice ρ₁ ρ₂, hg, hw, hsb => by
-      obtain ⟨hb₁, hb₂, hdisj, hex⟩ := hw
-      obtain ⟨pr, hpr, heval⟩ := hex σ γ
-      have hsb₁ : ∀ c, mentionsSend c ρ₁ →
-          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
-        fun c hc => hsb c (Or.inl hc)
-      have hsb₂ : ∀ c, mentionsSend c ρ₂ →
-          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
-        fun c hc => hsb c (Or.inr hc)
+      obtain ⟨hb₁, hb₂, pr, hpr, heval⟩ : branchWf ρ₁ ∧ branchWf ρ₂ ∧
+          ∃ pr ∈ branchesOf ρ₁ ++ branchesOf ρ₂, pr.1.eval σ γ = true :=
+        hw.elim (fun ⟨hb₁, hb₂, _, hex⟩ => ⟨hb₁, hb₂, hex σ γ⟩)
+          (fun ⟨⟨hb₁, hb₂⟩, hex⟩ => ⟨hb₁, hb₂, hex⟩)
       rcases List.mem_append.mp hpr with hin | hin
-      · rcases branch_enabled ρ₁ hb₁ pr hin heval hsb₁ with hc | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
-        · exact Or.inl (by rw [canStep]; exact Or.inl hc)
-        · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inl hw'⟩))
-        · exact Or.inr (Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact Or.inl hw', hn⟩))
-      · rcases branch_enabled ρ₂ hb₂ pr hin heval hsb₂ with hc | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
-        · exact Or.inl (by rw [canStep]; exact Or.inr hc)
-        · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inr hw'⟩))
-        · exact Or.inr (Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact Or.inr hw', hn⟩))
+      · rcases branch_trichotomy ρ₁ hg.1 (Or.inr ⟨hb₁, pr, hin, heval⟩)
+            (fun c hc => hsb c (Or.inl hc)) with hc | ht | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
+        · exact Or.inl (Or.inl hc)
+        · exact Or.inr (Or.inl (Or.inl ht))
+        · exact Or.inr (Or.inr (Or.inl ⟨c, Or.inl hw'⟩))
+        · exact Or.inr (Or.inr (Or.inr ⟨c, Or.inl hw', hn⟩))
+      · rcases branch_trichotomy ρ₂ hg.2 (Or.inr ⟨hb₂, pr, hin, heval⟩)
+            (fun c hc => hsb c (Or.inr hc)) with hc | ht | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
+        · exact Or.inl (Or.inr hc)
+        · exact Or.inr (Or.inl (Or.inr ht))
+        · exact Or.inr (Or.inr (Or.inl ⟨c, Or.inr hw'⟩))
+        · exact Or.inr (Or.inr (Or.inr ⟨c, Or.inr hw', hn⟩))
   | .seq ρ₁ ρ₂, hg, hw, hsb => by
-      have hsb₁ : ∀ c, mentionsSend c ρ₁ →
-          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
-        fun c hc => hsb c (Or.inl hc)
-      have hsb₂ : ∀ c, mentionsSend c ρ₂ →
-          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
-        fun c hc => hsb c (Or.inr hc)
-      rcases blocked_trichotomy ρ₁ hg.1 hw.1 hsb₁ with hc | ht | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
-      · exact Or.inl (by rw [canStep]; exact Or.inl hc)
-      · rcases blocked_trichotomy ρ₂ hg.2 hw.2 hsb₂ with hc | ht₂ | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
-        · exact Or.inl (by rw [canStep]; exact Or.inr ⟨ht, hc⟩)
-        · exact Or.inr (Or.inl (by rw [terminated]; exact ⟨ht, ht₂⟩))
-        · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inr ⟨ht, hw'⟩⟩))
-        · exact Or.inr (Or.inr (Or.inr
-            ⟨c, by rw [waitsOnSend]; exact Or.inr ⟨ht, hw'⟩, hn⟩))
-      · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inl hw'⟩))
-      · exact Or.inr (Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact Or.inl hw', hn⟩))
+      have hw' : choicesWf ρ₁ ∧ choicesWf ρ₂ := hw.elim id (·.1)
+      rcases branch_trichotomy ρ₁ hg.1 (Or.inl hw'.1) (fun c hc => hsb c (Or.inl hc)) with
+        hc | ht | ⟨c, hw₁⟩ | ⟨c, hw₁, hn⟩
+      · exact Or.inl (Or.inl hc)
+      · rcases branch_trichotomy ρ₂ hg.2 (Or.inl hw'.2) (fun c hc => hsb c (Or.inr hc)) with
+          hc | ht₂ | ⟨c, hw₂⟩ | ⟨c, hw₂, hn⟩
+        · exact Or.inl (Or.inr ⟨ht, hc⟩)
+        · exact Or.inr (Or.inl ⟨ht, ht₂⟩)
+        · exact Or.inr (Or.inr (Or.inl ⟨c, Or.inr ⟨ht, hw₂⟩⟩))
+        · exact Or.inr (Or.inr (Or.inr ⟨c, Or.inr ⟨ht, hw₂⟩, hn⟩))
+      · exact Or.inr (Or.inr (Or.inl ⟨c, Or.inl hw₁⟩))
+      · exact Or.inr (Or.inr (Or.inr ⟨c, Or.inl hw₁, hn⟩))
   | .mu x ρ, hg, hw, hsb => by
-      have hsb' : ∀ c, mentionsSend c ρ →
-          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
-        fun c hc => hsb c hc
-      rcases blocked_trichotomy ρ hg hw hsb' with hc | ht | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
-      · exact Or.inl (by rw [canStep]; exact hc)
-      · exact Or.inr (Or.inl (by rw [terminated]; exact ht))
-      · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact hw'⟩))
-      · exact Or.inr (Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact hw', hn⟩))
+      have hw' : choicesWf ρ := hw.elim id (·.1)
+      rcases branch_trichotomy ρ hg (Or.inl hw') hsb with hc | ht | ⟨c, hw₁⟩ | ⟨c, hw₁, hn⟩
+      · exact Or.inl hc
+      · exact Or.inr (Or.inl ht)
+      · exact Or.inr (Or.inr (Or.inl ⟨c, hw₁⟩))
+      · exact Or.inr (Or.inr (Or.inr ⟨c, hw₁, hn⟩))
+
+/-- **Blocked trichotomy** — now *four* dispositions. A shallowly-guarded
+    process whose choices meet Wf3, each of whose mentioned send channels
+    is either buffered within capacity (async) or entry-less (declared sync),
+    either steps, has successfully finished, waits on a receive, or holds a
+    ready send-offer on an entry-less channel (a blocked sync rendezvous
+    sender). The blocking primitives are an empty-buffer receive and a
+    bufferless send: computations and `Ω` always step, buffered sends never
+    block (Send/Loss), and a choice always has an enabled branch (Wf3
+    exhaustiveness), which steps, has terminated or waits. -/
+theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
+    ∀ ρ : Proc, ρ.recGuarded → choicesWf ρ →
+      (∀ c, mentionsSend c ρ →
+        (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none) →
+      canStep N σ γ ρ ∨ terminated N σ γ ρ ∨ (∃ c, waitsOn N σ γ ρ c) ∨
+        (∃ c, waitsOnSend N σ γ ρ c ∧ γ.lookup c = none) :=
+  fun ρ hg hw hsb => branch_trichotomy ρ hg (Or.inl hw) hsb
 
 -- ───────────────────────────────────────────────────────────────────
 -- The invocation: bundle, mentions, non-termination, steps, waits
