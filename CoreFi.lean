@@ -51,6 +51,8 @@ public import CoreFi.Ring.Refines
 public import CoreFi.Ring.Recheck
 public import CoreFi.Ring.Machine
 public import CoreFi.Ring.MachineRefines
+public import CoreFi.Ring.MachineBoot
+public import CoreFi.Ring.MachineWake
 
 /-!
 # CoreFi — Lean 4 mechanisation
@@ -125,8 +127,10 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Ring/Linearizable` | — (fic's runtime ring) | `contents` (Lamport's state function: the slots from the oldest value to the newest); `Linked`; `EndsTr.refines` (one step of the ends is one step of the queue, or none, with each call's linearization point); `run_refines`, `linearizable` (a run of the ends, internal steps dropped, is a run of the queue); `ends_fifo`; `stands_simulation` (the same as a `Cslib.LTS.IsSimulation` of the saturated ends by the saturated queue) |
 | `CoreFi/Ring/Refines` | rules Send, Loss, Recv | The queue is the llts's buffer `γ(c)`: `localTr_send_queue`, `localTr_recv_queue` (any step that sends or receives on `c` acts on the buffer as the queue's Send, Loss or Recv); at a prefix, exactly: `send_step`, `recv_step`, `recv_blocked_iff` (a receive is blocked exactly when the queue's step is `empty`) |
 | `CoreFi/Ring/Recheck` | — (fic's runtime ring) | The receiver's re-check is needed, as in the echo server's queues: `blindLTS` (a receiver that may request a signal and return without the re-check), `blind_loses_a_wakeup` (a run of it, on a ring of any size, to the state `no_lost_wakeup` rules out) |
-| `CoreFi/Ring/Machine` | rules Ileave, Send, Loss, Recv, with fic's runtime ring | `machineLTS`: the glts on MicroKit with a ring for each async channel, one access to shared memory per step (`Machine`, `MachineTr`): a PD's send and receive run as the ring's `fi_send` and `fi_recv`, the configuration's step at the ring's linearization point; a PD parks after draining its rings, and a notification wakes it; `Machine.Coherent` (a ring sleeps exactly when its receiver does); `MachineTr.ring_run` (each ring moves by a run of `endsLTS`) |
+| `CoreFi/Ring/Machine` | rules Ileave, Send, Loss, Recv, with fic's runtime ring | `machineLTS`: the glts on MicroKit with a ring for each async channel, one access to shared memory per step (`Machine`, `MachineTr`): a PD's send and receive run as the ring's `fi_send` and `fi_recv`, the configuration's step at the ring's linearization point; a PD parks once a receive on each channel it waits on has found nothing, and a notification wakes it; `Machine.Coherent` (a ring sleeps exactly when its receiver does); `MachineTr.ring_run` (each ring moves by a run of `endsLTS`) |
 | `CoreFi/Ring/MachineRefines` | rules Ileave, Send, Loss, Recv, with fic's runtime ring | `machine_refines`: the glts simulates the machine, internal steps apart; `MInv` (the buffer invariant, each buffer its ring's queue with the ring `Linked`: `Machine.Coupled`, and `Coherent`), kept by every step (`MachineTr.minv`); `MachineTr.forget` (a visible step is a glts step, an internal one leaves the configuration) |
+| `CoreFi/Ring/MachineBoot` | rule Init, with fic's runtime ring | `Machine.boot`: the booted configuration, every PD parked, each async channel's ring holding its buffer (`bootRing`: what `fi_send`, once per value, leaves in a zeroed ring, `ringAfter_reachable`; `contents_bootRing`); `Boot.minv`; `boot_machine_refines` (the booted glts simulates the booted machine, `Cslib.LTS.Similarity`) |
+| `CoreFi/Ring/MachineWake` | rules Park, Wake, with fic's runtime ring | `boot_no_lost_wakeup`: from the boot, a parked PD that the glts lets step has a channel it receives on whose notification is pending (a wake runs it, `wake_of_pend`) or whose sender is on its way to raise it (`Owed`); `WInv` (the refinement's invariant, `ParkInv` read of the machine, `Signalling` on every ring, a parked PD's request standing on every channel it waits on), kept by every step (`MachineTr.winv`, `machine_run`) and holding at the boot (`Boot.winv`); `WInv.owes`, `WInv.no_lost_wakeup` |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
