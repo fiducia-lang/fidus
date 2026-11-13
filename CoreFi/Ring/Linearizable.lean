@@ -37,10 +37,10 @@ So the model of a system may take each of them as one atomic step.
   the empty queue.
 * `ends_fifo`: so the values the ends received are those sent, in order,
   then those still in the ring.
-* `ringLTS`, `Stands`, `stands_simulation`: the same in cslib's terms. On the
-  two systems side by side, a state and the queue it stands for are related
-  by a `Cslib.LTS.IsHomSimulation` of the saturated system: the queue simulates the
-  ends, internal steps apart.
+* `Stands`, `stands_simulation`: the same in cslib's terms. A state of the
+  ends and the queue it stands for are related by a `Cslib.LTS.IsSimulation`
+  of the saturated ends by the saturated queue: the queue simulates the ends,
+  internal steps apart.
 -/
 
 @[expose] public section
@@ -271,22 +271,14 @@ theorem ends_fifo {N : ℕ} (hN : 0 < N) {slots : ℕ → α} {s : Ends α} {μs
 -- As a simulation
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The two ends and the queue, side by side. -/
-def ringLTS (α : Type) (N : ℕ) : LTS (Ends α ⊕ List α) (Op α) where
-  Tr
-    | .inl s, μ, .inl s' => EndsTr N s μ s'
-    | .inr q, μ, .inr q' => QueueTr N q μ q'
-    | _, _, _ => False
-
 /-- A state of the ends, and the queue it stands for. -/
-def Stands (N : ℕ) : Ends α ⊕ List α → Ends α ⊕ List α → Prop
-  | .inl s, .inr q => Linked N s ∧ q = contents N s
-  | _, _ => False
+def Stands (N : ℕ) (s : Ends α) (q : List α) : Prop :=
+  Linked N s ∧ q = contents N s
 
 /-- One step of the ends is a saturated step of the queue. -/
 private theorem stands_step {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
     (h : EndsTr N s μ s') (inv : Linked N s) :
-    Linked N s' ∧ (ringLTS α N).STr (.inr (contents N s)) μ (.inr (contents N s')) := by
+    Linked N s' ∧ (queueLTS α N).STr (contents N s) μ (contents N s') := by
   obtain ⟨inv', hcase⟩ := EndsTr.refines hN h inv
   refine ⟨inv', ?_⟩
   rcases hcase with ⟨rfl, heq⟩ | hq
@@ -295,56 +287,40 @@ private theorem stands_step {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
   · exact LTS.STr.single hq
 
 /-- Internal steps of the ends are internal steps of the queue. -/
-private theorem stands_τSTr {N : ℕ} (hN : 0 < N) {x x' : Ends α ⊕ List α}
-    (h : (ringLTS α N).τSTr x x') :
-    ∀ s, x = .inl s → Linked N s →
-      ∃ s', x' = .inl s' ∧ Linked N s' ∧
-        (ringLTS α N).STr (.inr (contents N s)) HasTau.τ (.inr (contents N s')) := by
+private theorem stands_τSTr {N : ℕ} (hN : 0 < N) {s s' : Ends α}
+    (h : (endsLTS α N).τSTr s s') (inv : Linked N s) :
+    Linked N s' ∧ (queueLTS α N).STr (contents N s) HasTau.τ (contents N s') := by
   induction h with
-  | refl => exact fun s hx inv => ⟨s, hx, inv, .refl⟩
-  | @tail x₂ x₃ _ hstep ih =>
-    intro s hx inv
-    obtain ⟨s₂, rfl, inv₂, h₁⟩ := ih s hx inv
-    have hstep : (ringLTS α N).Tr (.inl s₂) HasTau.τ x₃ := hstep
-    match x₃, hstep with
-    | .inl s₃, hstep =>
-      obtain ⟨inv₃, h₂⟩ := stands_step hN hstep inv₂
-      exact ⟨s₃, rfl, inv₃, LTS.STr.trans_τ h₁ h₂⟩
+  | refl => exact ⟨inv, .refl⟩
+  | tail _ hstep ih =>
+    obtain ⟨inv₂, h₁⟩ := ih
+    obtain ⟨inv₃, h₂⟩ := stands_step hN hstep inv₂
+    exact ⟨inv₃, LTS.STr.trans_τ h₁ h₂⟩
 
 /-- A saturated step of the ends is a saturated step of the queue. -/
-private theorem stands_sTr {N : ℕ} (hN : 0 < N) {x x' : Ends α ⊕ List α} {μ : Op α}
-    (h : (ringLTS α N).STr x μ x') :
-    ∀ s, x = .inl s → Linked N s →
-      ∃ s', x' = .inl s' ∧ Linked N s' ∧
-        (ringLTS α N).STr (.inr (contents N s)) μ (.inr (contents N s')) := by
+private theorem stands_sTr {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
+    (h : (endsLTS α N).STr s μ s') (inv : Linked N s) :
+    Linked N s' ∧ (queueLTS α N).STr (contents N s) μ (contents N s') := by
   cases h
-  case refl => exact fun s hx inv => ⟨s, hx, inv, .refl⟩
-  case tr x₂ x₃ h₁ hstep h₃ =>
-    intro s hx inv
-    obtain ⟨s₂, rfl, inv₂, k₁⟩ := stands_τSTr hN h₁ s hx inv
-    match x₃, hstep, h₃ with
-    | .inl s₃, hstep, h₃ =>
-      obtain ⟨inv₃, k₂⟩ := stands_step hN hstep inv₂
-      obtain ⟨s₄, rfl, inv₄, k₃⟩ := stands_τSTr hN h₃ s₃ rfl inv₃
-      exact ⟨s₄, rfl, inv₄, LTS.STr.comp k₁ k₂ k₃⟩
+  case refl => exact ⟨inv, .refl⟩
+  case tr s₂ s₃ h₁ hstep h₃ =>
+    obtain ⟨inv₂, k₁⟩ := stands_τSTr hN h₁ inv
+    obtain ⟨inv₃, k₂⟩ := stands_step hN hstep inv₂
+    obtain ⟨inv₄, k₃⟩ := stands_τSTr hN h₃ inv₃
+    exact ⟨inv₄, LTS.STr.comp k₁ k₂ k₃⟩
 
 /-- **Linearizability, as a simulation.** The queue simulates the ends,
-    internal steps apart: `Stands` is a `Cslib.LTS.IsHomSimulation` of the saturated
-    system. -/
+    internal steps apart: `Stands` is a `Cslib.LTS.IsSimulation` of the
+    saturated ends by the saturated queue. -/
 theorem stands_simulation {N : ℕ} (hN : 0 < N) :
-    LTS.IsHomSimulation (ringLTS α N).saturate (Stands (α := α) N) := by
-  intro x y hr μ x' htr
-  rcases x with s | q₁ <;> rcases y with s₂ | q
-  · exact hr.elim
-  · obtain ⟨inv, rfl⟩ := hr
-    obtain ⟨s', rfl, inv', h⟩ := stands_sTr hN htr s rfl inv
-    exact ⟨.inr (contents N s'), h, inv', rfl⟩
-  · exact hr.elim
-  · exact hr.elim
+    LTS.IsSimulation (endsLTS α N).saturate (queueLTS α N).saturate (Stands (α := α) N) := by
+  rintro s _ ⟨inv, rfl⟩ μ s' htr
+  obtain ⟨inv', h⟩ := stands_sTr hN htr inv
+  exact ⟨contents N s', h, inv', rfl⟩
 
 /-- A zeroed ring stands for the empty queue. -/
 theorem stands_init {N : ℕ} (slots : ℕ → α) :
-    Stands N (.inl (Ends.init slots)) (.inr []) :=
+    Stands N (Ends.init slots) [] :=
   ⟨Linked.init slots, by simp [contents, Ends.init, window]⟩
 
 end CoreFi.Ring
