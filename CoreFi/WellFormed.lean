@@ -67,16 +67,20 @@ def Wf1 (prog : Program) : Prop :=
 
 -- ── Wf2: Acyclic channel dependency ─────────────────────────────────
 
-/-- `p` may wait on `q`: the receiver of any channel waits on its sender, and
-    the sender of a sync channel also waits on its receiver, since a
-    rendezvous blocks. Async sends never block (Send, or Loss at capacity).
-    The sender edges are what exclude a mixed async/sync cycle; a pure sync
-    cycle is already excluded by Chan-Sync's priority order. -/
+/-- `p` may wait on `q`: the receiver of an async channel waits on its
+    sender, for a message, and the sender of a sync channel waits on its
+    receiver, for the rendezvous. Async sends never block (Send, or Loss at
+    capacity), and the receiver of a sync channel does not wait for a call:
+    it answers one when it is ready, and receives on no sync channel
+    otherwise (`ProtectedWf.notifiedAsync`). So a sync channel is one edge,
+    from its sender; with an edge back it would be a cycle on its own, and
+    Wf2 would admit no sync channel. The sender edges are what exclude a
+    mixed async/sync cycle. -/
 def dependsOn (prog : Program) (p q : PDId) : Prop :=
   ∃ c ∈ prog.chans,
     match prog.channels.lookup c with
     | some ch =>
-        (p = ch.receiver ∧ q = ch.sender) ∨
+        (ch.kind = .async ∧ p = ch.receiver ∧ q = ch.sender) ∨
         (ch.kind = .sync ∧ p = ch.sender ∧ q = ch.receiver)
     | none    => False
 

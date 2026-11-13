@@ -92,7 +92,7 @@ theorem park_deadlock_freedom (hwf : WellFormed prog) (hne : prog.pds.Nonempty)
           · simp only [Program.chans]
             exact Finmap.mem_keys.mpr (Finmap.mem_iff.mpr ⟨_, hch⟩)
           · simp only [hch]
-            exact Or.inl ⟨hrecv.symm, trivial⟩
+            exact Or.inl ⟨waitsOn_async hwf hp (hinv.settled p) hwc hch, hrecv.symm, trivial⟩
         · exact absurd ⟨p, hp, c, hwc, ⟨ch, hch, hs⟩, fun v q' hlk =>
             hq (canStep_of_waitsOn _ c hwc ⟨v, q', hlk⟩)⟩ henv
       · exact dependsOn_of_waitsOnSend hwf hinv.inv (hinv.df.invocation_sends hwf hp) hwc hn
