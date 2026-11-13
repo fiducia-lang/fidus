@@ -165,7 +165,7 @@ def ccfgLTS (G : Ccfg) (env : FnEnv) (N : ChanId → ℕ) :
 -- ───────────────────────────────────────────────────────────────────
 
 /-- `⟨ℓ, σ, γ⟩` is at an exit, possibly through event-less edges whose guards
-    hold: the graph-side `terminated`, which the scheduler's restart reads. -/
+    hold: the graph-side `terminated`, which the handler loop reads. -/
 inductive Ccfg.AtExit (G : Ccfg) : ℕ → LocalStore → ChanView → Prop where
   | here {ℓ σ γ} (hex : ℓ ∈ G.exits) : Ccfg.AtExit G ℓ σ γ
   | eps {e : Edge} {σ γ}

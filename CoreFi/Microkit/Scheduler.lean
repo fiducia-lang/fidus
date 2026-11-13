@@ -5,13 +5,16 @@ public import CoreFi.WaitsOn
 public import Mathlib.Data.List.Sort
 
 /-!
-# MicroKit's scheduler: MK-Restart and MK-Init
+# MicroKit's scheduler: HandlerLoop and MK-Init
 
 The two rules of MicroKit's scheduler, as definitions. What is proved of them
 is elsewhere: the glts reads the invocation in its rules (`Glts.lean`), and
 the boot's properties are in `BootSound.lean`.
 
-## MK-Restart
+## HandlerLoop
+
+The name is libmicrokit's: `handler_loop` is the loop in which a PD waits
+for its next message and runs the entry point for it.
 
 The scheduler invokes `notified` for a message, and an invocation that is
 done is done. A PD in its event loop has the residual `Skip`, and its next
@@ -40,7 +43,7 @@ run of `init` to a terminated residual.
 namespace CoreFi
 
 -- ───────────────────────────────────────────────────────────────────
--- MK-Restart: when a run is over, and the invocation a PD is in
+-- HandlerLoop: when a run is over, and the invocation a PD is in
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The notified body of PD `p`, or `Skip` if undeclared. -/
@@ -56,7 +59,7 @@ def protectedOf (prog : Program) (p : PDId) : Proc :=
 def returned (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) (ρ : Proc) : Prop :=
   terminated N σ γ ρ ∨ ∃ c, waitsOn N σ γ ρ c
 
-/-- **MK-Restart.** The invocation PD `p` is in: its residual, or — in its
+/-- **HandlerLoop.** The invocation PD `p` is in: its residual, or — in its
     event loop, the residual `Skip` — a fresh run of its notified body. The
     invocation is no step of its own (Σ_g has no silent label): it is folded
     into the first step of the fresh body, which takes a message. -/

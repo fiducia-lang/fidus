@@ -18,7 +18,7 @@ as a `Cslib.LTS.IsBisimulation` between the llts and the graph's
 interpretation, each labelled by the event (`localEventLTS`,
 `Ccfg.eventLTS`).
 
-The re-invocation is not the graph's: MK-Restart is a rule of the global
+The re-invocation is not the graph's: HandlerLoop is a rule of the global
 composition (`GlobalState.invocation`), where a PD in its event loop is
 replaced by a fresh body — on the graph side, the exit by the head. So the
 correspondence is stated per invocation, and lifted to the program at a
@@ -278,7 +278,7 @@ theorem IRel.env_change {prog : Program} {N : ChanId → ℕ} {body ρ : Proc} {
 
 /-- **Flattening correctness, from the program.** In a well-formed system,
     at any reachable configuration, a parked PD's invocation — the fresh body
-    (MK-Restart) — and the head of its `notified` graph are related by a
+    (HandlerLoop) — and the head of its `notified` graph are related by a
     bisimulation, over the PD's store and the shared Γ. -/
 theorem parked_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ gs : GlobalState}
     {p : PDId} {pd : Orchestration} (hwf : WellFormed prog)

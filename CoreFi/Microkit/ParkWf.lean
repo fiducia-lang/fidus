@@ -14,7 +14,7 @@ Of a configuration (`ParkWf`), for no wake-up to be lost (`ParkSound.lean`):
   declared PD of a well-formed system does.
 
 The second follows from the first: a PD in its event loop is in a fresh run
-of its body (MK-Restart), which is receive-headed, so it can step exactly
+of its body (HandlerLoop), which is receive-headed, so it can step exactly
 when a head receive has a value, and what it waits on is fixed
 (`parkStable_of_skip`). Neither the store nor another buffer has a say: a
 run that is over is not tested again.

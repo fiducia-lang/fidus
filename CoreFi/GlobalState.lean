@@ -107,7 +107,7 @@ theorem GlobalState.setLocalFrom_localStateOf_self
 abbrev InitStoreFn := PDId → LocalStore
 
 /-- Initial global configuration: every PD is parked, its residual `Skip`,
-    so its first step is its body's (MK-Restart); the stores are the
+    so its first step is its body's (HandlerLoop); the stores are the
     post-constructor ones and channel buffers start at `Γ₀` (possibly
     non-empty if constructors enqueue); no PD is in a call. -/
 def initGlobalState (initStore : InitStoreFn) (Γ₀ : ChanState) : GlobalState where
