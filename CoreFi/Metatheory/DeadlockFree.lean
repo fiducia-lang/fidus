@@ -186,19 +186,6 @@ theorem WellFormed.bodyWf {prog : Program} (hwf : WellFormed prog) {p : PDId}
   ⟨hwf.notifiedClosed p pd hpd, hwf.notifiedGuarded p pd hpd,
    hwf.notifiedMusClosed p pd hpd, (hwf.wf3 p pd hpd).1⟩
 
-theorem bodyOf_eq {prog : Program} {p : PDId} {pd : Orchestration}
-    (hpd : prog.orchestrations.lookup p = some pd) :
-    bodyOf prog p = pd.notifiedBody := by
-  simp [bodyOf, hpd]
-
-theorem exists_orchestration_of_mem_pds {prog : Program} {p : PDId} (hp : p ∈ prog.pds) :
-    ∃ pd, prog.orchestrations.lookup p = some pd :=
-  Finmap.mem_iff.mp (Finmap.mem_keys.mp hp)
-
-theorem protectedOf_eq {prog : Program} {p : PDId} {pd : Orchestration}
-    (hpd : prog.orchestrations.lookup p = some pd) : protectedOf prog p = pd.protectedBody := by
-  simp [protectedOf, hpd]
-
 /-- The bundle of a declared PD's protected body. -/
 theorem WellFormed.protectedLocalWf {prog : Program} (hwf : WellFormed prog) {p : PDId}
     {pd : Orchestration} (hpd : prog.orchestrations.lookup p = some pd) :
@@ -353,9 +340,6 @@ theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
             fun c' hc' => hmb.2 c' (sendOffer_mentions_back hs hc')⟩
         · rw [gs.setLocalFrom_proc_ne ss' hqs]
           exact hdf q hq
-
-/-- `Skip` satisfies the bundle. -/
-theorem localWf_skip : LocalWf .skip := ⟨trivial, trivial, trivial, trivial⟩
 
 /-- `DFInv` holds at the initial configuration: every PD is parked at `Skip`,
     which mentions nothing. -/

@@ -2,7 +2,6 @@ module
 
 public import CoreFi.Ccfg.Located
 public import CoreFi.Metatheory.SubjectReduction
-public import CoreFi.Metatheory.SyncDeterminismWf
 
 /-!
 # Forward simulation: llts steps are graph steps

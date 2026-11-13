@@ -25,14 +25,6 @@ open Cslib
 
 variable {prog : Program} {env : FnEnv}
 
-theorem ringSender_unique {c : ChanId} {p q : PDId} (hp : prog.ringSender c p)
-    (hq : prog.ringSender c q) : p = q := by
-  obtain ⟨ch, hch, -, rfl⟩ := hp
-  obtain ⟨ch', hch', -, rfl⟩ := hq
-  rw [hch] at hch'
-  cases hch'
-  rfl
-
 -- ───────────────────────────────────────────────────────────────────
 -- A sender in a send
 -- ───────────────────────────────────────────────────────────────────
@@ -73,7 +65,7 @@ private theorem sendInv_of_sender {m m' : Machine} {c₀ : ChanId} {p₀ : PDId}
   rw [hawake]
   by_cases hc : c = c₀
   · subst hc
-    obtain rfl := ringSender_unique hs₀ hq
+    obtain rfl := Program.ringSender_unique hs₀ hq
     refine ⟨hawake₀, fun c' hc' hb => hfree.1 c' hc' ?_, fun hrr => hrpc.trans (hfree.2 hrr)⟩
     exact (busyOn_congr (by rw [hrings c' hc']) (by rw [hrings c' hc'])).mp hb
   · have hspc : (m.rings c).spc ≠ .idle := by rwa [hrings c hc] at hspc'
@@ -85,7 +77,7 @@ private theorem sendInv_of_sender {m m' : Machine} {c₀ : ChanId} {p₀ : PDId}
     by_cases hc'₀ : c' = c₀
     · subst hc'₀
       rcases hb with ⟨hs', -⟩ | ⟨hr', hne⟩
-      · exact absurd (ringSender_unique hs' hs₀) hqp
+      · exact absurd (Program.ringSender_unique hs' hs₀) hqp
       · exact .inr ⟨hr', by rwa [hrpc] at hne⟩
     · exact (busyOn_congr (by rw [hrings c' hc'₀]) (by rw [hrings c' hc'₀])).mp hb
 

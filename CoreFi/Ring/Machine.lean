@@ -1,7 +1,6 @@
 module
 
-public import CoreFi.Ring.Linearizable
-public import CoreFi.Ring.Refines
+public import CoreFi.Ring.Ends
 public import CoreFi.Microkit.Scheduler
 
 /-!
@@ -58,6 +57,22 @@ theorem Program.ringReceiver_unique {prog : Program} {c : ChanId} {p q : PDId}
   rw [hch] at hch'
   cases hch'
   rfl
+
+theorem Program.ringSender_unique {prog : Program} {c : ChanId} {p q : PDId} (hp : prog.ringSender c p)
+    (hq : prog.ringSender c q) : p = q := by
+  obtain ⟨ch, hch, -, rfl⟩ := hp
+  obtain ⟨ch', hch', -, rfl⟩ := hq
+  rw [hch] at hch'
+  cases hch'
+  rfl
+
+theorem Program.ringSender.async {prog : Program} {c : ChanId} {p : PDId} (h : prog.ringSender c p) :
+    c ∈ prog.asyncChans :=
+  let ⟨_, hch, hk, _⟩ := h; Program.mem_asyncChans_of_lookup hch hk
+
+theorem Program.ringReceiver.async {prog : Program} {c : ChanId} {p : PDId} (h : prog.ringReceiver c p) :
+    c ∈ prog.asyncChans :=
+  let ⟨_, hch, hk, _⟩ := h; Program.mem_asyncChans_of_lookup hch hk
 
 namespace Ring
 

@@ -406,4 +406,26 @@ example {N : ℕ} (hN : 0 < N) (slots : ℕ → α) (v : α) :
       (.stepL (EndsTr.required rfl rfl) (.stepL (EndsTr.notify rfl) .refl)))),
     rfl, Nat.zero_lt_one, rfl⟩
 
+-- ── What a step does to the request and to the sender ──
+
+/-- A step of a ring that leaves the receiver's pc and sleep leaves its
+    request. -/
+theorem EndsTr.requested_eq {N : ℕ} {s s' : Ends α} {μ : Op α} (h : EndsTr N s μ s')
+    (hrpc : s'.rpc = s.rpc) (hawake : s'.awake = s.awake) :
+    s'.ghost.requested = s.ghost.requested := by
+  cases h <;> simp_all
+
+/-- A send that goes in, or is lost, leaves the receiver's request. -/
+theorem EndsTr.requested_of_send {N : ℕ} {s s' : Ends α} {μ : Op α} {v : α}
+    (h : EndsTr N s μ s') (hμ : μ = .send v ∨ μ = .loss v) :
+    s'.ghost.requested = s.ghost.requested := by
+  cases h <;> simp_all
+
+/-- A step of a ring's sender that leaves it writing, or publishing, came
+    from its writing, from its idling, or left its pc alone. -/
+theorem EndsTr.spc_writing {M : ℕ} {s r : Ends α} {v : α} (h : EndsTr M s .τ r)
+    (hr : r.spc = .write v ∨ r.spc = .publish v) :
+    s.spc = .idle ∨ s.spc = r.spc ∨ (s.spc = .write v ∧ r.spc = .publish v) := by
+  cases h <;> simp_all
+
 end CoreFi.Ring

@@ -50,17 +50,6 @@ def Machine.toPark (m : Machine) : ParkState where
   pend := fun _ => false
   waiting := fun _ => none
 
-/-- The park's invariant reads only the configuration, the sleep and the
-    waits. -/
-theorem _root_.CoreFi.ParkInv.of_eq {m₁ m₂ : ParkState} (h : ParkInv prog m₁)
-    (hgs : m₂.gs = m₁.gs) (ha : m₂.awake = m₁.awake) (hw : m₂.waiting = m₁.waiting) :
-    ParkInv prog m₂ := by
-  obtain ⟨gs₁, a₁, s₁, p₁, w₁⟩ := m₁
-  obtain ⟨gs₂, a₂, s₂, p₂, w₂⟩ := m₂
-  simp only at hgs ha hw
-  subst hgs ha hw
-  exact ⟨h.inv, h.df, h.settled, h.undeclared, h.ended, h.calls⟩
-
 /-- A step of the llts of an awake PD keeps the park's invariant. -/
 private theorem parkInv_ileave (hwf : WellFormed prog) {m m' : Machine} {p : PDId}
     {l : LocalLabel} {sp' : LocalState} (h : ParkInv prog m.toPark) (hawake : m.awake p = true)
@@ -69,19 +58,6 @@ private theorem parkInv_ileave (hwf : WellFormed prog) {m m' : Machine} {p : PDI
     ParkInv prog m'.toPark :=
   ((ParkTr.ileave (prog := prog) (env := env) (m := m.toPark) hawake
     ⟨rfl, fun _ ⟨_, hq⟩ => by simp [Machine.toPark] at hq⟩ hstep).parkInv hwf h).of_eq hgs ha rfl
-
-/-- In its event loop, a PD waits on the same channels, whatever the store
-    and the buffers: its body's head receives are unguarded. -/
-theorem waits_skip_iff (hwf : WellFormed prog) {gs gs' : GlobalState} {p : PDId} {c : ChanId}
-    (h : gs.proc p = .skip) (h' : gs'.proc p = .skip) :
-    gs'.waits prog p c ↔ gs.waits prog p c := by
-  unfold GlobalState.waits
-  rw [GlobalState.invocation_of_skip h, GlobalState.invocation_of_skip h']
-  by_cases hp : p ∈ prog.pds
-  · obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
-    exact recvHeaded_waitsOn_iff _ (by rw [bodyOf_eq hpd]; exact hwf.recvHeadedBodies p pd hpd) c
-  · rw [bodyOf_undeclared hp]
-    exact Iff.rfl
 
 /-- The receiver of an async channel is the PD that is its receiver. -/
 private theorem ringReceiver_eq {c : ChanId} {p q : PDId} (hr : prog.ringReceiver c p)
@@ -95,19 +71,6 @@ private theorem ringReceiver_eq {c : ChanId} {p q : PDId} (hr : prog.ringReceive
 -- ───────────────────────────────────────────────────────────────────
 -- The request
 -- ───────────────────────────────────────────────────────────────────
-
-/-- A step of a ring that leaves the receiver's pc and sleep leaves its
-    request. -/
-theorem EndsTr.requested_eq {N : ℕ} {s s' : Ends Val} {μ : Op Val} (h : EndsTr N s μ s')
-    (hrpc : s'.rpc = s.rpc) (hawake : s'.awake = s.awake) :
-    s'.ghost.requested = s.ghost.requested := by
-  cases h <;> simp_all
-
-/-- A send that goes in, or is lost, leaves the receiver's request. -/
-theorem EndsTr.requested_of_send {N : ℕ} {s s' : Ends Val} {μ : Op Val} {v : Val}
-    (h : EndsTr N s μ s') (hμ : μ = .send v ∨ μ = .loss v) :
-    s'.ghost.requested = s.ghost.requested := by
-  cases h <;> simp_all
 
 -- ───────────────────────────────────────────────────────────────────
 -- The invariant

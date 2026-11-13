@@ -40,13 +40,6 @@ namespace CoreFi
 
 variable {env : FnEnv} {N : ChanId → ℕ}
 
-/-- The head shape of a primitive event, values erased — what `evtHead` reads
-    off a branch leaf. -/
-def PrimEvent.head : PrimEvent → EvtHead
-  | .comp a   => .comp a
-  | .send c _ => .send c
-  | .recv c _ => .recv c
-
 -- ───────────────────────────────────────────────────────────────────
 -- A choice acts through one of its branches
 -- ───────────────────────────────────────────────────────────────────
@@ -344,9 +337,6 @@ theorem localTr_det_apart {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
           exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
             (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw.mu hm ρ hm.2 hw.mu))
             hbase hstep₂
-
-theorem LocalWf.recGuarded {ρ : Proc} (h : LocalWf ρ) : ρ.recGuarded :=
-  recGuarded_of_closed_allMuGuarded ρ h.1 h.2.1
 
 /-- **Local determinism from well-formedness** (`thm:determinism`, local
     ingredient): from a `LocalWf` state, two steps with the same base label

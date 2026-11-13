@@ -280,6 +280,13 @@ theorem localTr_structure {env : FnEnv} {N : ChanId → ℕ}
 def LocalWf (ρ : Proc) : Prop :=
   ρ.closed ∧ ρ.allMuGuarded ∧ ρ.musClosed ∧ choicesWf ρ
 
+/-- The bundle gives shallow guardedness. -/
+theorem LocalWf.recGuarded {ρ : Proc} (h : LocalWf ρ) : ρ.recGuarded :=
+  recGuarded_of_closed_allMuGuarded ρ h.1 h.2.1
+
+/-- `Skip` satisfies the bundle. -/
+theorem localWf_skip : LocalWf .skip := ⟨trivial, trivial, trivial, trivial⟩
+
 /-- **Subject reduction.** A step from a closed, μ-guarded, μ-closed source
     whose choices meet Wf3 (or from a branch below a choice that does)
     yields a target satisfying the full bundle. -/

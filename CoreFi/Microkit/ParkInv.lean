@@ -35,10 +35,6 @@ namespace CoreFi
 
 open Cslib
 
-/-- The async fragment: no sync channel is declared. -/
-def Program.asyncOnly (prog : Program) : Prop :=
-  ∀ c ch, prog.channels.lookup c = some ch → ch.kind = .async
-
 /-- **The park's invariant.** -/
 structure ParkInv (prog : Program) (m : ParkState) : Prop where
   inv : Invariants prog prog.capacity m.gs
@@ -50,11 +46,6 @@ structure ParkInv (prog : Program) (m : ParkState) : Prop where
   ended : ∀ p, m.awake p = false → m.gs.proc p = .skip
   /-- A caller waits on the receiver of a sync channel it sends on. -/
   calls : ∀ p r, m.waiting p = some r → SyncEdge prog p r
-
-/-- An undeclared PD has the body `Skip`. -/
-theorem bodyOf_undeclared {prog : Program} {p : PDId} (hp : p ∉ prog.pds) :
-    bodyOf prog p = .skip := by
-  simp [bodyOf, Finmap.lookup_eq_none.mpr (fun h => hp (Finmap.mem_keys.mpr h))]
 
 namespace ParkInv
 
@@ -193,5 +184,41 @@ theorem park_run {prog : Program} {env : FnEnv} (hwf : WellFormed prog)
   | refl => exact ⟨h₀, inv₀⟩
   | stepL htr _ ih =>
     exact ih (htr.parkInv hwf h₀) (htr.noLostWakeup (h₀.parkWf hwf) inv₀)
+
+/-- A PD that waits on a channel is in its event loop: a run that waits is
+    over. -/
+theorem ParkInv.skip_of_waits {prog : Program} {m : ParkState} (h : ParkInv prog m) {p : PDId}
+    {c : ChanId} (hwait : m.gs.waits prog p c) : m.gs.proc p = .skip := by
+  rcases h.settled p with hs | hs
+  · exact hs
+  · by_contra hne
+    exact hs (.inr ⟨c, by
+      have := hwait
+      unfold GlobalState.waits at this
+      rwa [GlobalState.invocation_of_ne_skip hne] at this⟩)
+
+/-- The park's invariant reads only the configuration, the sleep and the
+    waits. -/
+theorem ParkInv.of_eq {prog : Program} {m₁ m₂ : ParkState} (h : ParkInv prog m₁)
+    (hgs : m₂.gs = m₁.gs) (ha : m₂.awake = m₁.awake) (hw : m₂.waiting = m₁.waiting) :
+    ParkInv prog m₂ := by
+  obtain ⟨gs₁, a₁, s₁, p₁, w₁⟩ := m₁
+  obtain ⟨gs₂, a₂, s₂, p₂, w₂⟩ := m₂
+  simp only at hgs ha hw
+  subst hgs ha hw
+  exact ⟨h.inv, h.df, h.settled, h.undeclared, h.ended, h.calls⟩
+
+/-- In its event loop, a PD waits on the same channels, whatever the store
+    and the buffers: its body's head receives are unguarded. -/
+theorem waits_skip_iff {prog : Program} (hwf : WellFormed prog) {gs gs' : GlobalState} {p : PDId} {c : ChanId}
+    (h : gs.proc p = .skip) (h' : gs'.proc p = .skip) :
+    gs'.waits prog p c ↔ gs.waits prog p c := by
+  unfold GlobalState.waits
+  rw [GlobalState.invocation_of_skip h, GlobalState.invocation_of_skip h']
+  by_cases hp : p ∈ prog.pds
+  · obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
+    exact recvHeaded_waitsOn_iff _ (by rw [bodyOf_eq hpd]; exact hwf.recvHeadedBodies p pd hpd) c
+  · rw [bodyOf_undeclared hp]
+    exact Iff.rfl
 
 end CoreFi

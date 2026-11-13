@@ -224,4 +224,14 @@ theorem EvtOffer.view_eq {fire} {s s' : LocalState} (h : EvtOffer N fire s s') :
   | guardT _ _ ih | extL _ ih | extR _ ih | seqTerm _ _ ih | muUnfold _ ih => exact ih
   | seqStep _ ih => exact ih
 
+/-- A receive is no computation event. -/
+theorem recvFire_not_comp {c : ChanId} {v : Val} :
+    ∀ a blk σ γ σ', ¬ recvFire c v (.comp a blk) σ γ σ' := by
+  rintro _ _ _ _ _ ⟨_, h, -⟩; cases h
+
+/-- A send is no computation event. -/
+theorem sendFire_not_comp {c : ChanId} {v : Val} :
+    ∀ a blk σ γ σ', ¬ sendFire c v (.comp a blk) σ γ σ' := by
+  rintro _ _ _ _ _ ⟨_, h, -⟩; cases h
+
 end CoreFi
