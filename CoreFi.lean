@@ -54,6 +54,8 @@ public import CoreFi.Ring.MachineRefines
 public import CoreFi.Ring.MachineBoot
 public import CoreFi.Ring.MachineWake
 public import CoreFi.Ring.MachineProgress
+public import CoreFi.Ring.MachineEnabled
+public import CoreFi.Ring.MachineDeadlock
 
 /-!
 # CoreFi — Lean 4 mechanisation
@@ -133,6 +135,8 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Ring/MachineBoot` | rule Init, with fic's runtime ring | `Machine.boot`: the booted configuration, every PD parked, each async channel's ring holding its buffer (`bootRing`: what `fi_send`, once per value, leaves in a zeroed ring, `ringAfter_reachable`; `contents_bootRing`); `Boot.minv`; `boot_machine_refines` (the booted glts simulates the booted machine, `Cslib.LTS.Similarity`) |
 | `CoreFi/Ring/MachineWake` | rules Park, Wake, with fic's runtime ring | `boot_no_lost_wakeup`: from the boot, a parked PD that the glts lets step has a channel it receives on whose notification is pending (a wake runs it, `wake_of_pend`) or whose sender is on its way to raise it (`Owed`); `WInv` (the refinement's invariant, `ParkInv` read of the machine, `Signalling` on every ring, a parked PD's request standing on every channel it waits on), kept by every step (`MachineTr.winv`, `machine_run`) and holding at the boot (`Boot.winv`); `WInv.owes`, `WInv.no_lost_wakeup` |
 | `CoreFi/Ring/MachineProgress` | rules Park, Wake, with fic's runtime ring | `boot_wakes`: from the boot, a parked PD that the glts lets step is run again by internal steps (the rest of a sender's `fi_send`, then the wake) that leave the glts's configuration as it was; `SendInv` (a sender in a send runs, free of every other channel operation), kept by every step (`MachineTr.sendInv`) and holding at the boot (`sendInv_boot`); `owed_wakes` (what a ring owes is delivered) |
+| `CoreFi/Ring/MachineEnabled` | rules Send, Loss, Recv, with fic's runtime ring | What a channel operation needs at its end holds there: `localTr_send_view` (a send keeps its step, of the same value, whatever the buffers: guards and values read the store), `terminated_view`, `waitsOn_view`, `returned_view`; `localTr_recv_of_waitsOn`, `localTr_recv_waitsOn`; `SendOfferInv` (a send in progress keeps its step), kept by every step (`MachineTr.sendOfferInv`); `RecvInv` (a receive in progress is its PD's only one, from its event loop, on a channel it waits on) |
+| `CoreFi/Ring/MachineDeadlock` | deadlock freedom, with fic's runtime ring | `boot_machine_deadlock_free`: from the boot, the machine with rings can step, or some PD waits on a channel of the environment (async channels only); `machine_enabled` (wherever the glts can step, the machine can); `MachineTr.recvInv`; `DInv`, `dInv_boot`, `machine_run_dInv`; `machine_run_reachable` (a run of the machine is a run of the glts) |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
