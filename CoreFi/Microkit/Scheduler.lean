@@ -1,15 +1,21 @@
 module
 
-public import CoreFi.GlobalState
+public import CoreFi.Glts
 public import CoreFi.WaitsOn
+public import CoreFi.Microkit.PPCall
+public import CoreFi.Microkit.Notify
+public import Cslib.Foundations.Semantics.LTS.HasTau
 public import Mathlib.Data.List.Sort
 
 /-!
-# MicroKit's scheduler: HandlerLoop and MK-Init
+# MicroKit's scheduler: HandlerLoop, Init, Park and Wake
 
-The two rules of MicroKit's scheduler, as definitions. What is proved of them
-is elsewhere: the glts reads the invocation in its rules (`Glts.lean`), and
-the boot's properties are in `BootSound.lean`.
+MicroKit's scheduling rules, as definitions: the handler loop, which the
+glts reads through its `HandlerLoop` interface (MicroKit's implementation is
+here), the boot, and the park and wake of the machine with notifications.
+What is proved of them is elsewhere: of the boot in `BootSound.lean`, of the
+machine in `ParkWf.lean`, `ParkSound.lean`, `ParkInv.lean` and
+`ParkBisim.lean`.
 
 ## HandlerLoop
 
@@ -25,34 +31,53 @@ The body is receive-headed, so a fresh run starts by taking a message.
 A run is over (`returned`) when its residual has terminated, or is back at a
 receive: a body that loops back to its head has returned to the kernel. The
 end is recorded when it happens: every step of the glts resets a residual
-whose run is over to `Skip` (`GlobalState.settle`, `PPCall.lean`). It is not
-tested again, so a later change of the store or of a buffer cannot bring a
-finished run back. Initially every PD is in its event loop.
+whose run is over to `Skip` (`GlobalState.settle`). It is not tested again,
+so a later change of the store or of a buffer cannot bring a finished run
+back. The same holds of a `protected` run after a rendezvous
+(`PPCall.lean`). Initially every PD is in its event loop.
 
-## MK-Init
+## Init
 
 `Boot prog env gs₀` runs each declared PD's constructor, in priority order
 (`bootOrder`), from the empty store over the buffers the previous
 constructors left, starting from empty buffers (`emptyBuffers`); the result
 parks every PD (`initGlobalState`). A constructor run (`InitRun`) is an llts
 run of `init` to a terminated residual.
+
+## Park and Wake
+
+The glts lets a quiet PD step as soon as a receive at its frontier has a
+value. On MicroKit a PD that has returned to the kernel steps again only when
+a notification is delivered. The machine is the glts with that.
+
+**The state** is a `GlobalState`, and per PD `awake` (it runs; `false` when it
+has returned to the kernel), per channel `signalled` (`false`: the receiver
+requests a signal) and `pend` (MicroKit's pending notification): the
+notification state of `Notify.lean`, with what a send does to it.
+
+| Rule | Step | What it does |
+|---|---|---|
+| Ileave | the glts's | for a PD that is awake; a send that goes in sets `signalled`, and raises `pend` if a signal was requested; a run that is over is recorded, as in the glts (`settle`) |
+| **Park** | `τ` | an awake PD with no step enabled returns to the kernel, and requests a signal on every channel it waits on |
+| **Wake** | `τ` | a parked PD with a notification pending on a channel it is the receiver of runs again; the notification is cleared |
+
+Which PD runs next is not decided: the steps interleave freely, as in the
+glts. `ParkTr.forget`: without the three fields, a visible step is a step of
+the glts and a `τ` step changes nothing.
+
+**G-Sync is not here yet**: the machine has no rendezvous, so its results are
+for programs without sync channels (issue #83).
 -/
 
 @[expose] public section
 
 namespace CoreFi
 
--- ───────────────────────────────────────────────────────────────────
--- HandlerLoop: when a run is over, and the invocation a PD is in
--- ───────────────────────────────────────────────────────────────────
+open Cslib
 
-/-- The notified body of PD `p`, or `Skip` if undeclared. -/
-def bodyOf (prog : Program) (p : PDId) : Proc :=
-  (prog.orchestrations.lookup p).map (·.notifiedBody) |>.getD .skip
-
-/-- The protected body of PD `p`, or `Skip` if undeclared. -/
-def protectedOf (prog : Program) (p : PDId) : Proc :=
-  (prog.orchestrations.lookup p).map (·.protectedBody) |>.getD .skip
+-- ───────────────────────────────────────────────────────────────────
+-- HandlerLoop: when a run is over, the invocation a PD is in, settling
+-- ───────────────────────────────────────────────────────────────────
 
 /-- **A run of an entry point is over** when its residual has terminated, or
     is back at a receive: a loop back to the head returns to the kernel. -/
@@ -107,17 +132,62 @@ theorem GlobalState.invocation_congr {prog : Program} {gs gs' : GlobalState} {p 
 @[simp] theorem GlobalState.invocationState_view (prog : Program) (gs : GlobalState) (p : PDId) :
     (gs.invocationState prog p).view = gs.chan := rfl
 
+open Classical in
+/-- **Settle.** Record the runs that are over: a residual whose run is over
+    is reset to `Skip`, and the PD is back in its event loop. -/
+noncomputable def GlobalState.settle (prog : Program) (gs : GlobalState) : GlobalState :=
+  { gs with
+    proc := fun p =>
+      if returned prog.capacity (gs.store p) gs.chan (gs.proc p) then .skip else gs.proc p }
+
+/-- Settling leaves a residual as it is, or resets it to `Skip`. -/
+theorem GlobalState.settle_proc_cases (prog : Program) (gs : GlobalState) (p : PDId) :
+    (gs.settle prog).proc p = .skip ∨ (gs.settle prog).proc p = gs.proc p := by
+  simp only [GlobalState.settle]
+  split
+  · exact .inl rfl
+  · exact .inr rfl
+
+/-- A PD in its event loop stays there. -/
+theorem GlobalState.settle_proc_of_skip {prog : Program} {gs : GlobalState} {p : PDId}
+    (h : gs.proc p = .skip) : (gs.settle prog).proc p = .skip := by
+  rcases GlobalState.settle_proc_cases prog gs p with h' | h'
+  · exact h'
+  · rw [h', h]
+
+/-- **After settling, a residual is `Skip` or its run is not over.** -/
+theorem GlobalState.settle_proc_settled (prog : Program) (gs : GlobalState) (p : PDId) :
+    (gs.settle prog).proc p = .skip ∨
+      ¬ returned prog.capacity (gs.store p) gs.chan ((gs.settle prog).proc p) := by
+  simp only [GlobalState.settle]
+  split
+  · exact .inl rfl
+  · next h => exact .inr h
+
+@[simp] theorem GlobalState.settle_store (prog : Program) (gs : GlobalState) :
+    (gs.settle prog).store = gs.store := rfl
+@[simp] theorem GlobalState.settle_chan (prog : Program) (gs : GlobalState) :
+    (gs.settle prog).chan = gs.chan := rfl
+
+/-- **MicroKit's handler loop**, the glts's `HandlerLoop` on MicroKit. -/
+noncomputable instance : HandlerLoop MicroKit where
+  invocation prog gs p := gs.invocation prog p
+  settle := GlobalState.settle
+
+@[simp] theorem HandlerLoop.invocation_microkit (prog : Program) (gs : GlobalState) (p : PDId) :
+    HandlerLoop.invocation (π := MicroKit) prog gs p = gs.invocation prog p := rfl
+@[simp] theorem HandlerLoop.settle_microkit (prog : Program) (gs : GlobalState) :
+    HandlerLoop.settle (π := MicroKit) prog gs = gs.settle prog := rfl
+@[simp] theorem GlobalState.runState_microkit (prog : Program) (gs : GlobalState) (p : PDId) :
+    gs.runState MicroKit prog p = gs.invocationState prog p := rfl
+
 -- ───────────────────────────────────────────────────────────────────
--- MK-Init: the boot
+-- Init: the boot
 -- ───────────────────────────────────────────────────────────────────
 
 /-- Every async channel holds `[]`; nothing else is in the domain. -/
 noncomputable def emptyBuffers (prog : Program) : ChanState :=
   prog.asyncChans.toList.foldr (fun c Γ => Γ.insert c []) ∅
-
-/-- The constructor body of PD `p`, or `Skip` if undeclared. -/
-def initOf (prog : Program) (p : PDId) : Proc :=
-  (prog.orchestrations.lookup p).map (·.init) |>.getD .skip
 
 /-- The priority of PD `p`, `0` if undeclared. -/
 def priorityOf (prog : Program) (p : PDId) : Priority :=
@@ -143,7 +213,7 @@ instance (prog : Program) : IsTrans PDId (bootLE prog) := ⟨fun _ _ _ h₁ h₂
 noncomputable def bootOrder (prog : Program) : List PDId :=
   prog.pds.toList.insertionSort (bootLE prog)
 
-/-- **MK-Init.** The constructors of `ps` run in order, each from the empty
+/-- **Init.** The constructors of `ps` run in order, each from the empty
     store over the buffers the previous ones left; when all have run, every
     PD is parked over its constructor's store (`initGlobalState`). -/
 inductive BootFrom (prog : Program) (env : FnEnv) :
@@ -160,5 +230,88 @@ inductive BootFrom (prog : Program) (env : FnEnv) :
     order, from the empty stores and empty buffers. -/
 def Boot (prog : Program) (env : FnEnv) (gs₀ : GlobalState) : Prop :=
   BootFrom prog env (bootOrder prog) (fun _ => LocalStore.empty) (emptyBuffers prog) gs₀
+
+-- ───────────────────────────────────────────────────────────────────
+-- Park and Wake: the machine with notifications
+-- ───────────────────────────────────────────────────────────────────
+
+/-- The glts's configuration with MicroKit's notification state. -/
+structure ParkState where
+  gs : GlobalState
+  /-- The PD runs; `false` when it has returned to the kernel. -/
+  awake : PDId → Bool
+  /-- `false`: the channel's receiver requests a signal. -/
+  signalled : ChanId → Bool
+  /-- MicroKit's pending notification on the channel. -/
+  pend : ChanId → Bool
+
+/-- A label of the glts, or the internal step of a park or a wake. -/
+inductive ParkLabel : Type where
+  | vis (α : GlobalLabel)
+  | τ
+
+instance : HasTau ParkLabel := ⟨.τ⟩
+
+/-- PD `p` has no local step enabled. -/
+def GlobalState.quiet (prog : Program) (gs : GlobalState) (p : PDId) : Prop :=
+  ¬ canStep prog.capacity (gs.store p) gs.chan (gs.invocation prog p)
+
+/-- PD `p` offers a receive on `c` at its frontier. -/
+def GlobalState.waits (prog : Program) (gs : GlobalState) (p : PDId) (c : ChanId) : Prop :=
+  waitsOn prog.capacity (gs.store p) gs.chan (gs.invocation prog p) c
+
+/-- The glts with MicroKit's notifications. -/
+inductive ParkTr (prog : Program) (env : FnEnv) : ParkState → ParkLabel → ParkState → Prop where
+  /-- **Ileave**, for a PD that is awake. A send that goes in sets the signal
+      word, and notifies if the receiver had requested a signal. -/
+  | ileave {m : ParkState} {p : PDId} {l : LocalLabel} {sp' : LocalState}
+      (hawake : m.awake p = true)
+      (h : LocalTr env prog.capacity (m.gs.invocationState prog p) l sp') :
+      ParkTr prog env m (.vis (liftLabel p l))
+        { m with
+          gs := (m.gs.setLocalFrom p sp').settle prog
+          signalled := signalledAfter m.signalled (sendsIn prog.capacity m.gs.chan l.base)
+          pend := pendAfter m.signalled m.pend (sendsIn prog.capacity m.gs.chan l.base) }
+  /-- **Park.** An awake PD with no step enabled returns to the kernel,
+      and requests a signal on every channel it waits on
+      (`net_request_signal`). -/
+  | park {m : ParkState} {p : PDId} {signalled' : ChanId → Bool}
+      (hawake : m.awake p = true)
+      (hquiet : m.gs.quiet prog p)
+      (hreq : ∀ c, m.gs.waits prog p c → signalled' c = false)
+      (hkeep : ∀ c, ¬ m.gs.waits prog p c → signalled' c = m.signalled c) :
+      ParkTr prog env m .τ
+        { m with awake := Function.update m.awake p false, signalled := signalled' }
+  /-- **Wake.** A parked PD with a notification pending on a channel it is
+      the receiver of runs again; the notification is cleared. -/
+  | wake {m : ParkState} {p : PDId} {c : ChanId} {ch : Chan}
+      (hawake : m.awake p = false) (hpend : m.pend c = true)
+      (hch : prog.channels.lookup c = some ch) (hrecv : ch.receiver = p) :
+      ParkTr prog env m .τ
+        { m with awake := Function.update m.awake p true, pend := Function.update m.pend c false }
+
+/-- The machine as an LTS. -/
+def parkLTS (prog : Program) (env : FnEnv) : LTS ParkState ParkLabel :=
+  ⟨ParkTr prog env⟩
+
+/-- **Forgetting the notifications.** A visible step is a step of the glts on
+    MicroKit, and a `τ` step changes nothing of the glts's configuration. -/
+theorem ParkTr.forget {prog : Program} {env : FnEnv} {m m' : ParkState} {μ : ParkLabel}
+    (h : ParkTr prog env m μ m') :
+    (∃ α, μ = .vis α ∧ GlobalTr MicroKit prog env m.gs α m'.gs) ∨ (μ = .τ ∧ m'.gs = m.gs) := by
+  cases h with
+  | ileave _ h => exact .inl ⟨_, rfl, .ileave h⟩
+  | park => exact .inr ⟨rfl, rfl⟩
+  | wake => exact .inr ⟨rfl, rfl⟩
+
+/-- **The machine after the boot.** Every PD is parked. A zeroed ring
+    requests a signal, so a constructor's first send into a channel notifies:
+    a channel that holds a value has its notification pending and its request
+    taken, and an empty one has its request standing. -/
+def ParkState.boot (gs₀ : GlobalState) : ParkState where
+  gs := gs₀
+  awake := fun _ => false
+  signalled := chanReady gs₀.chan
+  pend := chanReady gs₀.chan
 
 end CoreFi

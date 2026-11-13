@@ -282,7 +282,7 @@ theorem IRel.env_change {prog : Program} {N : ChanId → ℕ} {body ρ : Proc} {
     bisimulation, over the PD's store and the shared Γ. -/
 theorem parked_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ gs : GlobalState}
     {p : PDId} {pd : Orchestration} (hwf : WellFormed prog)
-    (hinv₀ : Invariants prog prog.capacity gs₀) (hreach : Reachable prog envF gs₀ gs)
+    (hinv₀ : Invariants prog prog.capacity gs₀) (hreach : Reachable MicroKit prog envF gs₀ gs)
     (hd : prog.orchestrations.lookup p = some pd)
     (hparked : gs.proc p = .skip) :
     LTS.IsBisimulation (localEventLTS envF prog.capacity)

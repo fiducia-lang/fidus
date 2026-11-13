@@ -11,10 +11,9 @@ seq-left terminated). An offer with its buffer premise met is an enabled
 step (`canStep_of_waitsOn`, `canStep_of_waitsOnSend`), and an offer is a
 syntactic mention (`waitsOn_mentionsRecv`, `waitsOnSend_mentionsSend`).
 
-The module sits below the glts, whose G-Sync reads them
-(`Microkit/PPCall.lean`): a protected run that is back at a receive is over,
-and a PD that offers a send is not idle. Deadlock freedom
-(`Metatheory/DeadlockFree.lean`) reads them as what a quiet PD waits on.
+MicroKit's handler loop reads them (`Microkit/Scheduler.lean`): a run that is
+back at a receive is over. Deadlock freedom (`Metatheory/DeadlockFree.lean`)
+reads them as what a quiet PD waits on.
 -/
 
 @[expose] public section

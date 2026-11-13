@@ -8,7 +8,7 @@ public import CoreFi.Glts
 A send on an async channel puts its value in the channel's buffer. Whether it
 also notifies the receiver (`microkit_notify`) is the receiver's choice: it
 requests a signal before it returns to the kernel, as fic's runtime ring
-does. Per channel, the park machine (`Park.lean`) holds:
+does. Per channel, the park machine (`Scheduler.lean`) holds:
 
 * `signalled`: the signal word, `false` when the receiver requests a signal.
   The names are those of `Ring/Ends.lean`, which are sDDF's.
@@ -17,7 +17,7 @@ does. Per channel, the park machine (`Park.lean`) holds:
 A send that goes in on `c` (`sendsIn`: Send, not Loss) sets the signal word
 (`signalledAfter`), and notifies if a signal was requested (`pendAfter`).
 The kernel delivers a pending notification by invoking the receiver's
-`notified`: that is MK-Wake, and the request is made at MK-Park, both rules
+`notified`: that is Wake, and the request is made at Park, both rules
 of the park machine.
 
 What a local step does to the buffers, by whether it is a send that goes in
