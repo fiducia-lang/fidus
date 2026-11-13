@@ -87,6 +87,8 @@ internal steps apart, each buffer being its ring's queue. From the boot
 (`MachineBoot`), no wake-up is lost (`MachineWake`): a parked PD that the
 glts lets step has a notification pending, or a sender on its way to raise
 it; and the sender gets there, so the PD is run again (`MachineProgress`).
+The machine stops only where the glts does, so it is deadlock-free from the
+boot as the glts is (`MachineEnabled`, `MachineDeadlock`).
 
 ### Not yet
 
