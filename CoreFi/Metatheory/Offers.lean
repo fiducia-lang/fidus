@@ -114,7 +114,7 @@ theorem localWf_sendOffer {env : FnEnv} {N : ChanId → ℕ}
       exact ⟨hc, hg, hm, hw.elim id id⟩
   | guardT _ _ ih =>
       intro hc hg hm hw
-      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.elim) id))
+      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.1) id))
   | extL _ ih =>
       intro hc hg hm hw
       exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1)))
@@ -123,16 +123,16 @@ theorem localWf_sendOffer {env : FnEnv} {N : ChanId → ℕ}
       exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2)))
   | seqStep _ ih =>
       intro hc hg hm hw
-      have hw' := hw.elim id (fun h => h.elim)
+      have hw' := hw.elim id id
       obtain ⟨hc', hg', hm', hcw'⟩ := ih hc.1 hg.1 hm.1 (Or.inl hw'.1)
       exact ⟨⟨hc', hc.2⟩, ⟨hg', hg.2⟩, ⟨hm', hm.2⟩, ⟨hcw', hw'.2⟩⟩
   | seqTerm _ _ ih =>
       intro hc hg hm hw
-      have hw' := hw.elim id (fun h => h.elim)
+      have hw' := hw.elim id id
       exact ih hc.2 hg.2 hm.2 (Or.inl hw'.2)
   | @muUnfold y ρ _ _ _ _ _ _ ih =>
       intro hc hg hm hw
-      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id (fun h => h.elim)
+      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id id
       exact ih
         (Proc.closed_substProc hc hc)
         (allMuGuarded_subst hg ρ hm.2 hg.2)
@@ -152,7 +152,7 @@ theorem localWf_recvOffer {env : FnEnv} {N : ChanId → ℕ}
       exact ⟨hc, hg, hm, hw.elim id id⟩
   | guardT _ _ ih =>
       intro hc hg hm hw
-      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.elim) id))
+      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.1) id))
   | extL _ ih =>
       intro hc hg hm hw
       exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1)))
@@ -161,16 +161,16 @@ theorem localWf_recvOffer {env : FnEnv} {N : ChanId → ℕ}
       exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2)))
   | seqStep _ ih =>
       intro hc hg hm hw
-      have hw' := hw.elim id (fun h => h.elim)
+      have hw' := hw.elim id id
       obtain ⟨hc', hg', hm', hcw'⟩ := ih hc.1 hg.1 hm.1 (Or.inl hw'.1)
       exact ⟨⟨hc', hc.2⟩, ⟨hg', hg.2⟩, ⟨hm', hm.2⟩, ⟨hcw', hw'.2⟩⟩
   | seqTerm _ _ ih =>
       intro hc hg hm hw
-      have hw' := hw.elim id (fun h => h.elim)
+      have hw' := hw.elim id id
       exact ih hc.2 hg.2 hm.2 (Or.inl hw'.2)
   | @muUnfold y ρ _ _ _ _ _ _ ih =>
       intro hc hg hm hw
-      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id (fun h => h.elim)
+      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id id
       exact ih
         (Proc.closed_substProc hc hc)
         (allMuGuarded_subst hg ρ hm.2 hg.2)

@@ -14,10 +14,13 @@ the platform structure of `Microkit/Entry.lean`, bundled as `WellFormed`.
 * **Wf1** (channel engagement): a declared sender's body sends on the
   channel, the receiver's body receives on it, and async capacity is ≥ 1.
 * **Wf2** (acyclic dependency): the wait relation `dependsOn` is acyclic.
-* **Wf3** (choice partition): over the ⊤-convention branches of every
-  external choice (`branchesOf`), branches with the same head event have
-  mutually exclusive guards; a plain choice is exhaustive; branches are
-  event-headed (`branchWf`); a standalone guard is ill-formed.
+* **Wf3** (the guard rule, fic's): at every choice, and at a guard standing
+  alone, over the ⊤-convention branches (`branchesOf`), some branch's guard
+  holds in every state (`branchesExhaustive`), and no two branches' guards
+  hold together unless both receive, on different channels
+  (`branchesApart`): there the message decides, as at the head of a
+  notified body. A branch need not begin with an event: `[b] Skip` and a
+  guarded loop variable `[b] X` are branches.
 * **Grammar** (`Proc.grammatical`): a notified body is closed, uses guarded
   recursion, its inner loops recurse only to themselves, and it is
   tail-recursive.
@@ -78,7 +81,7 @@ def dependsOn (prog : Program) (p q : PDId) : Prop :=
 def Wf2 (prog : Program) : Prop :=
   ∀ p, ¬ Relation.TransGen (dependsOn prog) p p
 
--- ── Wf3: Choice partition ───────────────────────────────────────────
+-- ── Wf3: the guard rule ─────────────────────────────────────────────
 
 /-- The branches of a choice tree with their firing conditions, under the
     ⊤-guard convention: an unguarded branch is `[⊤]`-guarded and nested
@@ -88,9 +91,9 @@ def branchesOf : Proc → List (BExpr × Proc)
   | .extChoice ρ₁ ρ₂ => branchesOf ρ₁ ++ branchesOf ρ₂
   | ρ                => [(.tt, ρ)]
 
-/-- The head event of a branch leaf, for "the same event" in disjointness:
-    sends and receives collide per channel, computation events per name,
-    and `Ω` is the `hang` computation event (rule Div). -/
+/-- The head event of a branch leaf, when it begins with one, its payload
+    erased: sends and receives per channel, computation events per name, and
+    `Ω` the `hang` computation event (rule Div). -/
 inductive EvtHead : Type where
   | comp (a : Var)   : EvtHead
   | send (c : ChanId) : EvtHead
@@ -113,12 +116,20 @@ def evtHead : Proc → Option EvtHead
 theorem evtHead_evtPfx (e : Evt) (k : Proc) : evtHead (.evtPfx e k) = some e.head := by
   cases e <;> rfl
 
-/-- Two branches with the same head event have mutually exclusive firing
-    conditions. Symmetric, so `Pairwise` suffices. -/
-def branchesDisjoint (bs : List (BExpr × Proc)) : Prop :=
-  bs.Pairwise (fun p q => evtHead p.2 = evtHead q.2 →
-    ∀ (σ : LocalStore) (γ : ChanView),
-      ¬ (p.1.eval σ γ = true ∧ q.1.eval σ γ = true))
+/-- Two branches are **apart** in a state: their firing conditions do not
+    both hold in it, or both receive, on different channels. Symmetric. -/
+def BranchesApart (σ : LocalStore) (γ : ChanView) (p q : BExpr × Proc) : Prop :=
+  ¬ (p.1.eval σ γ = true ∧ q.1.eval σ γ = true) ∨
+    ∃ c d, c ≠ d ∧ evtHead p.2 = some (.recv c) ∧ evtHead q.2 = some (.recv d)
+
+theorem BranchesApart.symm {σ : LocalStore} {γ : ChanView} {p q : BExpr × Proc}
+    (h : BranchesApart σ γ p q) : BranchesApart σ γ q p :=
+  h.imp (fun h ⟨h₁, h₂⟩ => h ⟨h₂, h₁⟩) (fun ⟨c, d, hcd, hp, hq⟩ => ⟨d, c, hcd.symm, hq, hp⟩)
+
+/-- In every state the branches are pairwise apart: at most one branch is
+    enabled, but at a choice of receives on different channels. -/
+def branchesApart (bs : List (BExpr × Proc)) : Prop :=
+  ∀ (σ : LocalStore) (γ : ChanView), bs.Pairwise (BranchesApart σ γ)
 
 /-- In every state some branch's firing condition holds. -/
 def branchesExhaustive (bs : List (BExpr × Proc)) : Prop :=
@@ -126,33 +137,35 @@ def branchesExhaustive (bs : List (BExpr × Proc)) : Prop :=
 
 mutual
 
-/-- Wf3 at every choice of a term. A standalone guard is ill-formed (false,
-    it blocks for ever). A plain choice is disjoint and exhaustive over its
-    ⊤-convention branches. -/
+/-- Wf3 at every choice of a term: at a choice, and at a guard standing
+    alone, the branches are apart and exhaustive (`branchesOf` flattens the
+    guards and nested choices below it). -/
 def choicesWf : Proc → Prop
   | .skip | .div | .rvar _       => True
   | .seq ρ₁ ρ₂                   => choicesWf ρ₁ ∧ choicesWf ρ₂
   | .evtPfx _ k                  => choicesWf k
-  | .guard _ _                   => False
+  | .guard b ρ                   =>
+      branchWf ρ ∧ branchesApart (branchesOf (.guard b ρ)) ∧
+      branchesExhaustive (branchesOf (.guard b ρ))
   | .extChoice ρ₁ ρ₂             =>
       branchWf ρ₁ ∧ branchWf ρ₂ ∧
-      branchesDisjoint (branchesOf ρ₁ ++ branchesOf ρ₂) ∧
+      branchesApart (branchesOf ρ₁ ++ branchesOf ρ₂) ∧
       branchesExhaustive (branchesOf ρ₁ ++ branchesOf ρ₂)
   | .mu _ ρ                      => choicesWf ρ
 
-/-- A branch: guards and nested choices over event-prefix or `Ω` leaves,
-    whose continuations satisfy `choicesWf`. Disjointness and exhaustiveness
-    are checked once, at the top of the tree, where `branchesOf` flattens. -/
+/-- Below a choice: guards and nested choices, checked at the top of the tree,
+    over leaves that meet `choicesWf`. On a leaf it is `choicesWf`. -/
 def branchWf : Proc → Prop
-  | .evtPfx _ k      => choicesWf k
-  | .div             => True
-  | .guard _ ρ       => branchWf ρ
-  | .extChoice ρ₁ ρ₂ => branchWf ρ₁ ∧ branchWf ρ₂
-  | _                => False
+  | .guard _ ρ                   => branchWf ρ
+  | .extChoice ρ₁ ρ₂             => branchWf ρ₁ ∧ branchWf ρ₂
+  | .skip | .div | .rvar _       => True
+  | .seq ρ₁ ρ₂                   => choicesWf ρ₁ ∧ choicesWf ρ₂
+  | .evtPfx _ k                  => choicesWf k
+  | .mu _ ρ                      => choicesWf ρ
 
 end
 
-/-- Wf3: every choice of every notified body is partition-correct. -/
+/-- Wf3: every choice of every notified body meets the guard rule. -/
 def Wf3 (prog : Program) : Prop :=
   prog.allPDs fun pd => choicesWf pd.notifiedBody
 
