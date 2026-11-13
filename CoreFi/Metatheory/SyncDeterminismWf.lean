@@ -1,4 +1,6 @@
-import CoreFi.Metatheory.DeterminismWf
+module
+
+public import CoreFi.Metatheory.DeterminismWf
 
 /-!
 # Offer determinism from well-formedness, and the sync clause along runs
@@ -24,6 +26,8 @@ with the `LocalWf` bundle, for every declared PD's residual along `GlobalTr`
 runs; a PD's invocation then has both (`DetInv.invocation`), the fresh body's
 coming from `WellFormed`.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

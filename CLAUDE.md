@@ -69,6 +69,7 @@ Item 1 is a blocker for 2 and 4. Items 3 and 4 cross-cite via the llts-label fra
 ## Conventions
 
 - **Lean toolchain**: pinned in `lean-toolchain` (currently `v4.36.0-rc2`, the version Aeneas pins, for fic#636). When bumping, align with the cslib fork's toolchain and with Aeneas.
+- **Modules**: every file is a Lean module, as mathlib's and cslib's are: `module` first, `public import`s, the `/-! -/` header, then `@[expose] public section`. A new file follows the same shape.
 - **Style**: follow cslib's existing patterns; cslib follows mathlib style. New `LTS` instances annotated `@[lts ...]` mirroring `Cslib.Languages.CCS`.
 - **Naming**: bisimulation, simulation, LTS terminology comes from cslib — do not invent parallel vocabulary.
 - **References**: BibTeX-style; paper PDF in `the paper`.

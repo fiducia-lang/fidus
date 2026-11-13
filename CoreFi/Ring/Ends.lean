@@ -1,5 +1,7 @@
-import CoreFi.Ring.Arithmetic
-import CoreFi.Ring.Queue
+module
+
+public import CoreFi.Ring.Arithmetic
+public import CoreFi.Ring.Queue
 
 /-!
 # The ring's two ends
@@ -96,6 +98,8 @@ since. No step reads them, and the code has none of them.
 * `reachable_tracks`, `reachable_no_lost_wakeup`: both hold of every state
   reached from a zeroed ring.
 -/
+
+@[expose] public section
 
 namespace CoreFi.Ring
 

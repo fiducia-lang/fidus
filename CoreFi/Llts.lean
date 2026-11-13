@@ -1,5 +1,7 @@
-import CoreFi.Syntax
-import Cslib.Foundations.Semantics.LTS.Basic
+module
+
+public import CoreFi.Syntax
+public import Cslib.Foundations.Semantics.LTS.Basic
 
 /-!
 # Local labelled transition system (llts)
@@ -56,6 +58,8 @@ default choice — `(ρ₁ □ ρ₂) default ρ_d` is terminated iff both branc
 stuck and ρ_d is terminated — and never through a plain choice.
 `canStep_of_localTr` and `localTr_of_canStep` relate `canStep` to `LocalTr`.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

@@ -1,5 +1,7 @@
-import Cslib.Foundations.Semantics.LTS.Basic
-import Cslib.Foundations.Semantics.LTS.HasTau
+module
+
+public import Cslib.Foundations.Semantics.LTS.Basic
+public import Cslib.Foundations.Semantics.LTS.HasTau
 
 /-!
 # The queue a ring implements
@@ -36,6 +38,8 @@ on this machine.
   out, in order, followed by those still held. Nothing is duplicated,
   reordered or invented; a value is missing only by Loss.
 -/
+
+@[expose] public section
 
 namespace CoreFi.Ring
 

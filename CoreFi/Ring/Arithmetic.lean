@@ -1,4 +1,6 @@
-import Mathlib.Data.Nat.Basic
+module
+
+public import Mathlib.Data.Nat.Basic
 
 /-!
 # The ring's index arithmetic
@@ -22,6 +24,8 @@ shown to compute on the indices what Lamport's counters give:
 
 Nothing here depends on the rest of CoreFi.
 -/
+
+@[expose] public section
 
 namespace CoreFi.Ring
 

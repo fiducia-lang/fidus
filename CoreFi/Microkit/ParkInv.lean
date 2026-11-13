@@ -1,5 +1,7 @@
-import CoreFi.Microkit.ParkSound
-import CoreFi.Microkit.BootSound
+module
+
+public import CoreFi.Microkit.ParkSound
+public import CoreFi.Microkit.BootSound
 
 /-!
 # The park's invariant
@@ -23,6 +25,8 @@ machine keeps it (`ParkTr.parkInv`). It gives what the park asks
 (`ParkInv.parkWf`). With `Boot.noLostWakeup`, no wake-up is lost along any
 run from the boot (`park_run`).
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

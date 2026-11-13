@@ -1,5 +1,7 @@
-import CoreFi.Microkit.ParkInv
-import Cslib.Foundations.Semantics.LTS.Bisimulation
+module
+
+public import CoreFi.Microkit.ParkInv
+public import Cslib.Foundations.Semantics.LTS.Bisimulation
 
 /-!
 # The park changes nothing observable: weak bisimulation with the glts
@@ -21,6 +23,8 @@ MicroKit's notifications (`Park.lean`) and the glts are weakly bisimilar.
 The relation carries the park's invariant (`ParkInv.lean`) and no lost
 wake-up (`ParkSound.lean`).
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

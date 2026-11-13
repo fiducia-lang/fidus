@@ -1,4 +1,6 @@
-import CoreFi.Declaration
+module
+
+public import CoreFi.Declaration
 
 /-!
 # §5.1 Memory Context
@@ -25,6 +27,8 @@ For PD `p` and program `prog`:
 - **(Coh)**: shared (channel buffer) regions have consistent content across PDs.
   With a single `ChanState` serving all PDs, coherence holds by construction.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

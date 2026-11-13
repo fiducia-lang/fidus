@@ -1,4 +1,6 @@
-import CoreFi.Ccfg.FlattenFwd
+module
+
+public import CoreFi.Ccfg.FlattenFwd
 
 /-!
 # Backward simulation: graph steps are llts steps
@@ -29,6 +31,8 @@ What the simulations carry is invariant along a local step: the bundle
 view (`localTr_view_dom`), so the sync predicate "not in the domain of γ"
 reads the same before and after.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

@@ -1,7 +1,9 @@
-import CoreFi.Glts
-import CoreFi.Microkit.Entry
-import Mathlib.Data.Finset.Basic
-import Mathlib.Logic.Relation
+module
+
+public import CoreFi.Glts
+public import CoreFi.Microkit.Entry
+public import Mathlib.Data.Finset.Basic
+public import Mathlib.Logic.Relation
 
 /-!
 # Well-formedness
@@ -33,6 +35,8 @@ Conditions are stated on `notifiedBody`; guards are `BExpr` over `(σ, γ)`.
   sync channels its PD is the receiver of; and a notified body receives no
   sync channel.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 
