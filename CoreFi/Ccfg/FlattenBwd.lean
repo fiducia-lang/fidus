@@ -27,7 +27,7 @@ residual (`Located.subst`).
 ## Preservation
 
 What the simulations carry is invariant along a local step: the bundle
-(`FlattenWf.step`) and the capacity bound (`hcap_localTr`).
+(`FlattenWf.step`).
 -/
 
 @[expose] public section
@@ -168,25 +168,6 @@ theorem tailRec_localTr {env : FnEnv} {N : ChanId → ℕ} :
     exact ih (Proc.tailRec_subst ht ρ ht) (allMuGuarded_subst hg ρ hm.2 hg.2)
       (musClosed_subst hm ρ hm.2)
 
-/-- Buffers stay within capacity along a local step. -/
-theorem hcap_localTr {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
-    (h : LocalTr env N s l s') (hcap : ∀ c q, s.view.lookup c = some q → q.length ≤ N c) :
-    ∀ c q, s'.view.lookup c = some q → q.length ≤ N c := by
-  intro c q hq
-  rcases localTr_view h with ⟨_, _, heq⟩ | ⟨c', v, q₀, _, hlk, ⟨hroom, hins⟩ | ⟨_, heq⟩⟩ |
-      ⟨c', v, q', _, hlk, hins⟩
-  · exact hcap c q (heq ▸ hq)
-  · rw [hins] at hq
-    by_cases hc : c = c'
-    · subst hc; rw [Finmap.lookup_insert] at hq; cases hq; simp; omega
-    · exact hcap c q (by rwa [Finmap.lookup_insert_of_ne _ hc] at hq)
-  · exact hcap c q (heq ▸ hq)
-  · rw [hins] at hq
-    by_cases hc : c = c'
-    · subst hc; rw [Finmap.lookup_insert] at hq; cases hq
-      have := hcap _ _ hlk; simp at this; omega
-    · exact hcap c q (by rwa [Finmap.lookup_insert_of_ne _ hc] at hq)
-
 /-- The bundle is preserved by a local step of a closed term. -/
 theorem FlattenWf.step {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
     (h : LocalTr env N s l s') (hw : FlattenWf s.proc) :
@@ -253,70 +234,68 @@ theorem Located.silent_terminated_via {G : Ccfg} {N : ChanId → ℕ} {σ : Loca
     {X : ℕ} :
     ∀ {env ρ ℓᵢ ℓₒ g E L}, Located G env ρ ℓᵢ ℓₒ g E L →
       OpenWf ρ →
-      (∀ c q, γ.lookup c = some q → q.length ≤ N c) →
       ∀ e ∈ E, e.evt = none → guardHolds σ γ e.guard → Ccfg.Silent G e.target X σ γ → ¬ L X →
       guardHolds σ γ g ∧ terminated N σ γ ρ ∧ Ccfg.Silent G ℓₒ X σ γ := by
   intro env ρ ℓᵢ ℓₒ g E L h
   induction h with
   | skip hne he hL =>
-    intro _ _ e he hevt hg hs hX
+    intro _ e he hevt hg hs hX
     simp only [List.mem_singleton] at he; subst he
     exact ⟨hg, trivial, hs⟩
-  | skip_here _ => intro _ _ e he; simp at he
-  | div _ _ _ _ _ _ => intro _ _ e he hevt; simp only [List.mem_singleton] at he; subst he; simp at hevt
+  | skip_here _ => intro _ e he; simp at he
+  | div _ _ _ _ _ _ => intro _ e he hevt; simp only [List.mem_singleton] at he; subst he; simp at hevt
   | rvar => intro hwf; exact (show False from hwf.recG).elim
-  | evtPfx_skip _ _ _ _ => intro _ _ e he hevt; simp only [List.mem_singleton] at he; subst he; simp at hevt
-  | evtPfx_rvar _ _ _ _ => intro _ _ e he hevt; simp only [List.mem_singleton] at he; subst he; simp at hevt
-  | evtPfx _ _ _ _ _ => intro _ _ e he hevt; simp only [List.mem_singleton] at he; subst he; simp at hevt
+  | evtPfx_skip _ _ _ _ => intro _ e he hevt; simp only [List.mem_singleton] at he; subst he; simp at hevt
+  | evtPfx_rvar _ _ _ _ => intro _ e he hevt; simp only [List.mem_singleton] at he; subst he; simp at hevt
+  | evtPfx _ _ _ _ _ => intro _ e he hevt; simp only [List.mem_singleton] at he; subst he; simp at hevt
   | eps hne he hk hown hL ih =>
-    intro hwf hcap e he' hevt hg hs hX
+    intro hwf e he' hevt hg hs hX
     simp only [List.mem_singleton] at he'; subst he'
-    obtain ⟨-, ht, hs'⟩ := hk.silent_terminated_of hown hwf.choices (ih hwf hcap) hs
+    obtain ⟨-, ht, hs'⟩ := hk.silent_terminated_of hown hwf.choices (ih hwf) hs
       (fun h => hX ((hL _).mpr (Or.inr h)))
     exact ⟨hg, ht, hs'⟩
   | @guard _ b ρ _ _ g _ _ _ ih =>
-    intro hwf hcap e he hevt hg hs hX
-    obtain ⟨hpg, ht, hs'⟩ := ih hwf.guard_body hcap e he hevt hg hs hX
+    intro hwf e he hevt hg hs hX
+    obtain ⟨hpg, ht, hs'⟩ := ih hwf.guard_body e he hevt hg hs hX
     obtain ⟨hg', hb⟩ := (guardHolds_pendGuard g b).mp hpg
     exact ⟨hg', ⟨hb, ht⟩, hs'⟩
   | @extChoice _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ hL ih₁ ih₂ =>
-    intro hwf hcap e he hevt hg hs hX
+    intro hwf e he hevt hg hs hX
     -- The choice has terminated through the branch the silent path leaves by.
     rcases List.mem_append.mp he with he | he
     · obtain ⟨hg', ht, hs'⟩ :=
-        ih₁ hwf.choice_left hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inl h)))
+        ih₁ hwf.choice_left e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inl h)))
       exact ⟨hg', Or.inl ht, hs'⟩
     · obtain ⟨hg', ht, hs'⟩ :=
-        ih₂ hwf.choice_right hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inr h)))
+        ih₂ hwf.choice_right e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inr h)))
       exact ⟨hg', Or.inr ht, hs'⟩
   | @seq _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ _ _ h₂ hown _ hL ih₁ ih₂ =>
-    intro hwf hcap e he hevt hg hs hX
-    obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inl h)))
+    intro hwf e he hevt hg hs hX
+    obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inl h)))
     obtain ⟨-, ht₂, hs₂⟩ := h₂.silent_terminated_of hown hwf.choices.2
-      (ih₂ (hwf.seq_right ht₁) hcap) hs₁ (fun h => hX ((hL _).mpr (Or.inr h)))
+      (ih₂ (hwf.seq_right ht₁)) hs₁ (fun h => hX ((hL _).mpr (Or.inr h)))
     exact ⟨hg', ⟨ht₁, ht₂⟩, hs₂⟩
   | @seq_skipL _ ρ₁ ρ₂ _ _ _ _ _ hsk _ ih₂ =>
-    intro hwf hcap e he hevt hg hs hX
-    obtain ⟨hg', ht₂, hs₂⟩ := ih₂ (hwf.seq_right_skip hsk) hcap e he hevt hg hs hX
+    intro hwf e he hevt hg hs hX
+    obtain ⟨hg', ht₂, hs₂⟩ := ih₂ (hwf.seq_right_skip hsk) e he hevt hg hs hX
     exact ⟨hg', ⟨Proc.isSkip_terminated _ hsk, ht₂⟩, hs₂⟩
   | @seq_skipR _ ρ₁ ρ₂ _ _ _ _ _ hsk _ ih₁ =>
-    intro hwf hcap e he hevt hg hs hX
-    obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left hcap e he hevt hg hs hX
+    intro hwf e he hevt hg hs hX
+    obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left e he hevt hg hs hX
     exact ⟨hg', ⟨ht₁, Proc.isSkip_terminated _ hsk⟩, hs₁⟩
   | seq_rvar => intro hwf; exact hwf.recG.2.elim (fun h => h.elim) (fun h => absurd rfl (h.2 _))
   | @mu _ y ρ _ _ _ _ _ _ ih =>
-    intro hwf hcap e he hevt hg hs hX
-    obtain ⟨-, ht, hs'⟩ := ih hwf.mu_body hcap e he hevt hg hs hX
+    intro hwf e he hevt hg hs hX
+    obtain ⟨-, ht, hs'⟩ := ih hwf.mu_body e he hevt hg hs hX
     exact ⟨trivial, ht, hs'⟩
 
 /-- **A silent path out of a located term goes through its exit.** -/
 theorem Located.silent_terminated {G : Ccfg} {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
     {X : ℕ} {env ρ ℓᵢ ℓₒ g E L} (h : Located G env ρ ℓᵢ ℓₒ g E L) (hown : G.Owns ℓᵢ E)
     (hwf : OpenWf ρ)
-    (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c)
     (hs : Ccfg.Silent G ℓᵢ X σ γ) (hX : ¬ L X) :
     guardHolds σ γ g ∧ terminated N σ γ ρ ∧ Ccfg.Silent G ℓₒ X σ γ :=
-  h.silent_terminated_of hown hwf.choices (h.silent_terminated_via hwf hcap) hs hX
+  h.silent_terminated_of hown hwf.choices (h.silent_terminated_via hwf) hs hX
 
 -- ───────────────────────────────────────────────────────────────────
 -- Backward simulation
@@ -353,7 +332,6 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     ∀ {env ρ ℓᵢ ℓₒ g E L}, Located G env ρ ℓᵢ ℓₒ g E L →
       (G.Owns ℓᵢ E ∨ ρ.leads ∨ g ≠ none) →
       OpenWf ρ →
-      (∀ c q, γ.lookup c = some q → q.length ≤ N c) →
       ∀ e ∈ E, Ccfg.StepVia G envF N e σ γ l' ⟨ℓ', σ', γ'⟩ →
       guardHolds σ γ g ∧
         ((∃ ρ' l, LocalTr envF N ⟨ρ, σ, γ⟩ l ⟨ρ', σ', γ'⟩ ∧ l.base = l'.base ∧
@@ -362,7 +340,7 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
   intro env ρ ℓᵢ ℓₒ g E L h
   induction h with
   | skip hne he hL =>
-    intro _ _ _ e he hst
+    intro _ _ e he hst
     simp only [List.mem_singleton] at he; subst he
     cases hst with
     | eps hevt hg hnext => exact ⟨hg, Or.inr ⟨trivial, hnext⟩⟩
@@ -370,9 +348,9 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     | send hevt => simp at hevt
     | loss hevt => simp at hevt
     | recv hevt => simp at hevt
-  | skip_here _ => intro _ _ _ e he; simp at he
+  | skip_here _ => intro _ _ e he; simp at he
   | @div _ ℓᵢ ℓₒ g ℓ_h L hne hne' he hl hown hL =>
-    intro _ _ _ e he hst
+    intro _ _ e he hst
     simp only [List.mem_singleton] at he; subst he
     cases hst with
     | comp hevt hg =>
@@ -387,18 +365,18 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     | eps hevt => simp at hevt
   | rvar => intro _ hwf; exact (show False from hwf.recG).elim
   | @evtPfx_skip _ _ k _ _ _ _ hs hne he hL =>
-    intro _ _ _ e he hst
+    intro _ _ e he hst
     simp only [List.mem_singleton] at he; subst he
     obtain ⟨hg, rfl, l, hstep, hb⟩ := hst.evt (k := k) rfl
     exact ⟨hg, Or.inl ⟨k, l, hstep, hb, Or.inl
       ⟨[], fun _ => False, Located.of_isSkip hs, fun _ h => h.elim, Or.inr ⟨rfl, hs, rfl⟩⟩⟩⟩
   | @evtPfx_rvar _ _ y _ _ _ _ _ hne hy he hL =>
-    intro _ _ _ e he hst
+    intro _ _ e he hst
     simp only [List.mem_singleton] at he; subst he
     obtain ⟨hg, rfl, l, hstep, hb⟩ := hst.evt (k := .rvar y) rfl
     exact ⟨hg, Or.inl ⟨_, l, hstep, hb, Or.inr ⟨y, rfl, hy⟩⟩⟩
   | @evtPfx env e₀ k ℓᵢ ℓₒ g ℓ'' E' L L' hne he hk hown hL =>
-    intro _ hwf _ e he hst
+    intro _ hwf e he hst
     simp only [List.mem_singleton] at he; subst he
     have hres : Residual G env k ℓ'' ℓₒ L := by
       rcases hk.start_mem hwf.choices with hst' | ⟨hsk, rfl, -, rfl⟩
@@ -407,12 +385,12 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     obtain ⟨hg, rfl, l, hstep, hb⟩ := hst.evt (k := k) rfl
     exact ⟨hg, Or.inl ⟨k, l, hstep, hb, hres⟩⟩
   | @eps _ ρ ℓᵢ ℓₒ g ℓ'' E' L L' hne he hk hown hL ih =>
-    intro _ hwf hcap e he hst
+    intro _ hwf e he hst
     simp only [List.mem_singleton] at he; subst he
     cases hst with
     | eps hevt hg hnext =>
       obtain ⟨e', he', hsrc, hvia⟩ := hnext.via
-      obtain ⟨-, hres⟩ := ih (Or.inl hown) hwf hcap e' (hown e' he' hsrc) hvia
+      obtain ⟨-, hres⟩ := ih (Or.inl hown) hwf e' (hown e' he' hsrc) hvia
       refine ⟨hg, ?_⟩
       rcases hres with ⟨ρ', l, hstep, hb, hr⟩ | ⟨ht, hstep⟩
       · exact Or.inl ⟨ρ', l, hstep, hb, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
@@ -422,8 +400,8 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     | loss hevt => simp at hevt
     | recv hevt => simp at hevt
   | @guard _ b ρ _ _ g _ _ _ ih =>
-    intro _ hwf hcap e he hst
-    obtain ⟨hpg, hres⟩ := ih (Or.inr (Or.inr (by cases g <;> simp [pendGuard]))) hwf.guard_body hcap
+    intro _ hwf e he hst
+    obtain ⟨hpg, hres⟩ := ih (Or.inr (Or.inr (by cases g <;> simp [pendGuard]))) hwf.guard_body
       e he hst
     obtain ⟨hg, hb⟩ := (guardHolds_pendGuard g b).mp hpg
     refine ⟨hg, ?_⟩
@@ -432,22 +410,22 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     · refine Or.inr ⟨?_, hstep⟩
       rw [terminated]; exact ⟨hb, ht⟩
   | @extChoice _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ hL ih₁ ih₂ =>
-    intro _ hwf hcap e he hst
+    intro _ hwf e he hst
     -- Each side of a choice leads; a side that has terminated ends the choice.
     rcases List.mem_append.mp he with he | he
-    · obtain ⟨hg, hres⟩ := ih₁ (Or.inr (Or.inl hwf.choices.1)) hwf.choice_left hcap e he hst
+    · obtain ⟨hg, hres⟩ := ih₁ (Or.inr (Or.inl hwf.choices.1)) hwf.choice_left e he hst
       refine ⟨hg, ?_⟩
       rcases hres with ⟨ρ', l, hstep, hbase, hr⟩ | ⟨ht, hstep⟩
       · exact Or.inl ⟨ρ', l, .extL hstep, hbase, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inl hℓ))⟩
       · exact Or.inr ⟨Or.inl ht, hstep⟩
-    · obtain ⟨hg, hres⟩ := ih₂ (Or.inr (Or.inl hwf.choices.2.1)) hwf.choice_right hcap e he hst
+    · obtain ⟨hg, hres⟩ := ih₂ (Or.inr (Or.inl hwf.choices.2.1)) hwf.choice_right e he hst
       refine ⟨hg, ?_⟩
       rcases hres with ⟨ρ', l, hstep, hbase, hr⟩ | ⟨ht, hstep⟩
       · exact Or.inl ⟨ρ', l, .extR hstep, hbase, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
       · exact Or.inr ⟨Or.inr ht, hstep⟩
   | @seq _ ρ₁ ρ₂ ℓᵢ ℓₒ g ℓₘ E₁ E₂ L₁ L₂ L hne hne' h₁ h₂ hown hexit hL ih₁ ih₂ =>
-    intro hexact hwf hcap e he hst
-    obtain ⟨hg, hres⟩ := ih₁ hexact hwf.seq_left hcap e he hst
+    intro hexact hwf e he hst
+    obtain ⟨hg, hres⟩ := ih₁ hexact hwf.seq_left e he hst
     refine ⟨hg, ?_⟩
     rcases hres with ⟨ρ₁', l, hstep, hbase, hr⟩ | ⟨ht₁, hstep_m⟩
     · refine Or.inl ⟨.seq ρ₁' ρ₂, l, .seqStep hstep, hbase, ?_⟩
@@ -471,17 +449,17 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
           (localTr_structure hstep hwf.tail.1 hwf.guarded.1 hwf.mus.1).1
         exact (show False from hcl).elim
     · obtain ⟨e', he', hsrc, hvia⟩ := hstep_m.via
-      obtain ⟨-, hres₂⟩ := ih₂ (Or.inl hown) (hwf.seq_right ht₁) hcap e' (hown e' he' hsrc) hvia
+      obtain ⟨-, hres₂⟩ := ih₂ (Or.inl hown) (hwf.seq_right ht₁) e' (hown e' he' hsrc) hvia
       rcases hres₂ with ⟨ρ₂', l, hstep₂, hbase, hr⟩ | ⟨ht₂, hstep_o⟩
       · exact Or.inl ⟨ρ₂', l, .seqTerm ht₁ hstep₂, hbase,
           hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
       · refine Or.inr ⟨?_, hstep_o⟩
         rw [terminated]; exact ⟨ht₁, ht₂⟩
   | @seq_skipL _ ρ₁ ρ₂ ℓᵢ ℓₒ g E₂ L₂ hsk h₂ ih₂ =>
-    intro hexact hwf hcap e he hst
+    intro hexact hwf e he hst
     have hexact₂ : G.Owns ℓᵢ E₂ ∨ ρ₂.leads ∨ g ≠ none :=
       hexact.imp id (Or.imp (fun h => (Proc.isSkip_not_leads _ hsk h).elim) id)
-    obtain ⟨hg, hres₂⟩ := ih₂ hexact₂ (hwf.seq_right_skip hsk) hcap e he hst
+    obtain ⟨hg, hres₂⟩ := ih₂ hexact₂ (hwf.seq_right_skip hsk) e he hst
     refine ⟨hg, ?_⟩
     have ht₁ : terminated N σ γ ρ₁ := Proc.isSkip_terminated _ hsk
     rcases hres₂ with ⟨ρ₂', l, hstep₂, hbase, hr⟩ | ⟨ht₂, hstep_o⟩
@@ -489,8 +467,8 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     · refine Or.inr ⟨?_, hstep_o⟩
       rw [terminated]; exact ⟨ht₁, ht₂⟩
   | @seq_skipR _ ρ₁ ρ₂ ℓᵢ ℓₒ g E₁ L₁ hsk h₁ ih₁ =>
-    intro hexact hwf hcap e he hst
-    obtain ⟨hg, hres⟩ := ih₁ hexact hwf.seq_left hcap e he hst
+    intro hexact hwf e he hst
+    obtain ⟨hg, hres⟩ := ih₁ hexact hwf.seq_left e he hst
     refine ⟨hg, ?_⟩
     rcases hres with ⟨ρ₁', l, hstep, hbase, hr⟩ | ⟨ht₁, hstep_o⟩
     · refine Or.inl ⟨.seq ρ₁' ρ₂, l, .seqStep hstep, hbase, ?_⟩
@@ -506,11 +484,11 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
       rw [terminated]; exact ⟨ht₁, Proc.isSkip_terminated _ hsk⟩
   | seq_rvar => intro _ hwf; exact hwf.recG.2.elim (fun h => h.elim) (fun h => absurd rfl (h.2 _))
   | @mu env y ρ₀ ℓᵢ ℓₒ E L hne h ih =>
-    intro hexact hwf hcap e he hst
+    intro hexact hwf e he hst
     have hown : G.Owns ℓᵢ E :=
       hexact.elim id (fun h => h.elim (fun h => h.elim) (fun h => absurd rfl h))
     have hwfb := hwf.mu_body
-    obtain ⟨-, hres⟩ := ih (Or.inl hown) hwfb hcap e he hst
+    obtain ⟨-, hres⟩ := ih (Or.inl hown) hwfb e he hst
     refine ⟨trivial, ?_⟩
     rcases hres with ⟨ρ₀', l, hstep, hbase, hr⟩ | ⟨ht, hstep⟩
     · have hstep' : LocalTr envF N ⟨substProc y (.mu y ρ₀) ρ₀, σ, γ⟩ l
