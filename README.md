@@ -64,7 +64,8 @@ as a bounded FIFO queue (`Queue`), the two ends interleaved one access to
 shared memory at a time (`Ends`), linearizability and FIFO order
 (`Linearizable`), the queue as the local LTS's buffer (`Refines`), and why
 the receiver's re-check is needed: without it, a wake-up is lost
-(`Recheck`).
+(`Recheck`). fic's index arithmetic, translated from its Rust source by
+Aeneas (`Filib`), computes what the model's does (`FilibArithmetic`).
 
 ### Not yet
 
@@ -80,7 +81,8 @@ it, is archived on branch `alts-glts` (tag `alts-glts-2026-09-23`).
 ## Building
 
 The toolchain is pinned in `lean-toolchain` (Lean `v4.36.0-rc2`, with
-mathlib and cslib at the same tag). With [elan](https://github.com/leanprover/elan)
+mathlib and cslib at the same tag, the version Aeneas pins; Aeneas is a
+dependency too). With [elan](https://github.com/leanprover/elan)
 installed:
 
 ```bash
