@@ -230,7 +230,6 @@ def Proc.size : Proc → ℕ
   | .evtPfx _ k                   => k.size + 1
   | .guard _ ρ                    => ρ.size + 1
   | .extChoice ρ₁ ρ₂              => ρ₁.size + ρ₂.size + 1
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d   => ρ₁.size + ρ₂.size + ρ_d.size + 1
   | .seq ρ₁ ρ₂                    => ρ₁.size + ρ₂.size + 1
   | .mu _ ρ                       => ρ.size + 1
 
@@ -253,15 +252,6 @@ theorem straight_localTr_size {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalSt
     exact ⟨h₁, by simp only [Proc.size]; omega⟩
   | extR _ ih =>
     obtain ⟨h₁, h₂⟩ := ih hs.2; dsimp only at h₂ ⊢
-    exact ⟨h₁, by simp only [Proc.size]; omega⟩
-  | extDefaultL _ ih =>
-    obtain ⟨h₁, h₂⟩ := ih hs.1; dsimp only at h₂ ⊢
-    exact ⟨h₁, by simp only [Proc.size]; omega⟩
-  | extDefaultR _ ih =>
-    obtain ⟨h₁, h₂⟩ := ih hs.2.1; dsimp only at h₂ ⊢
-    exact ⟨h₁, by simp only [Proc.size]; omega⟩
-  | extDefault _ _ _ ih =>
-    obtain ⟨h₁, h₂⟩ := ih hs.2.2; dsimp only at h₂ ⊢
     exact ⟨h₁, by simp only [Proc.size]; omega⟩
   | seqStep _ ih =>
     obtain ⟨h₁, h₂⟩ := ih hs.1; dsimp only at h₂ ⊢

@@ -33,8 +33,6 @@ def waitsOn (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Ch
   | .evtPfx (.recv c' _) _, c   => c' = c
   | .guard b ρ, c               => b.eval σ γ = true ∧ waitsOn N σ γ ρ c
   | .extChoice ρ₁ ρ₂, c         => waitsOn N σ γ ρ₁ c ∨ waitsOn N σ γ ρ₂ c
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, c =>
-      waitsOn N σ γ ρ₁ c ∨ waitsOn N σ γ ρ₂ c ∨ waitsOn N σ γ ρ_d c
   | .seq ρ₁ ρ₂, c               =>
       waitsOn N σ γ ρ₁ c ∨ (terminated N σ γ ρ₁ ∧ waitsOn N σ γ ρ₂ c)
   | .mu _ ρ, c                  => waitsOn N σ γ ρ c
@@ -61,12 +59,6 @@ theorem canStep_of_waitsOn {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView
       rcases hw with hw | hw
       · exact Or.inl (canStep_of_waitsOn ρ₁ c hw hne)
       · exact Or.inr (canStep_of_waitsOn ρ₂ c hw hne)
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, c, hw, hne => by
-      rw [waitsOn] at hw
-      rcases hw with hw | hw | hw
-      · exact Or.inl (canStep_of_waitsOn ρ₁ c hw hne)
-      · exact Or.inr (Or.inl (canStep_of_waitsOn ρ₂ c hw hne))
-      · exact Or.inr (Or.inr (canStep_of_waitsOn ρ_d c hw hne))
   | .seq ρ₁ ρ₂, c, hw, hne => by
       rw [waitsOn] at hw
       rcases hw with hw | ⟨ht, hw⟩
@@ -93,10 +85,6 @@ theorem waitsOn_mentionsRecv {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanVi
   | .extChoice ρ₁ ρ₂, c, hw => by
       rw [waitsOn] at hw
       exact hw.imp (waitsOn_mentionsRecv ρ₁ c) (waitsOn_mentionsRecv ρ₂ c)
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, c, hw => by
-      rw [waitsOn] at hw
-      exact hw.imp (waitsOn_mentionsRecv ρ₁ c)
-        (fun h => h.imp (waitsOn_mentionsRecv ρ₂ c) (waitsOn_mentionsRecv ρ_d c))
   | .seq ρ₁ ρ₂, c, hw => by
       rw [waitsOn] at hw
       exact hw.imp (waitsOn_mentionsRecv ρ₁ c) (fun h => waitsOn_mentionsRecv ρ₂ c h.2)
@@ -120,8 +108,6 @@ def waitsOnSend (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc �
   | .evtPfx (.send c' _) _, c   => c' = c
   | .guard b ρ, c               => b.eval σ γ = true ∧ waitsOnSend N σ γ ρ c
   | .extChoice ρ₁ ρ₂, c         => waitsOnSend N σ γ ρ₁ c ∨ waitsOnSend N σ γ ρ₂ c
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, c =>
-      waitsOnSend N σ γ ρ₁ c ∨ waitsOnSend N σ γ ρ₂ c ∨ waitsOnSend N σ γ ρ_d c
   | .seq ρ₁ ρ₂, c               =>
       waitsOnSend N σ γ ρ₁ c ∨ (terminated N σ γ ρ₁ ∧ waitsOnSend N σ γ ρ₂ c)
   | .mu _ ρ, c                  => waitsOnSend N σ γ ρ c
@@ -150,12 +136,6 @@ theorem canStep_of_waitsOnSend {N : ChanId → ℕ} {σ : LocalStore} {γ : Chan
       rcases hw with hw | hw
       · exact Or.inl (canStep_of_waitsOnSend ρ₁ c hw hbuf)
       · exact Or.inr (canStep_of_waitsOnSend ρ₂ c hw hbuf)
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, c, hw, hbuf => by
-      rw [waitsOnSend] at hw
-      rcases hw with hw | hw | hw
-      · exact Or.inl (canStep_of_waitsOnSend ρ₁ c hw hbuf)
-      · exact Or.inr (Or.inl (canStep_of_waitsOnSend ρ₂ c hw hbuf))
-      · exact Or.inr (Or.inr (canStep_of_waitsOnSend ρ_d c hw hbuf))
   | .seq ρ₁ ρ₂, c, hw, hbuf => by
       rw [waitsOnSend] at hw
       rcases hw with hw | ⟨ht, hw⟩
@@ -183,10 +163,6 @@ theorem waitsOnSend_mentionsSend {N : ChanId → ℕ} {σ : LocalStore} {γ : Ch
   | .extChoice ρ₁ ρ₂, c, hw => by
       rw [waitsOnSend] at hw
       exact hw.imp (waitsOnSend_mentionsSend ρ₁ c) (waitsOnSend_mentionsSend ρ₂ c)
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, c, hw => by
-      rw [waitsOnSend] at hw
-      exact hw.imp (waitsOnSend_mentionsSend ρ₁ c)
-        (fun h => h.imp (waitsOnSend_mentionsSend ρ₂ c) (waitsOnSend_mentionsSend ρ_d c))
   | .seq ρ₁ ρ₂, c, hw => by
       rw [waitsOnSend] at hw
       exact hw.imp (waitsOnSend_mentionsSend ρ₁ c) (fun h => waitsOnSend_mentionsSend ρ₂ c h.2)

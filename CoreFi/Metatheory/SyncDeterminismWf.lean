@@ -11,20 +11,12 @@ therefore needs offer determinism: two send offers on the same sync channel
 from one local state agree on the value and the continuation, and two
 receive offers of the same value agree on the continuation.
 
-Offers are structural and do **not** witness `canStep`: a branch under a `default` may be stuck yet still *offer*, so
-`Ext-Default`'s negative premises do not separate a branch offer from a
-default-arm offer the way they separate steps. This is exactly what the sync
-clause of Wf3 (`defaultSyncFree`, `WellFormed.lean`) rules out: no branch
-under a `default` heads a sync-channel event, so on a **sync** channel a
-default choice offers only through its default arm. Offer determinism is
-thus proved here from `LocalWf` plus `defaultSyncFree` at the declared sync
-channels.
-
-The sync clause must accompany the term along runs: `defaultSyncFree` is
-preserved by substitution, local steps and offers, and `DetInv` carries it,
-with the `LocalWf` bundle, for every declared PD's residual along `GlobalTr`
-runs; a PD's invocation then has both (`DetInv.invocation`), the fresh body's
-coming from `WellFormed`.
+Offer determinism is proved here from `LocalWf`. The sync clause of Wf3
+(`defaultSyncFree`, `WellFormed.lean`) is about branches under a `default`,
+which the calculus no longer has, so it holds of every term; it is still
+carried along runs (`DetInv`, with the `LocalWf` bundle, for every declared
+PD's residual; a PD's invocation then has both, `DetInv.invocation`), and it
+goes with Wf3 when fic's guard rule replaces it (#64).
 -/
 
 @[expose] public section
@@ -41,9 +33,7 @@ section SyncFree
 variable {isSync : ChanId → Prop}
 
 /-- `defaultHeads P` survives substitution into a `choicesWf`/`branchWf`
-    term: the branches of a default choice are rewritten pointwise
-    (`branchesOf_subst`) with their head events unchanged
-    (`evtHead_subst_leaf`). -/
+    term. -/
 theorem defaultHeads_subst {P : Option EvtHead → Prop} {x : Var} {A : Proc}
     (hA : defaultHeads P A) :
     ∀ ρ : Proc, (choicesWf ρ ∨ branchWf ρ) → defaultHeads P ρ → defaultHeads P (substProc x A ρ)
@@ -69,26 +59,6 @@ theorem defaultHeads_subst {P : Option EvtHead → Prop} {x : Var} {A : Proc}
       have hb : branchWf ρ₁ ∧ branchWf ρ₂ := hw.elim (fun h => ⟨h.1, h.2.1⟩) id
       exact ⟨defaultHeads_subst hA ρ₁ (Or.inr hb.1) hd.1,
              defaultHeads_subst hA ρ₂ (Or.inr hb.2) hd.2⟩
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, hw, hd => by
-      have hw' : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hw.elim id (fun h => h.elim)
-      obtain ⟨hb₁, hb₂, -, hwd⟩ := hw'
-      obtain ⟨hcl, hd₁, hd₂, hdd⟩ := hd
-      show defaultHeads P
-        (.extChoiceDefault (substProc x A ρ₁) (substProc x A ρ₂) (substProc x A ρ_d))
-      refine ⟨?_, defaultHeads_subst hA ρ₁ (Or.inr hb₁) hd₁,
-        defaultHeads_subst hA ρ₂ (Or.inr hb₂) hd₂,
-        defaultHeads_subst hA ρ_d (Or.inl hwd) hdd⟩
-      intro pr hpr
-      rw [branchesOf_subst ρ₁ hb₁, branchesOf_subst ρ₂ hb₂, ← List.map_append,
-        List.mem_map] at hpr
-      obtain ⟨q, hq, rfl⟩ := hpr
-      have hshape : (∃ e k, q.2 = Proc.evtPfx e k) ∨ q.2 = Proc.div := by
-        rcases List.mem_append.mp hq with h | h
-        · exact branchesOf_shape ρ₁ hb₁ q h
-        · exact branchesOf_shape ρ₂ hb₂ q h
-      show P (evtHead (substProc x A q.2))
-      rw [evtHead_subst_leaf hshape]
-      exact hcl q hq
   | .mu y ρ, hw, hd => by
       have hw' : choicesWf ρ := hw.elim id (fun h => h.elim)
       by_cases hxy : x = y
@@ -126,15 +96,6 @@ theorem defaultHeads_localTr {P : Option EvtHead → Prop} {s : LocalState} {l :
   | extR _ ih =>
       intro hc hg hm hw hd
       exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2))) hd.2
-  | extDefaultL _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.elim))) hd.2.1
-  | extDefaultR _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.2.1 hg.2.1 hm.2.1 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.elim))) hd.2.2.1
-  | extDefault _ _ _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.2.2 hg.2.2 hm.2.2 (Or.inl (hw.elim (fun h => h.2.2.2) (fun h => h.elim))) hd.2.2.2
   | seqStep _ ih =>
       intro hc hg hm hw hd
       have hw' := hw.elim id (fun h => h.elim)
@@ -175,15 +136,6 @@ theorem defaultSyncFree_sendOffer {s : LocalState} {c : ChanId} {v : Val} {s' : 
   | extR _ ih =>
       intro hc hg hm hw hd
       exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2))) hd.2
-  | extDefaultL _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.elim))) hd.2.1
-  | extDefaultR _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.2.1 hg.2.1 hm.2.1 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.elim))) hd.2.2.1
-  | extDefault _ _ _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.2.2 hg.2.2 hm.2.2 (Or.inl (hw.elim (fun h => h.2.2.2) (fun h => h.elim))) hd.2.2.2
   | seqStep _ ih =>
       intro hc hg hm hw hd
       have hw' := hw.elim id (fun h => h.elim)
@@ -216,15 +168,6 @@ theorem defaultSyncFree_recvOffer {s : LocalState} {c : ChanId} {v : Val} {s' : 
   | extR _ ih =>
       intro hc hg hm hw hd
       exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2))) hd.2
-  | extDefaultL _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.elim))) hd.2.1
-  | extDefaultR _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.2.1 hg.2.1 hm.2.1 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.elim))) hd.2.2.1
-  | extDefault _ _ _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.2.2 hg.2.2 hm.2.2 (Or.inl (hw.elim (fun h => h.2.2.2) (fun h => h.elim))) hd.2.2.2
   | seqStep _ ih =>
       intro hc hg hm hw hd
       have hw' := hw.elim id (fun h => h.elim)
@@ -288,7 +231,6 @@ theorem branchWf_sendOffer :
   | .seq _ _, h, _, _, _, _, _, _ => h.elim
   | .mu _ _, h, _, _, _, _, _, _ => h.elim
   | .rvar _, h, _, _, _, _, _, _ => h.elim
-  | .extChoiceDefault _ _ _, h, _, _, _, _, _, _ => h.elim
 
 /-- Receive-offer analogue of `branchWf_sendOffer`. -/
 theorem branchWf_recvOffer :
@@ -332,7 +274,6 @@ theorem branchWf_recvOffer :
   | .seq _ _, h, _, _, _, _, _, _ => h.elim
   | .mu _ _, h, _, _, _, _, _, _ => h.elim
   | .rvar _, h, _, _, _, _, _, _ => h.elim
-  | .extChoiceDefault _ _ _, h, _, _, _, _, _, _ => h.elim
 
 /-- Two send offers on one channel from a Wf3-disjoint branch tree agree on
     value and continuation: same leaf (a `here`), or two branches with head
@@ -383,42 +324,6 @@ theorem branchTree_recvOffer_det {ρ : Proc} (hb : branchWf ρ)
     · exact hR j i hj hi hgt hheads.symm σ γ ⟨hg₂, hg₁⟩
 
 -- ───────────────────────────────────────────────────────────────────
--- No branch under a default offers a sync event
--- ───────────────────────────────────────────────────────────────────
-
-/-- Under the sync clause, a branch of a default choice never offers a send
-    on a sync channel. -/
-theorem no_branch_sendOffer_sync {ρ₁ ρ₂ ρ_d : Proc}
-    (hb₁ : branchWf ρ₁) (hb₂ : branchWf ρ₂)
-    (hd : defaultSyncFree isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d))
-    {σ : LocalStore} {γ : ChanView} {c : ChanId} (hc : isSync c) {v : Val} {s' : LocalState} :
-    (SendOffer env N ⟨ρ₁, σ, γ⟩ c v s' → False) ∧
-    (SendOffer env N ⟨ρ₂, σ, γ⟩ c v s' → False) := by
-  constructor
-  · intro h
-    obtain ⟨i, hi, -, hh, -⟩ := branchWf_sendOffer hb₁ h
-    exact (hd.1 _ (List.mem_append_left _ (List.getElem_mem hi)) c hc).1 hh
-  · intro h
-    obtain ⟨i, hi, -, hh, -⟩ := branchWf_sendOffer hb₂ h
-    exact (hd.1 _ (List.mem_append_right _ (List.getElem_mem hi)) c hc).1 hh
-
-/-- Under the sync clause, a branch of a default choice never offers a
-    receive on a sync channel. -/
-theorem no_branch_recvOffer_sync {ρ₁ ρ₂ ρ_d : Proc}
-    (hb₁ : branchWf ρ₁) (hb₂ : branchWf ρ₂)
-    (hd : defaultSyncFree isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d))
-    {σ : LocalStore} {γ : ChanView} {c : ChanId} (hc : isSync c) {v : Val} {s' : LocalState} :
-    (RecvOffer env N ⟨ρ₁, σ, γ⟩ c v s' → False) ∧
-    (RecvOffer env N ⟨ρ₂, σ, γ⟩ c v s' → False) := by
-  constructor
-  · intro h
-    obtain ⟨i, hi, -, hh, -⟩ := branchWf_recvOffer hb₁ h
-    exact (hd.1 _ (List.mem_append_left _ (List.getElem_mem hi)) c hc).2 hh
-  · intro h
-    obtain ⟨i, hi, -, hh, -⟩ := branchWf_recvOffer hb₂ h
-    exact (hd.1 _ (List.mem_append_right _ (List.getElem_mem hi)) c hc).2 hh
-
--- ───────────────────────────────────────────────────────────────────
 -- Terminated terms offer nothing on sync channels
 -- ───────────────────────────────────────────────────────────────────
 
@@ -433,17 +338,6 @@ theorem terminated_no_sendOffer_wf {s : LocalState} {c : ChanId} {v : Val} {s' :
   | guardT _ _ _ => intro hw _ _ _; exact (hw.2.2.2 : choicesWf (.guard _ _)).elim
   | extL _ _ => intro _ _ _ ht; exact ht
   | extR _ _ => intro _ _ _ ht; exact ht
-  | @extDefaultL ρ₁ ρ₂ ρ_d _ _ _ _ _ hoff _ =>
-      intro hw hd hc _
-      obtain ⟨hb₁, hb₂, -, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hw.2.2.2
-      exact (no_branch_sendOffer_sync hb₁ hb₂ hd hc).1 hoff
-  | @extDefaultR ρ₁ ρ₂ ρ_d _ _ _ _ _ hoff _ =>
-      intro hw hd hc _
-      obtain ⟨hb₁, hb₂, -, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hw.2.2.2
-      exact (no_branch_sendOffer_sync hb₁ hb₂ hd hc).2 hoff
-  | extDefault _ _ _ ih =>
-      intro hw hd hc ht
-      exact ih (LocalWf.default_arm hw) hd.2.2.2 hc ht.2.2
   | seqStep _ ih => intro hw hd hc ht; exact ih (LocalWf.seq_left hw) hd.1 hc ht.1
   | seqTerm _ _ ih => intro hw hd hc ht; exact ih (LocalWf.seq_right hw) hd.2 hc ht.2
   | @muUnfold x ρ _ _ _ _ _ _ ih =>
@@ -461,17 +355,6 @@ theorem terminated_no_recvOffer_wf {s : LocalState} {c : ChanId} {v : Val} {s' :
   | guardT _ _ _ => intro hw _ _ _; exact (hw.2.2.2 : choicesWf (.guard _ _)).elim
   | extL _ _ => intro _ _ _ ht; exact ht
   | extR _ _ => intro _ _ _ ht; exact ht
-  | @extDefaultL ρ₁ ρ₂ ρ_d _ _ _ _ _ hoff _ =>
-      intro hw hd hc _
-      obtain ⟨hb₁, hb₂, -, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hw.2.2.2
-      exact (no_branch_recvOffer_sync hb₁ hb₂ hd hc).1 hoff
-  | @extDefaultR ρ₁ ρ₂ ρ_d _ _ _ _ _ hoff _ =>
-      intro hw hd hc _
-      obtain ⟨hb₁, hb₂, -, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hw.2.2.2
-      exact (no_branch_recvOffer_sync hb₁ hb₂ hd hc).2 hoff
-  | extDefault _ _ _ ih =>
-      intro hw hd hc ht
-      exact ih (LocalWf.default_arm hw) hd.2.2.2 hc ht.2.2
   | seqStep _ ih => intro hw hd hc ht; exact ih (LocalWf.seq_left hw) hd.1 hc ht.1
   | seqTerm _ _ ih => intro hw hd hc ht; exact ih (LocalWf.seq_right hw) hd.2 hc ht.2
   | @muUnfold x ρ _ _ _ _ _ _ ih =>
@@ -499,18 +382,6 @@ theorem sendOffer_det_wf {s s₁ s₂ : LocalState} {c : ChanId} {v₁ v₂ : Va
   | @extR ρ₁ ρ₂ _ _ _ _ _ hoff _ =>
       obtain ⟨hb₁, hb₂, hdis, -⟩ : choicesWf (.extChoice ρ₁ ρ₂) := hw.2.2.2
       exact branchTree_sendOffer_det (ρ := .extChoice ρ₁ ρ₂) ⟨hb₁, hb₂⟩ hdis (.extR hoff) h₂
-  | @extDefaultL ρ₁ ρ₂ ρ_d _ _ _ _ _ hoff _ =>
-      obtain ⟨hb₁, hb₂, -, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hw.2.2.2
-      exact ((no_branch_sendOffer_sync hb₁ hb₂ hd hc).1 hoff).elim
-  | @extDefaultR ρ₁ ρ₂ ρ_d _ _ _ _ _ hoff _ =>
-      obtain ⟨hb₁, hb₂, -, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hw.2.2.2
-      exact ((no_branch_sendOffer_sync hb₁ hb₂ hd hc).2 hoff).elim
-  | @extDefault ρ₁ ρ₂ ρ_d _ _ _ _ _ _ _ _ ih =>
-      obtain ⟨hb₁, hb₂, -, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hw.2.2.2
-      cases h₂ with
-      | extDefaultL hoff₂ => exact ((no_branch_sendOffer_sync hb₁ hb₂ hd hc).1 hoff₂).elim
-      | extDefaultR hoff₂ => exact ((no_branch_sendOffer_sync hb₁ hb₂ hd hc).2 hoff₂).elim
-      | extDefault _ _ hoff₂ => exact ih (LocalWf.default_arm hw) hd.2.2.2 hc hoff₂
   | seqStep hoff ih =>
       cases h₂ with
       | seqStep hoff₂ =>
@@ -545,18 +416,6 @@ theorem recvOffer_det_wf {s s₁ s₂ : LocalState} {c : ChanId} {v : Val}
   | @extR ρ₁ ρ₂ _ _ _ _ _ hoff _ =>
       obtain ⟨hb₁, hb₂, hdis, -⟩ : choicesWf (.extChoice ρ₁ ρ₂) := hw.2.2.2
       exact branchTree_recvOffer_det (ρ := .extChoice ρ₁ ρ₂) ⟨hb₁, hb₂⟩ hdis (.extR hoff) h₂
-  | @extDefaultL ρ₁ ρ₂ ρ_d _ _ _ _ _ hoff _ =>
-      obtain ⟨hb₁, hb₂, -, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hw.2.2.2
-      exact ((no_branch_recvOffer_sync hb₁ hb₂ hd hc).1 hoff).elim
-  | @extDefaultR ρ₁ ρ₂ ρ_d _ _ _ _ _ hoff _ =>
-      obtain ⟨hb₁, hb₂, -, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hw.2.2.2
-      exact ((no_branch_recvOffer_sync hb₁ hb₂ hd hc).2 hoff).elim
-  | @extDefault ρ₁ ρ₂ ρ_d _ _ _ _ _ _ _ _ ih =>
-      obtain ⟨hb₁, hb₂, -, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hw.2.2.2
-      cases h₂ with
-      | extDefaultL hoff₂ => exact ((no_branch_recvOffer_sync hb₁ hb₂ hd hc).1 hoff₂).elim
-      | extDefaultR hoff₂ => exact ((no_branch_recvOffer_sync hb₁ hb₂ hd hc).2 hoff₂).elim
-      | extDefault _ _ hoff₂ => exact ih (LocalWf.default_arm hw) hd.2.2.2 hc hoff₂
   | seqStep hoff ih =>
       cases h₂ with
       | seqStep hoff₂ =>

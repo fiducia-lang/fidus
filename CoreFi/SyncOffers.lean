@@ -13,9 +13,6 @@ import graph) can consume the offers in its `GlobalTr.gSync` rule. Everything
 that needs the metatheory — offer determinism from well-formedness and the
 global sync determinism theorem — lives in `CoreFi/Metatheory/SyncDeterminismWf.lean`
 and `CoreFi/Metatheory/DeterminismGlobal.lean`, which sit *above* `DeadlockFree`/`Glts`.
-The Ext-Default/sync tension (an offer does not witness `canStep`) and its
-resolution by Wf3's sync clause are documented in `WellFormed.lean`
-(`defaultSyncFree`) and `Metatheory/SyncDeterminismWf.lean`'s header.
 
 The paper's G-Sync rule fires the sync event `c.v` when the sender's term
 offers `c!e` at its enabled frontier and the receiver's `protected` body
@@ -41,8 +38,7 @@ variable {env : FnEnv} {N : ChanId → ℕ}
 /-- Sender readiness: the term offers `c!e` at its enabled frontier; firing
     yields the continuation. `v = ⟦e⟧(σ,γ)`; the view is untouched (sync
     channels have no buffer). Constructors mirror `LocalTr`'s structural rules
-    (Guard-T, Ext*, Ext-Default with the same stratified negative premises,
-    Seq, Seq-Term, Rec) minus the buffer premises. -/
+    (Guard-T, Ext*, Seq, Seq-Term, Rec) minus the buffer premises. -/
 inductive SendOffer (env : FnEnv) (N : ChanId → ℕ) :
     LocalState → ChanId → Val → LocalState → Prop where
   /-- The frontier itself: `c!e → k` offers `⟦e⟧(σ,γ)` on `c`; firing enters
@@ -62,23 +58,6 @@ inductive SendOffer (env : FnEnv) (N : ChanId → ℕ) :
   | extR {ρ₁ ρ₂ : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
       (h : SendOffer env N ⟨ρ₂, σ, γ⟩ c v s') :
       SendOffer env N ⟨.extChoice ρ₁ ρ₂, σ, γ⟩ c v s'
-  /-- ExtDefault-L: an offering left branch resolves a default choice. -/
-  | extDefaultL {ρ₁ ρ₂ ρ_d : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h : SendOffer env N ⟨ρ₁, σ, γ⟩ c v s') :
-      SendOffer env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ c v s'
-  /-- ExtDefault-R. -/
-  | extDefaultR {ρ₁ ρ₂ ρ_d : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h : SendOffer env N ⟨ρ₂, σ, γ⟩ c v s') :
-      SendOffer env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ c v s'
-  /-- Ext-Default: with both branches stuck (same stratified negative premises
-      as `LocalTr.extDefault`), the default's offer is exposed. NB an offer
-      does *not* witness `canStep`: a stuck branch may itself be offering —
-      which is why Wf3's sync clause (`defaultSyncFree`) forbids sync events
-      heading the branches of a default choice. -/
-  | extDefault {ρ₁ ρ₂ ρ_d : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h₁ : ¬ canStep N σ γ ρ₁) (h₂ : ¬ canStep N σ γ ρ₂)
-      (hd : SendOffer env N ⟨ρ_d, σ, γ⟩ c v s') :
-      SendOffer env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ c v s'
   /-- Seq: an offer of the left component, continuation re-wrapped
       (mirrors `LocalTr.seqStep`'s target shape). -/
   | seqStep {ρ₁ ρ₁' ρ₂ : Proc} {σ σ' : LocalStore} {γ γ' : ChanView} {c v}
@@ -117,19 +96,6 @@ inductive RecvOffer (env : FnEnv) (N : ChanId → ℕ) :
   | extR {ρ₁ ρ₂ : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
       (h : RecvOffer env N ⟨ρ₂, σ, γ⟩ c v s') :
       RecvOffer env N ⟨.extChoice ρ₁ ρ₂, σ, γ⟩ c v s'
-  /-- ExtDefault-L. -/
-  | extDefaultL {ρ₁ ρ₂ ρ_d : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h : RecvOffer env N ⟨ρ₁, σ, γ⟩ c v s') :
-      RecvOffer env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ c v s'
-  /-- ExtDefault-R. -/
-  | extDefaultR {ρ₁ ρ₂ ρ_d : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h : RecvOffer env N ⟨ρ₂, σ, γ⟩ c v s') :
-      RecvOffer env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ c v s'
-  /-- Ext-Default (same stratified negative premises as `LocalTr.extDefault`). -/
-  | extDefault {ρ₁ ρ₂ ρ_d : Proc} {σ : LocalStore} {γ : ChanView} {c v s'}
-      (h₁ : ¬ canStep N σ γ ρ₁) (h₂ : ¬ canStep N σ γ ρ₂)
-      (hd : RecvOffer env N ⟨ρ_d, σ, γ⟩ c v s') :
-      RecvOffer env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ c v s'
   /-- Seq. -/
   | seqStep {ρ₁ ρ₁' ρ₂ : Proc} {σ σ' : LocalStore} {γ γ' : ChanView} {c v}
       (h : RecvOffer env N ⟨ρ₁, σ, γ⟩ c v ⟨ρ₁', σ', γ'⟩) :
@@ -157,9 +123,6 @@ theorem SendOffer.view_eq {s : LocalState} {c : ChanId} {v : Val}
   | guardT _ _ ih => exact ih
   | extL _ ih => exact ih
   | extR _ ih => exact ih
-  | extDefaultL _ ih => exact ih
-  | extDefaultR _ ih => exact ih
-  | extDefault _ _ _ ih => exact ih
   | seqStep _ ih => exact ih
   | seqTerm _ _ ih => exact ih
   | muUnfold _ ih => exact ih
@@ -173,9 +136,6 @@ theorem RecvOffer.view_eq {s : LocalState} {c : ChanId} {v : Val}
   | guardT _ _ ih => exact ih
   | extL _ ih => exact ih
   | extR _ ih => exact ih
-  | extDefaultL _ ih => exact ih
-  | extDefaultR _ ih => exact ih
-  | extDefault _ _ _ ih => exact ih
   | seqStep _ ih => exact ih
   | seqTerm _ _ ih => exact ih
   | muUnfold _ ih => exact ih
