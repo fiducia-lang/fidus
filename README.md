@@ -80,9 +80,13 @@ the receiver's re-check is needed: without it, a wake-up is lost
 (`Recheck`). fic's index arithmetic, translated from its Rust source by
 Aeneas (`Filib`), computes what the model's does (`FilibArithmetic`).
 
+Put under the glts, a ring for each async channel and one access to shared
+memory per step, the rings make a machine (`Machine`) that refines the glts
+on MicroKit (`MachineRefines`): every run of it is a run of the glts,
+internal steps apart, each buffer being its ring's queue.
+
 ### Not yet
 
-- Flattening a `protected` body (#53).
 - A machine-checked example run of a concrete program (#89).
 - The translation to UPPAAL's timed automata and its validity (#76).
 
