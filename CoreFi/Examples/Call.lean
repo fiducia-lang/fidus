@@ -1,7 +1,6 @@
 module
 
 public import CoreFi.WellFormed
-public import CoreFi.Microkit.ParkInv
 
 /-!
 # A well-formed program with a protected procedure call

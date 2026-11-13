@@ -1,8 +1,10 @@
 module
 
 public import CoreFi.Ring.Machine
-public import CoreFi.Microkit.ParkRefines
+public import CoreFi.Ring.Linearizable
+public import CoreFi.Ring.Refines
 public import CoreFi.Metatheory.Preservation
+public import CoreFi.WellFormed
 
 /-!
 # The machine with rings refines the glts
@@ -57,23 +59,6 @@ theorem localTr_view_of_comp {N : ChanId → ℕ} {s s' : LocalState} {l : Local
   | evtSend _ _ | evtLoss _ _ | evtRecv _ => simp [LocalLabel.base] at hl
   | guardT _ _ ih => exact ih (by rwa [gmerge_base] at hl)
   | extL _ ih | extR _ ih | seqStep _ ih | seqTerm _ _ ih | muUnfold _ ih => exact ih hl
-
-theorem Program.ringSender.async {c : ChanId} {p : PDId} (h : prog.ringSender c p) :
-    c ∈ prog.asyncChans :=
-  let ⟨_, hch, hk, _⟩ := h; Program.mem_asyncChans_of_lookup hch hk
-
-theorem Program.ringReceiver.async {c : ChanId} {p : PDId} (h : prog.ringReceiver c p) :
-    c ∈ prog.asyncChans :=
-  let ⟨_, hch, hk, _⟩ := h; Program.mem_asyncChans_of_lookup hch hk
-
-/-- An asynchronous channel of a well-formed program has room for a value. -/
-theorem capacity_pos (hwf : WellFormed prog) {c : ChanId} (hc : c ∈ prog.asyncChans) :
-    0 < prog.capacity c := by
-  simp only [Program.asyncChans, Finset.mem_filter] at hc
-  obtain ⟨ch, hch⟩ := Finmap.mem_iff.mp (Finmap.mem_keys.mp hc.1)
-  have := (hwf.wf1 c ch hch).2.2.2
-  simp only [Program.asyncChans, Finset.mem_filter] at this
-  exact this hc
 
 private theorem queueTr_not_τ {N : ℕ} {q q' : List Val} : ¬ QueueTr N q .τ q' :=
   fun h => by cases h
@@ -225,5 +210,16 @@ theorem machine_refines (hwf : WellFormed prog) :
   rcases htr'.forget with ⟨α, rfl, hglobal⟩ | ⟨rfl, hgs⟩
   · exact ⟨m'.gs, LTS.STr.single hglobal, rfl, hm'⟩
   · exact ⟨m.gs, LTS.STr.refl, hgs, hm'⟩
+
+/-- A run of the machine is a run of the glts, internal steps dropped. -/
+theorem machine_run_reachable {m₀ m : Machine} {μs : List ParkLabel}
+    (hrun : (machineLTS prog env).MTr m₀ μs m) : Reachable MicroKit prog env m₀.gs m.gs := by
+  induction hrun with
+  | refl => exact ⟨[], .refl⟩
+  | stepL htr _ ih =>
+    obtain ⟨μs', h'⟩ := ih
+    rcases MachineTr.forget htr with ⟨α, -, hg⟩ | ⟨-, hgs⟩
+    · exact ⟨α :: μs', .stepL hg h'⟩
+    · exact ⟨μs', by rw [← hgs]; exact h'⟩
 
 end CoreFi.Ring

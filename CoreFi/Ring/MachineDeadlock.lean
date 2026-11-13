@@ -32,113 +32,6 @@ open Cslib
 variable {prog : Program} {env : FnEnv}
 
 -- ───────────────────────────────────────────────────────────────────
--- A receive in progress
--- ───────────────────────────────────────────────────────────────────
-
-/-- A step that leaves the configuration and the receivers' pcs keeps
-    `RecvInv`. -/
-private theorem recvInv_of_rpc {m m' : Machine} (hr : RecvInv prog m) (hgs : m'.gs = m.gs)
-    (hrpc : ∀ c, (m'.rings c).rpc = (m.rings c).rpc) : RecvInv prog m' := by
-  intro c p hrc hne
-  obtain ⟨h₁, h₂, h₃⟩ := hr c p hrc (by rwa [← hrpc c])
-  exact ⟨hgs ▸ h₁, hgs ▸ h₂, fun c' hc' hrc' => (hrpc c').trans (h₃ c' hc' hrc')⟩
-
-/-- **Every step keeps the receive's invariant.** -/
-theorem MachineTr.recvInv (hwf : WellFormed prog) {m m' : Machine} {μ : ParkLabel}
-    (h : MachineTr prog env m μ m') (hw : WInv prog m) (hr : RecvInv prog m) :
-    RecvInv prog m' := by
-  -- Another PD's visible step leaves `p` in its event loop, waiting on `c`.
-  have hother : ∀ {p q : PDId} {c : ChanId} {sp' : LocalState}, p ≠ q →
-      m.gs.proc p = .skip → m.gs.waits prog p c →
-      ((m.gs.setLocalFrom q sp').settle prog).proc p = .skip ∧
-        ((m.gs.setLocalFrom q sp').settle prog).waits prog p c :=
-    @fun p q c sp' hqp hskip hwait => by
-    have h₁ := (proc_settle_ne (prog := prog) (sp' := sp') hqp (.inl hskip)).trans hskip
-    exact ⟨h₁, (waits_skip_iff hwf hskip h₁).mpr hwait⟩
-  cases h with
-  | @comp q l sp' _ hidle _ _ =>
-    intro c p hrc hne
-    obtain ⟨hskip, hwait, hone⟩ := hr c p hrc hne
-    have hqp : p ≠ q := by rintro rfl; exact hidle c (.inr ⟨hrc, hne⟩)
-    exact ⟨(hother hqp hskip hwait).1, (hother hqp hskip hwait).2, hone⟩
-  | @loss q c₀ v₀ r l sp' _ _ hidle hstep _ _ =>
-    have hring : ∀ c, ((m.setRing c₀ r).rings c).rpc = (m.rings c).rpc := fun c => by
-      by_cases hcc : c = c₀
-      · subst hcc; cases hstep; simp [Machine.setRing]
-      · simp [Machine.setRing, hcc]
-    intro c p hrc hne
-    obtain ⟨hskip, hwait, hone⟩ := hr c p hrc (by rwa [← hring c])
-    have hqp : p ≠ q := by rintro rfl; exact hidle c (.inr ⟨hrc, by rwa [← hring c]⟩)
-    exact ⟨(hother hqp hskip hwait).1, (hother hqp hskip hwait).2,
-      fun c' hc' hrc' => (hring c').trans (hone c' hc' hrc')⟩
-  | @publish q c₀ v₀ r l sp' _ _ hfree hstep _ _ =>
-    have hring : ∀ c, ((m.setRing c₀ r).rings c).rpc = (m.rings c).rpc := fun c => by
-      by_cases hcc : c = c₀
-      · subst hcc; cases hstep; simp [Machine.setRing]
-      · simp [Machine.setRing, hcc]
-    intro c p hrc hne
-    have hne₀ : (m.rings c).rpc ≠ .idle := by rwa [← hring c]
-    obtain ⟨hskip, hwait, hone⟩ := hr c p hrc hne₀
-    have hqp : p ≠ q := by
-      rintro rfl
-      by_cases hcc : c = c₀
-      · subst hcc; exact hne₀ (hfree.2 hrc)
-      · exact hfree.1 c hcc (.inr ⟨hrc, hne₀⟩)
-    exact ⟨(hother hqp hskip hwait).1, (hother hqp hskip hwait).2,
-      fun c' hc' hrc' => (hring c').trans (hone c' hc' hrc')⟩
-  | @take q c₀ v₀ r l sp' hr₀ _ hfree hstep _ _ =>
-    intro c p hrc hne
-    by_cases hcc : c = c₀
-    · subst hcc
-      obtain rfl := Program.ringReceiver_unique hr₀ hrc
-      have : r.rpc = .idle := by cases hstep; rfl
-      simp [Machine.setRing, this] at hne
-    · have hne₀ : (m.rings c).rpc ≠ .idle := by simpa [Machine.setRing, hcc] using hne
-      obtain ⟨hskip, hwait, hone⟩ := hr c p hrc hne₀
-      have hqp : p ≠ q := by rintro rfl; exact hfree.1 c hcc (.inr ⟨hrc, hne₀⟩)
-      refine ⟨(hother hqp hskip hwait).1, (hother hqp hskip hwait).2, fun c' hc' hrc' => ?_⟩
-      by_cases hc'₀ : c' = c₀
-      · subst hc'₀; exact absurd (Program.ringReceiver_unique hr₀ hrc') (Ne.symm hqp)
-      · simpa [Machine.setRing, hc'₀] using hone c' hc' hrc'
-  | @send q c₀ r _ _ _ _ hrpc₀ _ _ =>
-    exact recvInv_of_rpc hr rfl fun c => by
-      by_cases hcc : c = c₀
-      · subst hcc; simpa [Machine.setRing] using hrpc₀
-      · simp [Machine.setRing, hcc]
-  | @recv q c₀ μ r hr₀ _ hfree _ _ _ _ hstart =>
-    intro c p hrc hne
-    by_cases hcc : c = c₀
-    · subst hcc
-      obtain rfl := Program.ringReceiver_unique hr₀ hrc
-      -- The others are as they were, and idle: the receiver was free.
-      have hone : ∀ c', c' ≠ c → prog.ringReceiver c' q →
-          ((m.setRing c r).rings c').rpc = .idle := fun c' hc' hrc' => by
-        simp only [Machine.setRing, Function.update_of_ne hc']
-        by_contra h'
-        exact hfree.1 c' hc' (.inr ⟨hrc', h'⟩)
-      by_cases hidle₀ : (m.rings c).rpc = .idle
-      · have hwait := hstart hidle₀
-        exact ⟨proc_skip_of_waits (m := m) hw hwait, hwait, hone⟩
-      · obtain ⟨hskip, hwait, -⟩ := hr c q hrc hidle₀
-        exact ⟨hskip, hwait, hone⟩
-    · have hne₀ : (m.rings c).rpc ≠ .idle := by simpa [Machine.setRing, hcc] using hne
-      obtain ⟨hskip, hwait, hone⟩ := hr c p hrc hne₀
-      refine ⟨hskip, hwait, fun c' hc' hrc' => ?_⟩
-      by_cases hc'₀ : c' = c₀
-      · subst hc'₀
-        obtain rfl := Program.ringReceiver_unique hr₀ hrc'
-        exact absurd (.inr ⟨hrc, hne₀⟩) (hfree.1 c hcc)
-      · simpa [Machine.setRing, hc'₀] using hone c' hc' hrc'
-  | @park q _ _ _ _ =>
-    exact recvInv_of_rpc hr rfl fun c => by
-      by_cases hcp : prog.ringReceiver c q <;> simp [Machine.parkPD, hcp]
-  | @wake q c₀ _ _ _ =>
-    exact recvInv_of_rpc hr rfl fun c => by
-      by_cases hcc : c = c₀
-      · subst hcc; simp [Machine.wakePD]
-      · by_cases hcp : prog.ringReceiver c q <;> simp [Machine.wakePD, hcc, hcp]
-
--- ───────────────────────────────────────────────────────────────────
 -- The next step
 -- ───────────────────────────────────────────────────────────────────
 
@@ -209,8 +102,8 @@ private theorem receiver_next (hwf : WellFormed prog) {m : Machine} {c : ChanId}
       rw [GlobalState.invocation_of_skip hskip, bodyOf_undeclared hp] at h₀
       exact h₀
     obtain ⟨hcl, hag, hmc, -⟩ := hw.park.df.invocation_localWf hwf hp
-    obtain ⟨l, sp', hlt, hl⟩ := localTr_recv_of_waitsOn (env := env)
-      (recGuarded_of_closed_allMuGuarded _ hcl hag) hag hmc hwait hbuf
+    obtain ⟨l, sp', hlt, hl⟩ := localTr_recv_of_waitsOn (env := env) hbuf _
+      (recGuarded_of_closed_allMuGuarded _ hcl hag) hmc hwait
     exact ⟨_, _, .take hrc hawake hfree (.take hpc) hl hlt⟩
 
 /-- A PD in no channel operation takes the step the glts's is: its
@@ -310,17 +203,6 @@ theorem machine_run_dInv (hwf : WellFormed prog) {m₀ m : Machine} {μs : List 
   induction hrun with
   | refl => exact h₀
   | stepL htr _ ih => exact ih (MachineTr.dInv hwf htr h₀)
-
-/-- A run of the machine is a run of the glts, internal steps dropped. -/
-theorem machine_run_reachable {m₀ m : Machine} {μs : List ParkLabel}
-    (hrun : (machineLTS prog env).MTr m₀ μs m) : Reachable MicroKit prog env m₀.gs m.gs := by
-  induction hrun with
-  | refl => exact ⟨[], .refl⟩
-  | stepL htr _ ih =>
-    obtain ⟨μs', h'⟩ := ih
-    rcases MachineTr.forget htr with ⟨α, -, hg⟩ | ⟨-, hgs⟩
-    · exact ⟨α :: μs', .stepL hg h'⟩
-    · exact ⟨μs', by rw [← hgs]; exact h'⟩
 
 /-- **The machine with rings is deadlock-free, from the boot.** In every state
     the machine reaches from the boot, it can step, or some PD waits on a

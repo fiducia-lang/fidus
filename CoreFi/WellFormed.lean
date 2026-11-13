@@ -113,6 +113,13 @@ def Evt.head : Evt → EvtHead
   | .send c _ => .send c
   | .recv c _ => .recv c
 
+/-- The head shape of a primitive event, values erased — what `evtHead` reads
+    off a branch leaf. -/
+def PrimEvent.head : PrimEvent → EvtHead
+  | .comp a   => .comp a
+  | .send c _ => .send c
+  | .recv c _ => .recv c
+
 def evtHead : Proc → Option EvtHead
   | .evtPfx (.comp a _) _ => some (.comp a)
   | .evtPfx (.send c _) _ => some (.send c)
@@ -289,5 +296,14 @@ theorem notifiedMusClosed (hwf : WellFormed prog) : prog.allPDs fun pd => pd.not
   fun p pd h => (hwf.notifiedGrammatical p pd h).2.2.1
 
 end WellFormed
+
+/-- An asynchronous channel of a well-formed program has room for a value. -/
+theorem capacity_pos {prog : Program} (hwf : WellFormed prog) {c : ChanId} (hc : c ∈ prog.asyncChans) :
+    0 < prog.capacity c := by
+  simp only [Program.asyncChans, Finset.mem_filter] at hc
+  obtain ⟨ch, hch⟩ := Finmap.mem_iff.mp (Finmap.mem_keys.mp hc.1)
+  have := (hwf.wf1 c ch hch).2.2.2
+  simp only [Program.asyncChans, Finset.mem_filter] at this
+  exact this hc
 
 end CoreFi

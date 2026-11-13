@@ -112,6 +112,11 @@ def gmerge (b : BExpr) : LocalLabel → LocalLabel
   | .evt ℓ     => .gevt b ℓ
   | .gevt b' ℓ => .gevt (.and b b') ℓ
 
+/-- Guard merge does not change the base event. -/
+@[simp] theorem gmerge_base (b : BExpr) (l : LocalLabel) :
+    (gmerge b l).base = l.base := by
+  cases l <;> rfl
+
 -- ───────────────────────────────────────────────────────────────────
 -- §5.3.3  Computation event semantics (paper Table 1: effect)
 -- ───────────────────────────────────────────────────────────────────
@@ -251,6 +256,15 @@ theorem Proc.acts.not_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : Ch
   | .extChoice ρ₁ ρ₂, h => fun ht =>
       ht.elim (Proc.acts.not_terminated (ρ := ρ₁) h.1) (Proc.acts.not_terminated (ρ := ρ₂) h.2)
   | .mu _ ρ, h => Proc.acts.not_terminated (ρ := ρ) h
+
+/-- Termination reads the guards, which read the store alone. -/
+theorem terminated_view {N : ChanId → ℕ} {σ : LocalStore} (γ γ' : ChanView) :
+    ∀ ρ : Proc, terminated N σ γ ρ ↔ terminated N σ γ' ρ
+  | .skip | .div | .rvar _ | .evtPfx _ _ => Iff.rfl
+  | .guard b ρ => and_congr (by rw [BExpr.eval_view σ γ γ' b]) (terminated_view γ γ' ρ)
+  | .extChoice ρ₁ ρ₂ => or_congr (terminated_view γ γ' ρ₁) (terminated_view γ γ' ρ₂)
+  | .seq ρ₁ ρ₂ => and_congr (terminated_view γ γ' ρ₁) (terminated_view γ γ' ρ₂)
+  | .mu _ ρ => terminated_view γ γ' ρ
 
 /-- Once the left side of a `;` has finished, the right side is guarded. -/
 theorem Proc.recGuarded.right {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
@@ -588,5 +602,49 @@ open Cslib in
     unobservable events at all. -/
 def localLTS (env : FnEnv) (N : ChanId → ℕ) : LTS LocalState LocalLabel :=
   ⟨LocalTr env N⟩
+
+-- ───────────────────────────────────────────────────────────────────
+-- What does not read the buffers; `Skip`
+-- ───────────────────────────────────────────────────────────────────
+
+/-- **A send keeps its step, whatever the buffers.** A term that sends `v` on
+    `c` sends `v` on `c` over any buffers that hold `c`'s, its step a Send or
+    a Loss as `c`'s buffer has room or not. -/
+theorem localTr_send_view {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel} (h : LocalTr env N s l s')
+    {c : ChanId} {v : Val} (hl : l.base = .send c v) {δ : ChanView} {q : List Val}
+    (hq : δ.lookup c = some q) (hle : q.length ≤ N c) :
+    ∃ l' s'', LocalTr env N ⟨s.proc, s.store, δ⟩ l' s'' ∧ l'.base = .send c v := by
+  induction h with
+  | divStep | evtComp | evtRecv _ => simp [LocalLabel.base] at hl
+  | @evtSend c₀ e k σ γ q₀ _ _ | @evtLoss c₀ e k σ γ q₀ _ _ =>
+    simp only [LocalLabel.base, PrimEvent.send.injEq] at hl
+    obtain ⟨rfl, rfl⟩ := hl
+    rw [Expr.eval_view σ γ δ]
+    rcases hle.lt_or_eq with hlt | heq
+    · exact ⟨_, _, .evtSend hq hlt, rfl⟩
+    · exact ⟨_, _, .evtLoss hq heq, rfl⟩
+  | @guardT b ρ ρ' σ σ' γ γ' l hb _ ih =>
+    obtain ⟨l', ⟨_, _, _⟩, h', hl'⟩ := ih (by rwa [gmerge_base] at hl)
+    exact ⟨_, _, .guardT (by rwa [BExpr.eval_view σ δ γ]) h', by rw [gmerge_base, hl']⟩
+  | extL _ ih =>
+    obtain ⟨l', ⟨_, _, _⟩, h', hl'⟩ := ih hl
+    exact ⟨_, _, .extL h', hl'⟩
+  | extR _ ih =>
+    obtain ⟨l', ⟨_, _, _⟩, h', hl'⟩ := ih hl
+    exact ⟨_, _, .extR h', hl'⟩
+  | seqStep _ ih =>
+    obtain ⟨l', ⟨_, _, _⟩, h', hl'⟩ := ih hl
+    exact ⟨_, _, .seqStep h', hl'⟩
+  | @seqTerm ρ₁ ρ₂ ρ₂' σ σ' γ γ' l hterm _ ih =>
+    obtain ⟨l', ⟨_, _, _⟩, h', hl'⟩ := ih hl
+    exact ⟨_, _, .seqTerm ((terminated_view γ δ ρ₁).mp hterm) h', hl'⟩
+  | muUnfold _ ih =>
+    obtain ⟨l', ⟨_, _, _⟩, h', hl'⟩ := ih hl
+    exact ⟨_, _, .muUnfold h', hl'⟩
+
+/-- `Skip` has no local transition (it is terminal — no rule matches it). -/
+theorem skip_no_localTr {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
+    {l : LocalLabel} {s' : LocalState} (h : LocalTr env N ⟨.skip, σ, γ⟩ l s') : False := by
+  cases h
 
 end CoreFi

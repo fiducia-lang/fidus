@@ -90,6 +90,11 @@ open Cslib
 def returned (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) (ρ : Proc) : Prop :=
   terminated N σ γ ρ ∨ ∃ c, waitsOn N σ γ ρ c
 
+/-- Whether a run is over does not read the buffers. -/
+theorem returned_view {N : ChanId → ℕ} {σ : LocalStore} (γ γ' : ChanView) (ρ : Proc) :
+    returned N σ γ ρ ↔ returned N σ γ' ρ :=
+  or_congr (terminated_view γ γ' ρ) (exists_congr fun c => waitsOn_view γ γ' c ρ)
+
 /-- **HandlerLoop.** The invocation PD `p` is in: its residual, or — in its
     event loop, the residual `Skip` — a fresh run of its notified body. The
     invocation is no step of its own (Σ_g has no silent label): it is folded
@@ -162,6 +167,27 @@ theorem GlobalState.settle_proc_settled (prog : Program) (gs : GlobalState) (p :
 
 @[simp] theorem GlobalState.settle_store (prog : Program) (gs : GlobalState) :
     (gs.settle prog).store = gs.store := rfl
+
+/-- Another PD's step leaves `p`'s process: in its event loop it stays there,
+    and a run that is not over stays not over, whatever the buffers. -/
+theorem proc_settle_ne {prog : Program} {gs : GlobalState} {p q : PDId} {sp' : LocalState} (hqp : p ≠ q)
+    (hset : gs.proc p = .skip ∨ ¬ returned prog.capacity (gs.store p) gs.chan (gs.proc p)) :
+    ((gs.setLocalFrom q sp').settle prog).proc p = gs.proc p := by
+  have hproc : (gs.setLocalFrom q sp').proc p = gs.proc p := gs.setLocalFrom_proc_ne sp' hqp
+  have hstore : (gs.setLocalFrom q sp').store p = gs.store p := by
+    simp [GlobalState.setLocalFrom, hqp]
+  simp only [GlobalState.settle]
+  rw [hproc, hstore]
+  split
+  · rename_i hret
+    rcases hset with h | h
+    · exact h.symm
+    · exact absurd ((returned_view _ _ _).mp hret) h
+  · rfl
+
+theorem store_settle_ne {prog : Program} {gs : GlobalState} {p q : PDId} {sp' : LocalState} (hqp : p ≠ q) :
+    ((gs.setLocalFrom q sp').settle prog).store p = gs.store p := by
+  simp [GlobalState.setLocalFrom, hqp]
 @[simp] theorem GlobalState.settle_chan (prog : Program) (gs : GlobalState) :
     (gs.settle prog).chan = gs.chan := rfl
 
@@ -323,6 +349,12 @@ inductive ParkTr (prog : Program) (env : FnEnv) : ParkState → ParkLabel → Pa
 /-- The machine as an LTS. -/
 def parkLTS (prog : Program) (env : FnEnv) : LTS ParkState ParkLabel :=
   ⟨ParkTr prog env⟩
+
+/-- The glts on MicroKit, its labels read as the machine's visible ones. -/
+def globalVisLTS (prog : Program) (env : FnEnv) : LTS GlobalState ParkLabel where
+  Tr
+    | gs, .vis α, gs' => GlobalTr MicroKit prog env gs α gs'
+    | _, .τ, _ => False
 
 /-- **Forgetting the notifications and the waits.** A visible step is a step
     of the glts on MicroKit, and a `τ` step changes nothing of the glts's

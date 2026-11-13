@@ -109,4 +109,24 @@ theorem recvHeaded_of_recvAtHead : ∀ ρ : Proc, recvAtHead ρ → recvHeaded �
   | .evtPfx (.send _ _) _, h => h.elim
   | .guard _ _, h => h.elim
 
+-- ── The bodies of a declared and of an undeclared PD ──
+
+theorem bodyOf_eq {prog : Program} {p : PDId} {pd : Orchestration}
+    (hpd : prog.orchestrations.lookup p = some pd) :
+    bodyOf prog p = pd.notifiedBody := by
+  simp [bodyOf, hpd]
+
+theorem exists_orchestration_of_mem_pds {prog : Program} {p : PDId} (hp : p ∈ prog.pds) :
+    ∃ pd, prog.orchestrations.lookup p = some pd :=
+  Finmap.mem_iff.mp (Finmap.mem_keys.mp hp)
+
+theorem protectedOf_eq {prog : Program} {p : PDId} {pd : Orchestration}
+    (hpd : prog.orchestrations.lookup p = some pd) : protectedOf prog p = pd.protectedBody := by
+  simp [protectedOf, hpd]
+
+/-- An undeclared PD has the body `Skip`. -/
+theorem bodyOf_undeclared {prog : Program} {p : PDId} (hp : p ∉ prog.pds) :
+    bodyOf prog p = .skip := by
+  simp [bodyOf, Finmap.lookup_eq_none.mpr (fun h => hp (Finmap.mem_keys.mpr h))]
+
 end CoreFi
