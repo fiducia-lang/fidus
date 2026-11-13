@@ -83,7 +83,10 @@ Aeneas (`Filib`), computes what the model's does (`FilibArithmetic`).
 Put under the glts, a ring for each async channel and one access to shared
 memory per step, the rings make a machine (`Machine`) that refines the glts
 on MicroKit (`MachineRefines`): every run of it is a run of the glts,
-internal steps apart, each buffer being its ring's queue.
+internal steps apart, each buffer being its ring's queue. From the boot
+(`MachineBoot`), no wake-up is lost (`MachineWake`): a parked PD that the
+glts lets step has a notification pending, or a sender on its way to raise
+it.
 
 ### Not yet
 
