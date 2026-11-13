@@ -1,6 +1,6 @@
 module
 
-public import CoreFi.Glts
+public import CoreFi.GlobalState
 
 /-!
 # MicroKit's notifications
