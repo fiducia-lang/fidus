@@ -239,6 +239,25 @@ def terminated (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc →
 
 end
 
+/-- **A term that acts is never terminated**, in any store and buffers. -/
+theorem Proc.acts.not_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
+    ∀ {ρ : Proc}, ρ.acts → ¬ terminated N σ γ ρ
+  | .skip, h | .rvar _, h => h.elim
+  | .div, _ | .evtPfx _ _, _ => fun h => h
+  | .guard _ ρ, h => fun ht => Proc.acts.not_terminated (ρ := ρ) h ht.2
+  | .seq ρ₁ ρ₂, h => fun ht =>
+      h.elim (fun h₁ => Proc.acts.not_terminated (ρ := ρ₁) h₁ ht.1)
+        (fun h₂ => Proc.acts.not_terminated (ρ := ρ₂) h₂ ht.2)
+  | .extChoice ρ₁ ρ₂, h => fun ht =>
+      ht.elim (Proc.acts.not_terminated (ρ := ρ₁) h.1) (Proc.acts.not_terminated (ρ := ρ₂) h.2)
+  | .mu _ ρ, h => Proc.acts.not_terminated (ρ := ρ) h
+
+/-- Once the left side of a `;` has finished, the right side is guarded. -/
+theorem Proc.recGuarded.right {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
+    {ρ₁ ρ₂ : Proc} (hg : (Proc.seq ρ₁ ρ₂).recGuarded) (ht : terminated N σ γ ρ₁) :
+    ρ₂.recGuarded :=
+  hg.2.resolve_right fun h => h.1.not_terminated ht
+
 -- ───────────────────────────────────────────────────────────────────
 -- §5.3.6  Local transition relation (paper Table 2)
 -- ───────────────────────────────────────────────────────────────────
@@ -330,6 +349,19 @@ inductive LocalTr (env : FnEnv) (N : ChanId → ℕ) :
 --          under recGuarded, and canStep agrees with LocalTr existence.
 -- ───────────────────────────────────────────────────────────────────
 
+/-- Substitution keeps a term acting: it replaces variables, which do not act. -/
+theorem Proc.acts.subst {x : Var} {A : Proc} : ∀ {ρ : Proc}, ρ.acts → (substProc x A ρ).acts
+  | .skip, h | .rvar _, h => h.elim
+  | .div, _ | .evtPfx _ _, _ => trivial
+  | .guard _ ρ, h => Proc.acts.subst (ρ := ρ) h
+  | .seq ρ₁ ρ₂, h => h.imp (Proc.acts.subst (ρ := ρ₁)) (Proc.acts.subst (ρ := ρ₂))
+  | .extChoice ρ₁ ρ₂, h => ⟨Proc.acts.subst (ρ := ρ₁) h.1, Proc.acts.subst (ρ := ρ₂) h.2⟩
+  | .mu y ρ, h => by
+      simp only [substProc]
+      split
+      · exact h
+      · exact Proc.acts.subst (ρ := ρ) h
+
 /-- `recGuarded` is preserved by substitution: since `ρ.recGuarded` means no
     *shallow* (not-under-an-event-prefix) `rvar` occurs in `ρ` at all, the
     substitution never touches a shallow position, so the shallow structure —
@@ -343,7 +375,13 @@ theorem recGuarded_subst {x : Var} {ρsub : Proc} :
   | rvar y => intro hg; exact hg.elim
   | evtPfx e k _ => intro _; cases e <;> trivial
   | guard b ρ' ih => intro hg; exact ih hg
-  | seq ρ1 ρ2 ih1 ih2 => intro hg; exact ⟨ih1 hg.1, ih2 hg.2⟩
+  | seq ρ1 ρ2 ih1 ih2 =>
+      intro hg
+      refine ⟨ih1 hg.1, hg.2.imp ih2 fun ⟨ha, hr⟩ => ⟨ha.subst, fun y => ?_⟩⟩
+      cases ρ2 with
+      | rvar z => exact absurd rfl (hr z)
+      | mu z ρ => simp only [substProc]; split <;> simp
+      | _ => simp [substProc]
   | extChoice ρ1 ρ2 ih1 ih2 => intro hg; exact ⟨ih1 hg.1, ih2 hg.2⟩
   | mu y ρ' ih =>
       intro hg
@@ -384,7 +422,21 @@ theorem canStep_terminated_subst {N : ChanId → ℕ} {σ : LocalStore} {γ : Ch
   | seq ρ1 ρ2 ih1 ih2 =>
       intro hg
       obtain ⟨hc1, ht1⟩ := ih1 hg.1
-      obtain ⟨hc2, ht2⟩ := ih2 hg.2
+      rcases hg.2 with hg2 | ⟨hact, -⟩
+      swap
+      · -- The left side never finishes: the right side is never read.
+        have h1 : ¬ terminated N σ γ ρ1 := hact.not_terminated
+        refine ⟨?_, ?_⟩
+        · show (canStep N σ γ (substProc x ρsub ρ1) ∨
+              (terminated N σ γ (substProc x ρsub ρ1) ∧ canStep N σ γ (substProc x ρsub ρ2)))
+            = (canStep N σ γ ρ1 ∨ (terminated N σ γ ρ1 ∧ canStep N σ γ ρ2))
+          rw [hc1, ht1]
+          simp [h1]
+        · show (terminated N σ γ (substProc x ρsub ρ1) ∧ terminated N σ γ (substProc x ρsub ρ2))
+            = (terminated N σ γ ρ1 ∧ terminated N σ γ ρ2)
+          rw [ht1]
+          simp [h1]
+      obtain ⟨hc2, ht2⟩ := ih2 hg2
       refine ⟨?_, ?_⟩
       · show (canStep N σ γ (substProc x ρsub ρ1) ∨
             (terminated N σ γ (substProc x ρsub ρ1) ∧ canStep N σ γ (substProc x ρsub ρ2)))
@@ -440,7 +492,7 @@ theorem canStep_of_localTr {env : FnEnv} {N : ChanId → ℕ} {s : LocalState} {
   | extL _ ih => intro hg; exact Or.inl (ih hg.1)
   | extR _ ih => intro hg; exact Or.inr (ih hg.2)
   | seqStep _ ih => intro hg; exact Or.inl (ih hg.1)
-  | seqTerm hterm _ ih => intro hg; exact Or.inr ⟨hterm, ih hg.2⟩
+  | seqTerm hterm _ ih => intro hg; exact Or.inr ⟨hterm, ih (hg.right hterm)⟩
   | @muUnfold x ρ ρ' σ σ' γ γ' l hstep ih =>
       intro hg
       have hg' : ρ.recGuarded := hg
@@ -480,7 +532,7 @@ theorem localTr_subst_fwd {env : FnEnv} {N : ChanId → ℕ} {x : Var} {A : Proc
       exact ⟨_, .seqStep hstep'⟩
   | seqTerm hterm _ ih =>
       intro hg hm
-      obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih hg.2 hm.2
+      obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih (hg.right hterm) hm.2
       refine ⟨_, .seqTerm ?_ hstep'⟩
       rw [terminated_subst hg.1]; exact hterm
   | @muUnfold y ρ ρ' σ σ' γ γ' l hstep _ =>
@@ -521,7 +573,7 @@ theorem localTr_of_canStep {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore} 
       rcases hc with hc₁ | ⟨hterm, hc₂⟩
       · obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ₁ hg.1 hm.1 hc₁
         exact ⟨_, _, .seqStep hstep⟩
-      · obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ₂ hg.2 hm.2 hc₂
+      · obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ₂ (hg.right hterm) hm.2 hc₂
         exact ⟨_, _, .seqTerm hterm hstep⟩
   | .mu y ρ, hg, hm, hc => by
       obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ hg hm.2 hc

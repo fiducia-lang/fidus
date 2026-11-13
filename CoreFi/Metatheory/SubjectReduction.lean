@@ -55,7 +55,7 @@ theorem recGuarded_of_closed_allMuGuarded :
   | .guard _ ρ, hc, hg => recGuarded_of_closed_allMuGuarded ρ hc hg
   | .seq ρ₁ ρ₂, hc, hg =>
       ⟨recGuarded_of_closed_allMuGuarded ρ₁ hc.1 hg.1,
-       recGuarded_of_closed_allMuGuarded ρ₂ hc.2 hg.2⟩
+       .inl (recGuarded_of_closed_allMuGuarded ρ₂ hc.2 hg.2)⟩
   | .extChoice ρ₁ ρ₂, hc, hg =>
       ⟨recGuarded_of_closed_allMuGuarded ρ₁ hc.1 hg.1,
        recGuarded_of_closed_allMuGuarded ρ₂ hc.2 hg.2⟩

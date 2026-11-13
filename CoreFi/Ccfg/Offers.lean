@@ -107,7 +107,7 @@ theorem EvtOffer.subst_exact {x : Var} {A : Proc} :
   | seqStep _ ih => intro hr hg hm; exact .seqStep (ih hr.1 hg.1 hm.1)
   | seqTerm hterm _ ih =>
     intro hr hg hm
-    refine .seqTerm ?_ (ih hr.2 hg.2 hm.2)
+    refine .seqTerm ?_ (ih (hr.right hterm) hg.2 hm.2)
     rw [terminated_subst hr.1]; exact hterm
   | @muUnfold z ρ σ γ s'' hoff _ =>
     intro _ hg hm
@@ -147,8 +147,12 @@ theorem waitsOn_subst {x : Var} {A : Proc} {σ : LocalStore} {γ : ChanView} {c 
   | .guard _ ρ, hg => and_congr Iff.rfl (waitsOn_subst ρ hg)
   | .extChoice ρ₁ ρ₂, hg => or_congr (waitsOn_subst ρ₁ hg.1) (waitsOn_subst ρ₂ hg.2)
   | .seq ρ₁ ρ₂, hg =>
-      or_congr (waitsOn_subst ρ₁ hg.1)
-        (and_congr (by rw [terminated_subst hg.1]) (waitsOn_subst ρ₂ hg.2))
+      or_congr (waitsOn_subst ρ₁ hg.1) (by
+        rcases hg.2 with hg₂ | ⟨hact, -⟩
+        · exact and_congr (by rw [terminated_subst hg.1]) (waitsOn_subst ρ₂ hg₂)
+        · rw [terminated_subst hg.1]
+          exact ⟨fun h => absurd h.1 hact.not_terminated,
+            fun h => absurd h.1 hact.not_terminated⟩)
   | .mu y ρ, hg => by
       by_cases h : x == y
       · simp only [substProc, h, ite_true]
@@ -174,7 +178,7 @@ theorem EvtOffer.of_waitsOn {σ : LocalStore} {γ : ChanView} {c : ChanId} (v : 
   | .seq ρ₁ ρ₂, hr, hg, hm, hw =>
       hw.elim
         (fun h => let ⟨⟨_, _, _⟩, h'⟩ := of_waitsOn v ρ₁ hr.1 hg.1 hm.1 h; ⟨_, .seqStep h'⟩)
-        (fun ⟨ht, h⟩ => let ⟨s', h'⟩ := of_waitsOn v ρ₂ hr.2 hg.2 hm.2 h; ⟨s', .seqTerm ht h'⟩)
+        (fun ⟨ht, h⟩ => let ⟨s', h'⟩ := of_waitsOn v ρ₂ (hr.right ht) hg.2 hm.2 h; ⟨s', .seqTerm ht h'⟩)
   | .mu y ρ, hr, hg, hm, hw =>
       let ⟨_, h⟩ := of_waitsOn v ρ hr hg.2 hm.2 hw
       ⟨_, .muUnfold (EvtOffer.subst_exact (x := y) (A := .mu y ρ) h hr hg.2 hm.2)⟩
@@ -188,7 +192,7 @@ theorem EvtOffer.waitsOn {c : ChanId} {v : Val} {s s' : LocalState}
   | extL _ ih => intro hr; exact Or.inl (ih hr.1)
   | extR _ ih => intro hr; exact Or.inr (ih hr.2)
   | seqStep _ ih => intro hr; exact Or.inl (ih hr.1)
-  | seqTerm ht _ ih => intro hr; exact Or.inr ⟨ht, ih hr.2⟩
+  | seqTerm ht _ ih => intro hr; exact Or.inr ⟨ht, ih (hr.right ht)⟩
   | @muUnfold y ρ _ _ _ _ ih => intro hr; exact (waitsOn_subst ρ hr).mp (ih (recGuarded_subst ρ hr))
 
 /-- A receive is no computation event. -/
