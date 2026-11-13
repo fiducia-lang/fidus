@@ -58,6 +58,16 @@ theorem GlobalState.waits_step_ne {prog : Program} (gs : GlobalState) {p p₀ : 
   rw [hs]
   rfl
 
+/-- A PD in its event loop is quiet, and waits on a channel, by its store and
+    the buffers alone. -/
+theorem GlobalState.quiet_waits_congr {prog : Program} {gs gs' : GlobalState} {p : PDId}
+    (h : gs.proc p = .skip) (h' : gs'.proc p = .skip) (hs : gs'.store p = gs.store p)
+    (hc : gs'.chan = gs.chan) :
+    (gs'.quiet prog p ↔ gs.quiet prog p) ∧ (∀ c, gs'.waits prog p c ↔ gs.waits prog p c) := by
+  unfold GlobalState.quiet GlobalState.waits
+  rw [GlobalState.invocation_of_skip h, GlobalState.invocation_of_skip h', hs, hc]
+  exact ⟨Iff.rfl, fun _ => Iff.rfl⟩
+
 -- ───────────────────────────────────────────────────────────────────
 -- No lost wake-up
 -- ───────────────────────────────────────────────────────────────────
@@ -100,7 +110,7 @@ theorem ParkTr.noLostWakeup {prog : Program} {env : FnEnv} {m m' : ParkState} {�
     (h : ParkTr prog env m μ m') (hwf : ParkWf prog m) (inv : NoLostWakeup prog m) :
     NoLostWakeup prog m' := by
   cases h with
-  | @ileave p₀ l sp' hawake hstep =>
+  | @ileave p₀ l sp' hawake _ hstep =>
     intro p hp
     have hp' : m.awake p = false := hp
     have hne : p ≠ p₀ := by rintro rfl; rw [hawake] at hp'; cases hp'
@@ -119,7 +129,26 @@ theorem ParkTr.noLostWakeup {prog : Program} {env : FnEnv} {m m' : ParkState} {�
         obtain ⟨ch, hch, hrecv⟩ := hwf.receives p c hp' hc
         have hin : sendsIn prog.capacity m.gs.chan l.base = some c := localTr_fills hstep hno hyes
         exact .inl ⟨c, ch, by simp [pendAfter, hin, hsig c hc], hch, hrecv⟩
-  | @park p₀ signalled' hawake hquiet hreq hkeep =>
+  | @gSync c₀ ch₀ v ss' sr' hch hkind hΓ hne hready hawake hfree hidle hs hr =>
+    -- The receiver is woken and the sender is awake; every other PD keeps its
+    -- process and store, and the buffers stay as they are.
+    intro p hp
+    have hpr : p ≠ ch₀.receiver := by rintro rfl; simp at hp
+    have hp' : m.awake p = false := by simpa [Function.update_of_ne hpr] using hp
+    have hps : p ≠ ch₀.sender := by rintro rfl; rw [hawake] at hp'; cases hp'
+    have hskip := hwf.ended p hp'
+    have hcongr := GlobalState.quiet_waits_congr (prog := prog)
+      (gs' := ((m.gs.setLocalFrom ch₀.sender ss').setLocalFrom ch₀.receiver sr').settle prog)
+      hskip
+      (GlobalState.settle_proc_of_skip (by
+        rw [GlobalState.setLocalFrom_proc_ne _ sr' hpr, m.gs.setLocalFrom_proc_ne ss' hps]
+        exact hskip))
+      (by simp [GlobalState.setLocalFrom, hpr, hps])
+      (show sr'.view = m.gs.chan from hr.view_eq)
+    rcases inv p hp' with hpend | ⟨hq, hsig⟩
+    · exact .inl hpend
+    · exact .inr ⟨hcongr.1.mpr hq, fun c hc => hsig c ((hcongr.2 c).mp hc)⟩
+  | @park p₀ signalled' hawake _ _ hquiet hreq hkeep =>
     intro p hp
     by_cases hpp : p = p₀
     · subst hpp
@@ -142,6 +171,7 @@ theorem ParkTr.noLostWakeup {prog : Program} {env : FnEnv} {m m' : ParkState} {�
         exact hpp (hrc.symm.trans hrecv)
       exact .inl ⟨c, ch, by simpa [Function.update_of_ne hcc] using hpc, hchc, hrc⟩
     · exact .inr hright
+  | reply => exact inv
 
 /-- **No lost wake-up along a run**, on which `ParkWf` holds: `P` is any
     property the steps keep that gives it. -/
