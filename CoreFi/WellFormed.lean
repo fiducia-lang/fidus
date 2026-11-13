@@ -17,12 +17,10 @@ the platform structure of `Microkit/Entry.lean`, bundled as `WellFormed`.
 * **Wf3** (choice partition): over the ⊤-convention branches of every
   external choice (`branchesOf`), branches with the same head event have
   mutually exclusive guards; a plain choice is exhaustive; branches are
-  event-headed (`branchWf`); a standalone guard is ill-formed. **Default
-  clause** (`DefaultsLocal`): a branch directly under a `default` heads a
-  computation event or an async send, the heads whose enabledness the local
-  semantics decides, so that Ext-Default's negative premises are local.
-  Determinism consumes its sync consequence, no sync head
-  (`defaultSyncFree`); the flattening's simulations carry the clause itself.
+  event-headed (`branchWf`); a standalone guard is ill-formed. The **default
+  clause** (`DefaultsLocal`) and its sync consequence (`defaultSyncFree`) are
+  about branches under a `default`, which the calculus no longer has, so they
+  hold of every term; they go when fic's guard rule replaces Wf3 (#64).
 * **Grammar** (`Proc.grammatical`): a notified body is closed, uses guarded
   recursion, its inner loops recurse only to themselves, and it is
   tail-recursive.
@@ -133,7 +131,7 @@ mutual
 
 /-- Wf3 at every choice of a term. A standalone guard is ill-formed (false,
     it blocks for ever). A plain choice is disjoint and exhaustive over its
-    ⊤-convention branches; a default choice need only be disjoint. -/
+    ⊤-convention branches. -/
 def choicesWf : Proc → Prop
   | .skip | .div | .rvar _       => True
   | .seq ρ₁ ρ₂                   => choicesWf ρ₁ ∧ choicesWf ρ₂
@@ -143,10 +141,6 @@ def choicesWf : Proc → Prop
       branchWf ρ₁ ∧ branchWf ρ₂ ∧
       branchesDisjoint (branchesOf ρ₁ ++ branchesOf ρ₂) ∧
       branchesExhaustive (branchesOf ρ₁ ++ branchesOf ρ₂)
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  =>
-      branchWf ρ₁ ∧ branchWf ρ₂ ∧
-      branchesDisjoint (branchesOf ρ₁ ++ branchesOf ρ₂) ∧
-      choicesWf ρ_d
   | .mu _ ρ                      => choicesWf ρ
 
 /-- A branch: guards and nested choices over event-prefix or `Ω` leaves,
@@ -174,9 +168,6 @@ def defaultHeads (P : Option EvtHead → Prop) : Proc → Prop
   | .evtPfx _ k                  => defaultHeads P k
   | .guard _ ρ                   => defaultHeads P ρ
   | .extChoice ρ₁ ρ₂             => defaultHeads P ρ₁ ∧ defaultHeads P ρ₂
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  =>
-      (∀ pr ∈ branchesOf ρ₁ ++ branchesOf ρ₂, P (evtHead pr.2)) ∧
-      defaultHeads P ρ₁ ∧ defaultHeads P ρ₂ ∧ defaultHeads P ρ_d
   | .mu _ ρ                      => defaultHeads P ρ
 
 theorem defaultHeads_mono {P Q : Option EvtHead → Prop} (hPQ : ∀ h, P h → Q h) :
@@ -186,9 +177,6 @@ theorem defaultHeads_mono {P Q : Option EvtHead → Prop} (hPQ : ∀ h, P h → 
   | .evtPfx _ k, h => defaultHeads_mono hPQ k h
   | .guard _ ρ, h => defaultHeads_mono hPQ ρ h
   | .extChoice ρ₁ ρ₂, h => ⟨defaultHeads_mono hPQ ρ₁ h.1, defaultHeads_mono hPQ ρ₂ h.2⟩
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, h =>
-      ⟨fun pr hpr => hPQ _ (h.1 pr hpr), defaultHeads_mono hPQ ρ₁ h.2.1,
-       defaultHeads_mono hPQ ρ₂ h.2.2.1, defaultHeads_mono hPQ ρ_d h.2.2.2⟩
   | .mu _ ρ, h => defaultHeads_mono hPQ ρ h
 
 /-- A head whose enabledness the local semantics decides: a computation
@@ -201,9 +189,9 @@ def localHead (isSync : ChanId → Prop) : Option EvtHead → Prop
   | _              => False
 
 /-- **Wf3, default clause**: every branch directly under a `default` of a
-    notified body has a local head, at the declared sync channels. The C
-    backend rejects the same shapes; the Ccfg flattens the negative premises
-    to the pure guard `¬(b_P ∨ b_Q)` (`Ccfg/Flatten.lean`). -/
+    notified body has a local head, at the declared sync channels. Empty now
+    that the calculus has no `default` (fic desugars it into a guard); it
+    goes with Wf3 (#64). -/
 def DefaultsLocal (prog : Program) : Prop :=
   prog.allPDs fun pd => defaultHeads (localHead (· ∈ prog.syncChans)) pd.notifiedBody
 
@@ -238,7 +226,6 @@ def Proc.tailRec : Proc → Prop
   | .evtPfx _ k                  => k.tailRec
   | .guard _ ρ                   => ρ.tailRec
   | .extChoice ρ₁ ρ₂             => ρ₁.tailRec ∧ ρ₂.tailRec
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.tailRec ∧ ρ₂.tailRec ∧ ρ_d.tailRec
   | .seq ρ₁ ρ₂                   => ρ₁.closed ∧ ρ₁.tailRec ∧ ρ₂.tailRec
   | .mu _ ρ                      => ρ.tailRec
 

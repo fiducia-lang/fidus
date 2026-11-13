@@ -23,11 +23,10 @@ observes (`liftLabel`).
 `FlattenWf isSync ρ`: the per-body clauses of `WellFormed` with the sync
 predicate abstracted — the grammar fact (`Proc.grammatical`), Wf3 at every
 choice (`choicesWf`, or `branchWf` under a choice) and the default clause
-(`defaultHeads (localHead isSync)`). `isSync` is instantiated at "not in the
-domain of γ", which is what the local Send/Recv rules test; the two
-data-state facts used are that every buffer in γ is within capacity and that
-the guards of the branches under a default coincide with their enabledness,
-which the default clause makes true.
+(`defaultHeads (localHead isSync)`, empty now that the calculus has no
+`default`; it goes with Wf3, #64). `isSync` is instantiated at "not in the
+domain of γ", which is what the local Send/Recv rules test; the data-state
+fact used is that every buffer in γ is within capacity.
 
 ## Head forms
 
@@ -76,12 +75,6 @@ inductive LocatedH (G : Ccfg) :
       (h₁ : Located G env ρ₁ ℓᵢ ℓₒ g E₁ L₁) (h₂ : Located G env ρ₂ ℓᵢ ℓₒ g E₂ L₂)
       (hL : ∀ ℓ, L ℓ ↔ L₁ ℓ ∨ L₂ ℓ) :
       LocatedH G env (.extChoice ρ₁ ρ₂) ℓᵢ ℓₒ g (E₁ ++ E₂) L
-  | default {env ρ₁ ρ₂ ρ_d ℓᵢ ℓₒ g E₁ E₂ E_d L₁ L₂ L_d L} (hne : ℓᵢ ≠ ℓₒ)
-      (h₁ : Located G env ρ₁ ℓᵢ ℓₒ g E₁ L₁) (h₂ : Located G env ρ₂ ℓᵢ ℓₒ g E₂ L₂)
-      (hd : Located G env ρ_d ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)))
-              E_d L_d)
-      (hL : ∀ ℓ, L ℓ ↔ L₁ ℓ ∨ L₂ ℓ ∨ L_d ℓ) :
-      LocatedH G env (.extChoiceDefault ρ₁ ρ₂ ρ_d) ℓᵢ ℓₒ g (E₁ ++ E₂ ++ E_d) L
   | seq {env ρ₁ ρ₂ ℓᵢ ℓₒ g ℓₘ E₁ E₂ L₁ L₂ L} (hne : ℓᵢ ≠ ℓₘ) (hne' : ℓₘ ≠ ℓₒ)
       (h₁ : Located G env ρ₁ ℓᵢ ℓₘ g E₁ L₁) (h₂ : Located G env ρ₂ ℓₘ ℓₒ none E₂ L₂)
       (hown : G.Owns ℓₘ E₂) (hexit : ¬ L₁ ℓₒ)
@@ -161,8 +154,6 @@ theorem Proc.tailRec_subst {y : Var} {ρ₀ : Proc} (hA : (Proc.mu y ρ₀).tail
   | .evtPfx e k, h => Proc.tailRec_subst hA k h
   | .guard b ρ, h => Proc.tailRec_subst hA ρ h
   | .extChoice ρ₁ ρ₂, h => ⟨Proc.tailRec_subst hA ρ₁ h.1, Proc.tailRec_subst hA ρ₂ h.2⟩
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, h =>
-      ⟨Proc.tailRec_subst hA ρ₁ h.1, Proc.tailRec_subst hA ρ₂ h.2.1, Proc.tailRec_subst hA ρ_d h.2.2⟩
   | .seq ρ₁ ρ₂, h => by
       obtain ⟨hcl, h₁, h₂⟩ := h
       show (Proc.seq (substProc y (.mu y ρ₀) ρ₁) (substProc y (.mu y ρ₀) ρ₂)).tailRec
@@ -200,21 +191,6 @@ theorem choice_left {ρ₁ ρ₂ : Proc} (h : FlattenWf isSync (.extChoice ρ₁
 theorem choice_right {ρ₁ ρ₂ : Proc} (h : FlattenWf isSync (.extChoice ρ₁ ρ₂)) : FlattenWf isSync ρ₂ :=
   ⟨⟨h.closed.2, h.guarded.2, h.mus.2, h.tail.2⟩, Or.inr (h.choices.elim (·.2.1) (·.2)), h.defaults.2⟩
 
-theorem default_left {ρ₁ ρ₂ ρ_d : Proc} (h : FlattenWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    FlattenWf isSync ρ₁ :=
-  ⟨⟨h.closed.1, h.guarded.1, h.mus.1, h.tail.1⟩, Or.inr (h.choices.elim (·.1) (fun h => h.elim)),
-    h.defaults.2.1⟩
-
-theorem default_right {ρ₁ ρ₂ ρ_d : Proc} (h : FlattenWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    FlattenWf isSync ρ₂ :=
-  ⟨⟨h.closed.2.1, h.guarded.2.1, h.mus.2.1, h.tail.2.1⟩,
-    Or.inr (h.choices.elim (·.2.1) (fun h => h.elim)), h.defaults.2.2.1⟩
-
-theorem default_arm {ρ₁ ρ₂ ρ_d : Proc} (h : FlattenWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    FlattenWf isSync ρ_d :=
-  ⟨⟨h.closed.2.2, h.guarded.2.2, h.mus.2.2, h.tail.2.2⟩,
-    Or.inl (h.choices.elim (·.2.2.2) (fun h => h.elim)), h.defaults.2.2.2⟩
-
 theorem seq_left {ρ₁ ρ₂ : Proc} (h : FlattenWf isSync (.seq ρ₁ ρ₂)) : FlattenWf isSync ρ₁ :=
   ⟨⟨h.closed.1, h.guarded.1, h.mus.1, h.tail.2.1⟩, Or.inl (h.choices.elim (·.1) (fun h => h.elim)),
     h.defaults.1⟩
@@ -226,100 +202,6 @@ theorem seq_right {ρ₁ ρ₂ : Proc} (h : FlattenWf isSync (.seq ρ₁ ρ₂))
 end FlattenWf
 
 -- ───────────────────────────────────────────────────────────────────
--- Branches, enabledness and the fallthrough guard
--- ───────────────────────────────────────────────────────────────────
-
-/-- A choice tree is enabled iff one of its collected branches has its merged
-    guard true and its leaf enabled. -/
-theorem canStep_iff_branches {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
-    ∀ ρ : Proc, branchWf ρ →
-      (canStep N σ γ ρ ↔ ∃ p ∈ branchesOf ρ, p.1.eval σ γ = true ∧ canStep N σ γ p.2)
-  | .evtPfx e k, _ => by
-      simp only [branchesOf, List.mem_singleton]
-      constructor
-      · intro h; exact ⟨_, rfl, rfl, h⟩
-      · rintro ⟨p, rfl, -, h⟩; exact h
-  | .div, _ => by
-      simp only [branchesOf, List.mem_singleton]
-      constructor
-      · intro h; exact ⟨_, rfl, rfl, h⟩
-      · rintro ⟨p, rfl, -, h⟩; exact h
-  | .guard b ρ, h => by
-      rw [canStep, canStep_iff_branches ρ h]
-      simp only [branchesOf, List.mem_map]
-      constructor
-      · rintro ⟨hb, p, hp, hg, hc⟩
-        exact ⟨(.and b p.1, p.2), ⟨p, hp, rfl⟩, by simp [BExpr.eval, hb, hg], hc⟩
-      · rintro ⟨q, ⟨p, hp, rfl⟩, hg, hc⟩
-        simp only [BExpr.eval, Bool.and_eq_true] at hg
-        exact ⟨hg.1, p, hp, hg.2, hc⟩
-  | .extChoice ρ₁ ρ₂, h => by
-      rw [canStep, canStep_iff_branches ρ₁ h.1, canStep_iff_branches ρ₂ h.2]
-      simp only [branchesOf, List.mem_append]
-      constructor
-      · rintro (⟨p, hp, hg, hc⟩ | ⟨p, hp, hg, hc⟩)
-        · exact ⟨p, Or.inl hp, hg, hc⟩
-        · exact ⟨p, Or.inr hp, hg, hc⟩
-      · rintro ⟨p, hp | hp, hg, hc⟩
-        · exact Or.inl ⟨p, hp, hg, hc⟩
-        · exact Or.inr ⟨p, hp, hg, hc⟩
-  | .skip, h | .rvar _, h | .seq _ _, h | .mu _ _, h | .extChoiceDefault _ _ _, h => h.elim
-
-/-- A branch leaf with a local head, at "not in the domain of γ", is enabled
-    whenever γ is within capacity. -/
-theorem leaf_canStep {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} {ρ : Proc}
-    (hshape : (∃ e k, ρ = Proc.evtPfx e k) ∨ ρ = Proc.div)
-    (hloc : localHead (fun c => γ.lookup c = none) (evtHead ρ))
-    (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c) : canStep N σ γ ρ := by
-  rcases hshape with ⟨e, k, rfl⟩ | rfl
-  · cases e with
-    | comp a blk => exact trivial
-    | send c ex =>
-      show ∃ q, γ.lookup c = some q ∧ q.length ≤ N c
-      cases hq : γ.lookup c with
-      | none => exact absurd hq hloc
-      | some q => exact ⟨q, rfl, hcap c q hq⟩
-    | recv c x => exact (hloc : False).elim
-  · exact trivial
-
-theorem defaultGuard_eval_iff {σ : LocalStore} {γ : ChanView} (bs : List (BExpr × Proc)) :
-    (defaultGuard bs).eval σ γ = true ↔ ∀ p ∈ bs, p.1.eval σ γ = false := by
-  simp only [defaultGuard, BExpr.eval]
-  induction bs with
-  | nil => simp [BExpr.eval]
-  | cons p bs ih => simp [List.foldr, BExpr.eval, ih]
-
-/-- The fallthrough guard is Ext-Default's negative premise, for branches
-    with local heads: their guards coincide with their enabledness. -/
-theorem default_fallthrough_iff {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} {ρ₁ ρ₂ : Proc}
-    (hb₁ : branchWf ρ₁) (hb₂ : branchWf ρ₂)
-    (hloc : ∀ pr ∈ branchesOf ρ₁ ++ branchesOf ρ₂,
-      localHead (fun c => γ.lookup c = none) (evtHead pr.2))
-    (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c) :
-    (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)).eval σ γ = true ↔
-      (¬ canStep N σ γ ρ₁ ∧ ¬ canStep N σ γ ρ₂) := by
-  rw [defaultGuard_eval_iff, canStep_iff_branches ρ₁ hb₁, canStep_iff_branches ρ₂ hb₂]
-  constructor
-  · intro h
-    refine ⟨?_, ?_⟩
-    · rintro ⟨p, hp, hg, -⟩
-      have := h p (List.mem_append_left _ hp); simp [this] at hg
-    · rintro ⟨p, hp, hg, -⟩
-      have := h p (List.mem_append_right _ hp); simp [this] at hg
-  · rintro ⟨h₁, h₂⟩ p hp
-    have hcs : canStep N σ γ p.2 := leaf_canStep
-      (by rcases List.mem_append.mp hp with h | h
-          · exact branchesOf_shape ρ₁ hb₁ p h
-          · exact branchesOf_shape ρ₂ hb₂ p h)
-      (hloc p hp) hcap
-    cases hg : p.1.eval σ γ
-    · rfl
-    · exfalso
-      rcases List.mem_append.mp hp with h | h
-      · exact h₁ ⟨p, h, hg, hcs⟩
-      · exact h₂ ⟨p, h, hg, hcs⟩
-
--- ───────────────────────────────────────────────────────────────────
 -- Termination is a silent path to the exit
 -- ───────────────────────────────────────────────────────────────────
 
@@ -329,7 +211,6 @@ theorem Located.terminated_silent {G : Ccfg} {env : LoopEnv} {N : ChanId → ℕ
     (h : Located G env ρ ℓᵢ ℓₒ g E L)
     (hwf : choicesWf ρ ∨ branchWf ρ)
     (hdef : defaultHeads (localHead (fun c => γ.lookup c = none)) ρ)
-    (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c)
     (hg : guardHolds σ γ g) (ht : terminated N σ γ ρ) : Ccfg.Silent G ℓᵢ ℓₒ σ γ := by
   induction h with
   | skip _ he _ => exact .eps he rfl hg .refl
@@ -345,14 +226,6 @@ theorem Located.terminated_silent {G : Ccfg} {env : LoopEnv} {N : ChanId → ℕ
     have hwf' : choicesWf ρ ∨ branchWf ρ := hwf.elim (fun h => h.elim) Or.inr
     exact ih hwf' hdef ((guardHolds_pendGuard g b).mpr ⟨hg, ht.1⟩) ht.2
   | extChoice => rw [terminated] at ht; exact ht.elim
-  | @default _ ρ₁ ρ₂ ρ_d _ _ g _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih_d =>
-    rw [terminated] at ht
-    obtain ⟨h₁, h₂, htd⟩ := ht
-    have hwf' : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.elim id (fun h => h.elim)
-    obtain ⟨hb₁, hb₂, -, hwd⟩ := hwf'
-    have hd : (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)).eval σ γ = true :=
-      (default_fallthrough_iff hb₁ hb₂ hdef.1 hcap).mpr ⟨h₁, h₂⟩
-    exact ih_d (Or.inl hwd) hdef.2.2.2 ((guardHolds_pendGuard g _).mpr ⟨hg, hd⟩) htd
   | @seq _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih₁ ih₂ =>
     rw [terminated] at ht
     have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
@@ -483,40 +356,6 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
         ih h₂ (Or.inr (Or.inl hb.2)) hwf.choice_right hcap hg'
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr (hsub ℓ hℓ))), hres⟩
-  | @extDefaultL ρ₁ ρ₁' ρ₂ ρ_d σ σ' γ γ' l _ ih =>
-    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
-    obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
-    have hwf' : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.choices.elim id (fun h => h.elim)
-    cases hH with
-    | default hne h₁ h₂ hd hL =>
-      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
-        ih h₁ (Or.inr (Or.inl hwf'.1)) hwf.default_left hcap hg'
-      exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
-        fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inl (hsub ℓ hℓ))), hres⟩
-  | @extDefaultR ρ₁ ρ₂ ρ₂' ρ_d σ σ' γ γ' l _ ih =>
-    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
-    obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
-    have hwf' : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.choices.elim id (fun h => h.elim)
-    cases hH with
-    | default hne h₁ h₂ hd hL =>
-      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
-        ih h₂ (Or.inr (Or.inl hwf'.2.1)) hwf.default_right hcap hg'
-      exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
-        fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr (Or.inl (hsub ℓ hℓ)))), hres⟩
-  | @extDefault ρ₁ ρ₂ ρ_d ρ_d' σ σ' γ γ' l h₁ h₂ hd ih =>
-    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
-    obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
-    have hwf' : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.choices.elim id (fun h => h.elim)
-    obtain ⟨hb₁, hb₂, -, -⟩ := hwf'
-    have hdg : (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂)).eval σ γ = true :=
-      (default_fallthrough_iff hb₁ hb₂ hwf.defaults.1 hcap).mpr ⟨h₁, h₂⟩
-    cases hH with
-    | default hne h₁' h₂' hd' hL =>
-      obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
-        ih hd' (Or.inr (Or.inr (by cases g' <;> simp [pendGuard]))) hwf.default_arm hcap
-          ((guardHolds_pendGuard g' _).mpr ⟨hg', hdg⟩)
-      exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
-        fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr (Or.inr (hsub ℓ hℓ)))), hres⟩
   | @seqStep ρ₁ ρ₁' ρ₂ σ σ' γ γ' l hstep' ih =>
     intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
@@ -556,7 +395,7 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.choices.elim id (fun h => h.elim)
     cases hH with
     | seq hne hne' h₁ h₂ hown hexit hL =>
-      have hsil₁ := h₁.terminated_silent (Or.inl hwf'.1) hwf.defaults.1 hcap hg' hterm
+      have hsil₁ := h₁.terminated_silent (Or.inl hwf'.1) hwf.defaults.1 hg' hterm
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
         ih h₂ (Or.inl hown) hwf.seq_right hcap trivial
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent (hsil.trans hsil₁) hst, hb', hloc',

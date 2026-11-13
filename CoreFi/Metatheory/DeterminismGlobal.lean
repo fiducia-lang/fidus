@@ -66,9 +66,6 @@ theorem localTr_send_mentions {s s' : LocalState} {l : LocalLabel} {c : ChanId}
   | guardT _ _ ih => exact ih (by rwa [gmerge_base] at hbase)
   | extL _ ih => exact Or.inl (ih hbase)
   | extR _ ih => exact Or.inr (ih hbase)
-  | extDefaultL _ ih => exact Or.inl (ih hbase)
-  | extDefaultR _ ih => exact Or.inr (Or.inl (ih hbase))
-  | extDefault _ _ _ ih => exact Or.inr (Or.inr (ih hbase))
   | seqStep _ ih => exact Or.inl (ih hbase)
   | seqTerm _ _ ih => exact Or.inr (ih hbase)
   | @muUnfold x ρ _ _ _ _ _ _ _ ih =>
@@ -91,9 +88,6 @@ theorem localTr_recv_mentions {s s' : LocalState} {l : LocalLabel} {c : ChanId}
   | guardT _ _ ih => exact ih (by rwa [gmerge_base] at hbase)
   | extL _ ih => exact Or.inl (ih hbase)
   | extR _ ih => exact Or.inr (ih hbase)
-  | extDefaultL _ ih => exact Or.inl (ih hbase)
-  | extDefaultR _ ih => exact Or.inr (Or.inl (ih hbase))
-  | extDefault _ _ _ ih => exact Or.inr (Or.inr (ih hbase))
   | seqStep _ ih => exact Or.inl (ih hbase)
   | seqTerm _ _ ih => exact Or.inr (ih hbase)
   | @muUnfold x ρ _ _ _ _ _ _ _ ih =>

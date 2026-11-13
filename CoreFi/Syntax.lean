@@ -9,10 +9,12 @@ public import Mathlib.Data.Finmap
 Paper BNF (§Processes):
 ```
 ρ ::= Ω | Skip | evt → ρ | [b] ρ
-    | ρ₁ □ ρ₂ | (ρ₁ □ ρ₂) default ρ_d
+    | ρ₁ □ ρ₂
     | ρ₁; ρ₂ | μX. ρ
 ```
-where `evt ::= α | c?x | c!e`.
+where `evt ::= α | c?x | c!e`. The paper also has `(ρ₁ □ ρ₂) default ρ_d`; the
+calculus here does not: as fic desugars it, a `default` branch is the branch
+guarded by the negation of the other branches' guards.
 
 ## Design notes
 
@@ -202,8 +204,6 @@ inductive Proc : Type where
   | guard : BExpr → Proc → Proc
   /-- Binary external choice `ρ₁ □ ρ₂`. -/
   | extChoice : Proc → Proc → Proc
-  /-- Default external choice `(ρ₁ □ ρ₂) default ρ_d`. -/
-  | extChoiceDefault : Proc → Proc → Proc → Proc
   /-- Named recursion `μX. ρ`. Must be guarded (`Proc.recGuarded`). -/
   | mu : Var → Proc → Proc
   /-- Bound variable reference `X` inside `μX.ρ`. Not surface syntax. -/
@@ -228,7 +228,7 @@ structure Orchestration where
   init        : Proc
   /-- Body of the `notified` entry point — what the developer writes: one
       invocation, for one message. A PD never retires: when the invocation
-      is over (terminated, e.g. via `default Skip`, or back at its head) the
+      is over (terminated, or back at its head) the
       PD is in its event loop, and the scheduler invokes the body afresh for
       the next message — HandlerLoop, a rule of the global composition
       (`GlobalState.invocation`, `Microkit/Scheduler.lean`), not of the term. -/
@@ -347,19 +347,17 @@ def Proc.recGuarded : Proc → Prop
   | .guard _ ρ                   => ρ.recGuarded
   | .seq ρ₁ ρ₂                   => ρ₁.recGuarded ∧ ρ₂.recGuarded
   | .extChoice ρ₁ ρ₂             => ρ₁.recGuarded ∧ ρ₂.recGuarded
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.recGuarded ∧ ρ₂.recGuarded ∧ ρ_d.recGuarded
   | .mu _ ρ                      => ρ.recGuarded
 
 /-- All μ-binders in the term have guarded bodies (`recGuarded` checked at every
     `mu`, recursively). This is the grammatical guardedness condition of §4;
-    it stratifies Ext-Default's negative premises (Bol–Groote). -/
+    with it `canStep` agrees with the llts (`localTr_of_canStep`). -/
 def Proc.allMuGuarded : Proc → Prop
   | .skip | .div | .rvar _       => True
   | .seq ρ₁ ρ₂                   => ρ₁.allMuGuarded ∧ ρ₂.allMuGuarded
   | .evtPfx _ k                  => k.allMuGuarded
   | .guard _ ρ                   => ρ.allMuGuarded
   | .extChoice ρ₁ ρ₂             => ρ₁.allMuGuarded ∧ ρ₂.allMuGuarded
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.allMuGuarded ∧ ρ₂.allMuGuarded ∧ ρ_d.allMuGuarded
   | .mu _ ρ                      => ρ.recGuarded ∧ ρ.allMuGuarded
 
 /-- Every `rvar` in ρ belongs to the allowed set (given as a predicate).
@@ -372,7 +370,6 @@ def Proc.closedIn (allowed : Var → Prop) : Proc → Prop
   | .evtPfx _ k                  => k.closedIn allowed
   | .guard _ ρ                   => ρ.closedIn allowed
   | .extChoice ρ₁ ρ₂             => ρ₁.closedIn allowed ∧ ρ₂.closedIn allowed
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.closedIn allowed ∧ ρ₂.closedIn allowed ∧ ρ_d.closedIn allowed
   | .mu y ρ                      => ρ.closedIn (fun z => allowed z ∨ z = y)
 
 /-- A process is *closed under* variable `x`: every free `rvar` is `x`. -/
@@ -383,7 +380,6 @@ def Proc.closedUnder (x : Var) : Proc → Prop
   | .evtPfx _ k                  => k.closedUnder x
   | .guard _ ρ                   => ρ.closedUnder x
   | .extChoice ρ₁ ρ₂             => ρ₁.closedUnder x ∧ ρ₂.closedUnder x
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.closedUnder x ∧ ρ₂.closedUnder x ∧ ρ_d.closedUnder x
   | .mu y ρ                      => ρ.closedIn (fun z => z = x ∨ z = y)
 
 /-- A process term is *closed* (no free recursion variables). -/
@@ -394,7 +390,6 @@ def Proc.closed : Proc → Prop
   | .evtPfx _ k                  => k.closed
   | .guard _ ρ                   => ρ.closed
   | .extChoice ρ₁ ρ₂             => ρ₁.closed ∧ ρ₂.closed
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.closed ∧ ρ₂.closed ∧ ρ_d.closed
   | .mu x ρ                      => ρ.closedUnder x
 
 -- ── Core lemma: monotonicity of closedIn ──
@@ -408,7 +403,6 @@ theorem Proc.closedIn_mono {P Q : Var → Prop} (hPQ : ∀ z, P z → Q z)
   | evtPfx _ _ ih => exact ih hPQ h
   | guard _ _ ih => exact ih hPQ h
   | extChoice _ _ ih₁ ih₂ => exact ⟨ih₁ hPQ h.1, ih₂ hPQ h.2⟩
-  | extChoiceDefault _ _ _ ih₁ ih₂ ih₃ => exact ⟨ih₁ hPQ h.1, ih₂ hPQ h.2.1, ih₃ hPQ h.2.2⟩
   | mu y _ ih =>
     exact ih (fun z hz => hz.elim (fun hp => Or.inl (hPQ z hp)) Or.inr) h
 
@@ -421,7 +415,6 @@ theorem Proc.closedUnder_iff_closedIn (x : Var) (ρ : Proc) :
   | evtPfx _ _ ih => simp [closedUnder, closedIn, ih]
   | guard _ _ ih => simp [closedUnder, closedIn, ih]
   | extChoice _ _ ih₁ ih₂ => simp [closedUnder, closedIn, ih₁, ih₂]
-  | extChoiceDefault _ _ _ ih₁ ih₂ ih₃ => simp [closedUnder, closedIn, ih₁, ih₂, ih₃]
   | mu _ _ _ => simp [closedUnder, closedIn]
 
 /-- `closed` is equivalent to `closedIn (fun _ => False)`. -/
@@ -433,7 +426,6 @@ theorem Proc.closed_iff_closedIn (ρ : Proc) :
   | evtPfx _ _ ih => simp [closed, closedIn, ih]
   | guard _ _ ih => simp [closed, closedIn, ih]
   | extChoice _ _ ih₁ ih₂ => simp [closed, closedIn, ih₁, ih₂]
-  | extChoiceDefault _ _ _ ih₁ ih₂ ih₃ => simp [closed, closedIn, ih₁, ih₂, ih₃]
   | mu y _ _ =>
     simp only [closed, closedIn]
     constructor
@@ -454,7 +446,6 @@ theorem Proc.closed_implies_closedUnder {x : Var} {ρ : Proc} (h : ρ.closed) :
   | evtPfx _ _ ih => exact ih h
   | guard _ _ ih => exact ih h
   | extChoice _ _ ih₁ ih₂ => exact ⟨ih₁ h.1, ih₂ h.2⟩
-  | extChoiceDefault _ _ _ ih₁ ih₂ ih₃ => exact ⟨ih₁ h.1, ih₂ h.2.1, ih₃ h.2.2⟩
   | mu y _ _ =>
     have h' := (Proc.closedUnder_iff_closedIn y _).mp h
     exact Proc.closedIn_mono (fun z hz => Or.inr hz) _ h'
@@ -480,7 +471,6 @@ def mentions (P : Evt → Prop) : Proc → Prop
   | .evtPfx e k                  => P e ∨ mentions P k
   | .guard _ ρ                   => mentions P ρ
   | .extChoice ρ₁ ρ₂             => mentions P ρ₁ ∨ mentions P ρ₂
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => mentions P ρ₁ ∨ mentions P ρ₂ ∨ mentions P ρ_d
   | .mu _ ρ                      => mentions P ρ
 
 /-- `ρ` mentions a send on `c`. -/

@@ -79,7 +79,6 @@ theorem recvHeaded_value {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} 
   | .evtPfx (.comp _ _) _, hr, _ => hr.elim
   | .evtPfx (.send _ _) _, hr, _ => hr.elim
   | .guard _ _, hr, _ => hr.elim
-  | .extChoiceDefault _ _ _, hr, _ => hr.elim
 
 /-- What a receive-headed term waits on does not depend on the store or the
     buffers: its head receives are unguarded. -/
@@ -101,7 +100,6 @@ theorem recvHeaded_waitsOn_iff {N : ChanId → ℕ} {σ σ' : LocalStore} {γ γ
   | .evtPfx (.comp _ _) _, hr, _ => hr.elim
   | .evtPfx (.send _ _) _, hr, _ => hr.elim
   | .guard _ _, hr, _ => hr.elim
-  | .extChoiceDefault _ _ _, hr, _ => hr.elim
 
 /-- In its event loop, at a receive-headed body, a PD that can step has a
     value on a channel it waits on. -/

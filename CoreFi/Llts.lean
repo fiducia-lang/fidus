@@ -22,8 +22,8 @@ global level by Ileave (G-Coh keeps γ_p = Γ|_{C_p}).
 λ  ::= ℓ | [b]ℓ                  (LocalLabel, the paper's Λ^p)
 ```
 
-There is no τ and no ✓. Every structural reduction (Seq-Term, Rec, Guard-T,
-Ext-Default) folds into the first event of its continuation, and termination
+There is no τ and no ✓. Every structural reduction (Seq-Term, Rec, Guard-T)
+folds into the first event of its continuation, and termination
 is the predicate `terminated`, not an event: `Skip` is a terminal term, Seq
 needs no side-condition, and there is no `Stop`. Guard-T produces the guarded
 label `[b]·ℓ`; nested guards flatten by conjunction (`gmerge`).
@@ -38,25 +38,26 @@ programs, rules out (thm:deadlock-freedom).
 
 ## Rules (paper Table 2)
 
-Div, Evt, Send, Loss, Recv, Guard-T, ExtL, ExtR, ExtDefault-L, ExtDefault-R,
-Ext-Default, Seq, Seq-Term, Rec. Sync channels have no local rule: the local
-Send/Loss/Recv rules require `c ∈ dom(γ)` and γ ranges over async channels
-only, so rendezvous is left to G-Sync.
+Div, Evt, Send, Loss, Recv, Guard-T, ExtL, ExtR, Seq, Seq-Term, Rec. Sync
+channels have no local rule: the local Send/Loss/Recv rules require
+`c ∈ dom(γ)` and γ ranges over async channels only, so rendezvous is left to
+G-Sync.
+
+There is no `default` choice, and so no Ext-Default and its negative
+premises: as fic desugars it, a `default` branch is the branch guarded by
+the negation of the other branches' guards.
 
 ## Parameters
 
 `env : FnEnv` gives meaning to external functions (Evt-Call); `N : ChanId → ℕ`
 is the buffer bound (`Program.capacity`).
 
-## Stratified predicates
+## Enabledness and termination
 
-Ext-Default's negative premises (`⟨ρᵢ⟩ -̸→`) cannot occur in the inductive
-directly; as in the paper (Bol–Groote), enabledness (`canStep`) and
-termination (`terminated`) are computed by mutual structural descent on the
-term, sound under guarded recursion. Termination propagates through a
-default choice — `(ρ₁ □ ρ₂) default ρ_d` is terminated iff both branches are
-stuck and ρ_d is terminated — and never through a plain choice.
-`canStep_of_localTr` and `localTr_of_canStep` relate `canStep` to `LocalTr`.
+Enabledness (`canStep`) and termination (`terminated`) are computed by
+structural descent on the term, sound under guarded recursion; termination
+never passes through a choice. `canStep_of_localTr` and `localTr_of_canStep`
+relate `canStep` to `LocalTr`.
 -/
 
 @[expose] public section
@@ -142,10 +143,6 @@ def substProc (x : Var) (ρ_sub : Proc) : Proc → Proc
   | .guard b ρ                  => .guard b (substProc x ρ_sub ρ)
   | .extChoice ρ₁ ρ₂            => .extChoice (substProc x ρ_sub ρ₁)
                                                (substProc x ρ_sub ρ₂)
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d =>
-      .extChoiceDefault (substProc x ρ_sub ρ₁)
-                        (substProc x ρ_sub ρ₂)
-                        (substProc x ρ_sub ρ_d)
   | .mu y ρ                     => if x == y then .mu y ρ
                                    else .mu y (substProc x ρ_sub ρ)
   | .rvar y                     => if x == y then ρ_sub else .rvar y
@@ -172,10 +169,6 @@ theorem substProc_id_of_closedIn {x : Var} {A : Proc} :
   | .extChoice ρ₁ ρ₂, P, hc, hnx => by
       simp [substProc, substProc_id_of_closedIn ρ₁ P hc.1 hnx,
         substProc_id_of_closedIn ρ₂ P hc.2 hnx]
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, P, hc, hnx => by
-      simp [substProc, substProc_id_of_closedIn ρ₁ P hc.1 hnx,
-        substProc_id_of_closedIn ρ₂ P hc.2.1 hnx,
-        substProc_id_of_closedIn ρ_d P hc.2.2 hnx]
   | .mu y ρ, P, hc, hnx => by
       by_cases hxy : x == y
       · simp [substProc, hxy]
@@ -204,18 +197,17 @@ def Proc.musClosed : Proc → Prop
   | .evtPfx _ k                  => k.musClosed
   | .guard _ ρ                   => ρ.musClosed
   | .extChoice ρ₁ ρ₂             => ρ₁.musClosed ∧ ρ₂.musClosed
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d  => ρ₁.musClosed ∧ ρ₂.musClosed ∧ ρ_d.musClosed
   | .mu x ρ                      => ρ.closedUnder x ∧ ρ.musClosed
 
 -- ───────────────────────────────────────────────────────────────────
--- §5.3.5  Enabledness and termination (mutually stratified)
+-- §5.3.5  Enabledness and termination (by structural descent)
 -- ───────────────────────────────────────────────────────────────────
 
 mutual
 
 /-- `canStep N σ γ ρ`: ρ has an enabled transition in `(σ, γ)`.
-    Structural-descent rendering of the paper's `⟨ρ, σ, γ⟩ -̸→` negation
-    (Bol–Groote stratification); the `mu` case descends into the body without
+    Computed by structural descent on the term; the `mu` case descends into
+    the body without
     unfolding, sound for guarded recursion (`recGuarded`); see
     `canStep_of_localTr` and `localTr_of_canStep`. -/
 def canStep (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Prop
@@ -227,18 +219,12 @@ def canStep (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Pr
   | .evtPfx (.recv c _) _ => ∃ v q', γ.lookup c = some (v :: q')
   | .guard b ρ => b.eval σ γ = true ∧ canStep N σ γ ρ
   | .extChoice ρ₁ ρ₂ => canStep N σ γ ρ₁ ∨ canStep N σ γ ρ₂
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d =>
-      canStep N σ γ ρ₁ ∨ canStep N σ γ ρ₂ ∨ canStep N σ γ ρ_d
   | .seq ρ₁ ρ₂ => canStep N σ γ ρ₁ ∨ (terminated N σ γ ρ₁ ∧ canStep N σ γ ρ₂)
   | .mu _ ρ => canStep N σ γ ρ
 
-/-- `terminated N σ γ ρ`: ρ has *successfully finished* in `(σ, γ)` — the
-    State-dependent:
-    `[b] Skip` is terminated when b holds; `(ρ₁ □ ρ₂) default Skip` is
-    terminated when both branches are stuck (stratified default — the
-    "nothing enabled → done" exit idiom). Plain
-    external choice never terminates: termination through a choice goes only
-    via the default escape. -/
+/-- `terminated N σ γ ρ`: ρ has *successfully finished* in `(σ, γ)`. It
+    depends on the state: `[b] Skip` is terminated when `b` holds. A choice
+    never terminates. -/
 def terminated (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Prop
   | .skip     => True
   | .div      => False
@@ -246,8 +232,6 @@ def terminated (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc →
   | .evtPfx _ _ => False
   | .guard b ρ => b.eval σ γ = true ∧ terminated N σ γ ρ
   | .extChoice _ _ => False
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d =>
-      ¬ canStep N σ γ ρ₁ ∧ ¬ canStep N σ γ ρ₂ ∧ terminated N σ γ ρ_d
   | .seq ρ₁ ρ₂ => terminated N σ γ ρ₁ ∧ terminated N σ γ ρ₂
   | .mu _ ρ => terminated N σ γ ρ
 
@@ -270,14 +254,6 @@ theorem terminated_not_canStep {N : ChanId → ℕ} {σ : LocalStore} {γ : Chan
     rw [canStep] at hc
     exact ih ht.2 hc.2
   | extChoice ρ₁ ρ₂ ih₁ ih₂ => intro h; exact absurd h (by simp [terminated])
-  | extChoiceDefault ρ₁ ρ₂ ρ_d ih₁ ih₂ ih₃ =>
-    intro ht hc
-    rw [terminated] at ht
-    rw [canStep] at hc
-    rcases hc with h₁ | h₂ | hd
-    · exact ht.1 h₁
-    · exact ht.2.1 h₂
-    · exact ih₃ ht.2.2 hd
   | seq ρ₁ ρ₂ ih₁ ih₂ =>
     intro ht hc
     rw [terminated] at ht
@@ -355,26 +331,6 @@ inductive LocalTr (env : FnEnv) (N : ChanId → ℕ) :
       LocalTr env N ⟨ρ₂, σ, γ⟩ l ⟨ρ₂', σ', γ'⟩ →
       LocalTr env N ⟨.extChoice ρ₁ ρ₂, σ, γ⟩ l ⟨ρ₂', σ', γ'⟩
 
-  /-- ExtDefault-L: an enabled left branch resolves a default choice exactly
-      as in plain external choice. -/
-  | extDefaultL {ρ₁ ρ₁' ρ₂ ρ_d σ σ' γ γ'} {l} :
-      LocalTr env N ⟨ρ₁, σ, γ⟩ l ⟨ρ₁', σ', γ'⟩ →
-      LocalTr env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ l ⟨ρ₁', σ', γ'⟩
-
-  /-- ExtDefault-R. -/
-  | extDefaultR {ρ₁ ρ₂ ρ₂' ρ_d σ σ' γ γ'} {l} :
-      LocalTr env N ⟨ρ₂, σ, γ⟩ l ⟨ρ₂', σ', γ'⟩ →
-      LocalTr env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ l ⟨ρ₂', σ', γ'⟩
-
-  /-- Ext-Default: when *neither* branch has any enabled transition, fire the
-      first event of the default process ρ_d. Negative premises rendered by the
-      stratified `canStep` (see module header). -/
-  | extDefault {ρ₁ ρ₂ ρ_d ρ_d' σ σ' γ γ'} {l}
-      (h₁ : ¬ canStep N σ γ ρ₁)
-      (h₂ : ¬ canStep N σ γ ρ₂)
-      (hd : LocalTr env N ⟨ρ_d, σ, γ⟩ l ⟨ρ_d', σ', γ'⟩) :
-      LocalTr env N ⟨.extChoiceDefault ρ₁ ρ₂ ρ_d, σ, γ⟩ l ⟨ρ_d', σ', γ'⟩
-
   -- ── Sequential composition ────────────────────────────────────
   /-- Seq: run the left process. No side-condition: there is no ✓ to filter. -/
   | seqStep {ρ₁ ρ₁' ρ₂ σ σ' γ γ'} {l}
@@ -417,8 +373,6 @@ theorem recGuarded_subst {x : Var} {ρsub : Proc} :
   | guard b ρ' ih => intro hg; exact ih hg
   | seq ρ1 ρ2 ih1 ih2 => intro hg; exact ⟨ih1 hg.1, ih2 hg.2⟩
   | extChoice ρ1 ρ2 ih1 ih2 => intro hg; exact ⟨ih1 hg.1, ih2 hg.2⟩
-  | extChoiceDefault ρ1 ρ2 ρd ih1 ih2 ihd =>
-      intro hg; exact ⟨ih1 hg.1, ih2 hg.2.1, ihd hg.2.2⟩
   | mu y ρ' ih =>
       intro hg
       by_cases hxy : x = y
@@ -475,20 +429,6 @@ theorem canStep_terminated_subst {N : ChanId → ℕ} {σ : LocalStore} {γ : Ch
       show (canStep N σ γ (substProc x ρsub ρ1) ∨ canStep N σ γ (substProc x ρsub ρ2))
         = (canStep N σ γ ρ1 ∨ canStep N σ γ ρ2)
       rw [hc1, hc2]
-  | extChoiceDefault ρ1 ρ2 ρd ih1 ih2 ihd =>
-      intro hg
-      obtain ⟨hc1, _⟩ := ih1 hg.1
-      obtain ⟨hc2, _⟩ := ih2 hg.2.1
-      obtain ⟨hcd, htd⟩ := ihd hg.2.2
-      refine ⟨?_, ?_⟩
-      · show (canStep N σ γ (substProc x ρsub ρ1) ∨ canStep N σ γ (substProc x ρsub ρ2)
-            ∨ canStep N σ γ (substProc x ρsub ρd))
-          = (canStep N σ γ ρ1 ∨ canStep N σ γ ρ2 ∨ canStep N σ γ ρd)
-        rw [hc1, hc2, hcd]
-      · show (¬ canStep N σ γ (substProc x ρsub ρ1) ∧ ¬ canStep N σ γ (substProc x ρsub ρ2)
-            ∧ terminated N σ γ (substProc x ρsub ρd))
-          = (¬ canStep N σ γ ρ1 ∧ ¬ canStep N σ γ ρ2 ∧ terminated N σ γ ρd)
-        rw [hc1, hc2, htd]
   | mu y ρ' ih =>
       intro hg
       by_cases hxy : x = y
@@ -524,9 +464,6 @@ theorem canStep_of_localTr {env : FnEnv} {N : ChanId → ℕ} {s : LocalState} {
   | guardT hb _ ih => intro hg; exact ⟨hb, ih hg⟩
   | extL _ ih => intro hg; exact Or.inl (ih hg.1)
   | extR _ ih => intro hg; exact Or.inr (ih hg.2)
-  | extDefaultL _ ih => intro hg; exact Or.inl (ih hg.1)
-  | extDefaultR _ ih => intro hg; exact Or.inr (Or.inl (ih hg.2.1))
-  | extDefault _ _ _ ih => intro hg; exact Or.inr (Or.inr (ih hg.2.2))
   | seqStep _ ih => intro hg; exact Or.inl (ih hg.1)
   | seqTerm hterm _ ih => intro hg; exact Or.inr ⟨hterm, ih hg.2⟩
   | @muUnfold x ρ ρ' σ σ' γ γ' l hstep ih =>
@@ -570,20 +507,6 @@ theorem localTr_subst_fwd {env : FnEnv} {N : ChanId → ℕ} {x : Var} {A : Proc
       intro hg hm
       obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih hg.2 hm.2
       exact ⟨_, .extR hstep'⟩
-  | extDefaultL _ ih =>
-      intro hg hm
-      obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih hg.1 hm.1
-      exact ⟨_, .extDefaultL hstep'⟩
-  | extDefaultR _ ih =>
-      intro hg hm
-      obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih hg.2.1 hm.2.1
-      exact ⟨_, .extDefaultR hstep'⟩
-  | extDefault h₁ h₂ _ ih =>
-      intro hg hm
-      obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih hg.2.2 hm.2.2
-      refine ⟨_, .extDefault ?_ ?_ hstep'⟩
-      · rw [canStep_subst hg.1]; exact h₁
-      · rw [canStep_subst hg.2.1]; exact h₂
   | seqStep _ ih =>
       intro hg hm
       obtain ⟨⟨ρ', σ', γ'⟩, hstep'⟩ := ih hg.1 hm.1
@@ -627,18 +550,6 @@ theorem localTr_of_canStep {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore} 
         exact ⟨_, _, .extL hstep⟩
       · obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ₂ hg.2 hm.2 hc₂
         exact ⟨_, _, .extR hstep⟩
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, hg, hm, hc => by
-      by_cases hc₁ : canStep N σ γ ρ₁
-      · obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ₁ hg.1 hm.1 hc₁
-        exact ⟨_, _, .extDefaultL hstep⟩
-      · by_cases hc₂ : canStep N σ γ ρ₂
-        · obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ₂ hg.2.1 hm.2.1 hc₂
-          exact ⟨_, _, .extDefaultR hstep⟩
-        · have hcd : canStep N σ γ ρ_d := by
-            rcases hc with h | h | h
-            exacts [absurd h hc₁, absurd h hc₂, h]
-          obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ_d hg.2.2 hm.2.2 hcd
-          exact ⟨_, _, .extDefault hc₁ hc₂ hstep⟩
   | .seq ρ₁ ρ₂, hg, hm, hc => by
       rcases hc with hc₁ | ⟨hterm, hc₂⟩
       · obtain ⟨l, ⟨ρ', σ', γ'⟩, hstep⟩ := localTr_of_canStep ρ₁ hg.1 hm.1 hc₁

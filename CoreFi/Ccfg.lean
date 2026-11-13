@@ -39,12 +39,12 @@ point's graph are where the invocation ends.
 A state is `⟨ℓ, σ, γ⟩` (`CcfgState`). `Ccfg.Step` fires an event edge whose
 guard holds with the effect of its event (Tables 1–2: Evt, Send, Loss, Recv),
 and follows an event-less edge silently: a structural reduction, folded into
-the next event exactly as Seq-Term, Guard-T and Ext-Default are in the llts —
+the next event exactly as Seq-Term and Guard-T are in the llts —
 there is no τ. A graph is one invocation of its entry point, run once; when
 an exit is reached (`AtExit`, the graph-side `terminated`) the invocation has
 ended, and re-invocation is the scheduler's rule at the global level, not an
-edge. No rule has a negative premise: Ext-Default's are flattened to the pure
-guard `¬(b_P ∨ b_Q)`, as the paper's Table and the UPPAAL backend do.
+edge. No rule has a negative premise: the calculus has no `default` choice
+(fic desugars it into a guard).
 
 Sync channels: as in the llts, Send/Loss/Recv require `c ∈ dom γ` and γ
 ranges over async channels only; rendezvous is the global level's.

@@ -186,7 +186,7 @@ theorem mentions_of_branch {P : Evt → Prop} :
       · exact Or.inl (mentions_of_branch ρ₁ pr h hm)
       · exact Or.inr (mentions_of_branch ρ₂ pr h hm)
   | .skip, pr, hpr, hm | .div, pr, hpr, hm | .rvar _, pr, hpr, hm | .evtPfx _ _, pr, hpr, hm
-  | .seq _ _, pr, hpr, hm | .mu _ _, pr, hpr, hm | .extChoiceDefault _ _ _, pr, hpr, hm => by
+  | .seq _ _, pr, hpr, hm | .mu _ _, pr, hpr, hm => by
       simp only [branchesOf, List.mem_singleton] at hpr; subst hpr; exact hm
 
 theorem mentionsSend_of_head {c : ChanId} :
@@ -195,7 +195,7 @@ theorem mentionsSend_of_head {c : ChanId} :
       simp only [evtHead, Option.some.injEq, EvtHead.send.injEq] at h
       exact Or.inl (by simp [Evt.sendsOn, h])
   | .evtPfx (.comp _ _) _, h | .evtPfx (.recv _ _) _, h | .div, h => by simp [evtHead] at h
-  | .skip, h | .rvar _, h | .guard _ _, h | .extChoice _ _, h | .extChoiceDefault _ _ _, h
+  | .skip, h | .rvar _, h | .guard _ _, h | .extChoice _ _, h
   | .seq _ _, h | .mu _ _, h => by simp [evtHead] at h
 
 /-- The declared default clause, read in a view whose domain is the async
@@ -216,30 +216,6 @@ theorem defaultHeads_localHead_view {prog : Program} {N : ChanId → ℕ} {Γ : 
   | .extChoice ρ₁ ρ₂, hd, hs =>
       ⟨defaultHeads_localHead_view hΓ ρ₁ hd.1 (fun c h => hs c (Or.inl h)),
        defaultHeads_localHead_view hΓ ρ₂ hd.2 (fun c h => hs c (Or.inr h))⟩
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, hd, hs => by
-      obtain ⟨hcl, hd₁, hd₂, hdd⟩ := hd
-      refine ⟨fun pr hpr => ?_,
-        defaultHeads_localHead_view hΓ ρ₁ hd₁ (fun c h => hs c (Or.inl h)),
-        defaultHeads_localHead_view hΓ ρ₂ hd₂ (fun c h => hs c (Or.inr (Or.inl h))),
-        defaultHeads_localHead_view hΓ ρ_d hdd (fun c h => hs c (Or.inr (Or.inr h)))⟩
-      have hl := hcl pr hpr
-      revert hl
-      generalize hh : evtHead pr.2 = h₀
-      rcases h₀ with _ | ⟨a⟩ | ⟨c⟩ | ⟨c⟩ <;> intro hl
-      · exact hl.elim
-      · trivial
-      · show ¬ Γ.lookup c = none
-        have hmem : ∃ ch, prog.channels.lookup c = some ch := by
-          rcases List.mem_append.mp hpr with h | h
-          · exact hs c (Or.inl (mentions_of_branch ρ₁ pr h (mentionsSend_of_head _ hh)))
-          · exact hs c (Or.inr (Or.inl (mentions_of_branch ρ₂ pr h (mentionsSend_of_head _ hh))))
-        obtain ⟨ch, hch⟩ := hmem
-        cases hk : ch.kind with
-        | sync => exact absurd (Program.mem_syncChans_of_lookup hch hk) hl
-        | async =>
-          have := (hΓ.1 c).mpr (Program.mem_asyncChans_of_lookup hch hk)
-          intro hnone; rw [hnone] at this; cases this
-      · exact hl.elim
   | .mu _ ρ, hd, hs => defaultHeads_localHead_view hΓ ρ hd hs
 
 /-- Buffers are within capacity in a view satisfying `GammaBufWf`. -/

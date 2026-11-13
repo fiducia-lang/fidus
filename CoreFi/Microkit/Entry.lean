@@ -74,15 +74,13 @@ def Proc.straight : Proc → Prop
   | .evtPfx _ k                 => k.straight
   | .guard _ ρ                  => ρ.straight
   | .extChoice ρ₁ ρ₂            => ρ₁.straight ∧ ρ₂.straight
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d => ρ₁.straight ∧ ρ₂.straight ∧ ρ_d.straight
   | .seq ρ₁ ρ₂                  => ρ₁.straight ∧ ρ₂.straight
   | .mu _ _                     => False
 
 /-- Receive-headed: the top level, through `;`-left and μ, is an external
     choice of receive prefixes, one per channel dispatched on. An invocation
     exists because a channel fired and first consumes that message: no
-    top-level guard (the wake-up is unconditional) and no top-level `default`
-    (that would be polling). A quiet PD is therefore always waiting on a
+    top-level guard (the wake-up is unconditional). A quiet PD is therefore always waiting on a
     receive, which deadlock freedom relies on. -/
 def recvHeaded : Proc → Prop
   | .evtPfx (.recv _ _) _ => True
@@ -110,6 +108,5 @@ theorem recvHeaded_of_recvAtHead : ∀ ρ : Proc, recvAtHead ρ → recvHeaded �
   | .evtPfx (.comp _ _) _, h => h.elim
   | .evtPfx (.send _ _) _, h => h.elim
   | .guard _ _, h => h.elim
-  | .extChoiceDefault _ _ _, h => h.elim
 
 end CoreFi

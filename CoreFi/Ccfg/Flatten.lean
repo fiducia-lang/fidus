@@ -8,8 +8,7 @@ public import CoreFi.WellFormed
 
 `Proc.flatten` flattens a process term to Ccfg edges, one edge per SOS rule
 instance. Guards and structure emit no edge of their own: a guard pends
-(`pendGuard`) and is written onto the next edge that fires an event, a
-`default` arm runs under the negated branch guards (`defaultGuard`), a tail
+(`pendGuard`) and is written onto the next edge that fires an event, a tail
 variable is a back-edge to its loop head, and a prefix or `;` joins a
 skip-like continuation or operand (`Proc.isSkip`). Silent edges, with no event, arise only for a `Skip`, a
 variable or a guarded loop entry; under `Proc.eventful` each carries a guard
@@ -39,10 +38,6 @@ theorem guardHolds_pendGuard {σ : LocalStore} {γ : ChanView} (g : Option BExpr
     guardHolds σ γ (pendGuard g b) ↔ guardHolds σ γ g ∧ b.eval σ γ = true := by
   cases g <;> simp [pendGuard, guardHolds, BExpr.eval]
 
-/-- The negated branch guards of a default choice, `¬(b₁ ∨ … ∨ bₙ)`, over
-    the ⊤-convention branch guards (`branchesOf`). -/
-def defaultGuard (bs : List (BExpr × Proc)) : BExpr :=
-  .not (bs.foldr (fun p acc => .or p.1 acc) .ff)
 
 /-- The `hang` event of Ω, with an empty block. -/
 def hangEvt : Evt := .comp hangName []
@@ -65,7 +60,7 @@ theorem Proc.isSkip_closed : ∀ ρ : Proc, ρ.isSkip = true → ρ.closed
       simp only [isSkip, Bool.and_eq_true] at h
       exact ⟨isSkip_closed ρ₁ h.1, isSkip_closed ρ₂ h.2⟩
   | .div, h | .rvar _, h | .evtPfx _ _, h | .guard _ _, h | .extChoice _ _, h
-  | .extChoiceDefault _ _ _, h | .mu _ _, h => by simp [isSkip] at h
+  | .mu _ _, h => by simp [isSkip] at h
 
 theorem Proc.isSkip_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
     ∀ ρ : Proc, ρ.isSkip = true → terminated N σ γ ρ
@@ -74,7 +69,7 @@ theorem Proc.isSkip_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : Chan
       simp only [isSkip, Bool.and_eq_true] at h
       exact ⟨isSkip_terminated ρ₁ h.1, isSkip_terminated ρ₂ h.2⟩
   | .div, h | .rvar _, h | .evtPfx _ _, h | .guard _ _, h | .extChoice _ _, h
-  | .extChoiceDefault _ _ _, h | .mu _ _, h => by simp [isSkip] at h
+  | .mu _ _, h => by simp [isSkip] at h
 
 /-- A skip-like term has no step. -/
 theorem Proc.isSkip_not_step {env : FnEnv} {N : ChanId → ℕ} :
@@ -87,13 +82,13 @@ theorem Proc.isSkip_not_step {env : FnEnv} {N : ChanId → ℕ} :
       | seqTerm _ h₂ => exact isSkip_not_step hs.2 h₂
   | .div, h, _, _, _, _, _ | .rvar _, h, _, _, _, _, _ | .evtPfx _ _, h, _, _, _, _, _
   | .guard _ _, h, _, _, _, _, _ | .extChoice _ _, h, _, _, _, _, _
-  | .extChoiceDefault _ _ _, h, _, _, _, _, _ | .mu _ _, h, _, _, _, _, _ => by simp [isSkip] at h
+  | .mu _ _, h, _, _, _, _, _ => by simp [isSkip] at h
 
 theorem Proc.isSkip_not_branchWf : ∀ ρ : Proc, ρ.isSkip = true → ¬ branchWf ρ
   | .skip, _, h => h
   | .seq _ _, _, h => h
   | .div, h, _ | .rvar _, h, _ | .evtPfx _ _, h, _ | .guard _ _, h, _ | .extChoice _ _, h, _
-  | .extChoiceDefault _ _ _, h, _ | .mu _ _, h, _ => by simp [isSkip] at h
+  | .mu _ _, h, _ => by simp [isSkip] at h
 
 -- ───────────────────────────────────────────────────────────────────
 -- The flattening
@@ -131,11 +126,6 @@ def Proc.flatten (env : LoopEnv) : Proc → ℕ → ℕ → Option BExpr → ℕ
       let r₁ := ρ₁.flatten env ℓᵢ ℓₒ g n
       let r₂ := ρ₂.flatten env ℓᵢ ℓₒ g r₁.2
       (r₁.1 ++ r₂.1, r₂.2)
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, ℓᵢ, ℓₒ, g, n =>
-      let r₁ := ρ₁.flatten env ℓᵢ ℓₒ g n
-      let r₂ := ρ₂.flatten env ℓᵢ ℓₒ g r₁.2
-      let r_d := ρ_d.flatten env ℓᵢ ℓₒ (pendGuard g (defaultGuard (branchesOf ρ₁ ++ branchesOf ρ₂))) r₂.2
-      (r₁.1 ++ r₂.1 ++ r_d.1, r_d.2)
   | .seq ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n =>
       if ρ₁.isSkip then ρ₂.flatten env ℓᵢ ℓₒ g n
       else if ρ₂.isSkip then ρ₁.flatten env ℓᵢ ℓₒ g n
@@ -267,7 +257,6 @@ def Proc.eventful : Bool → Proc → Prop
   | _,  .evtPfx _ k                => k.isSkip = true ∨ (∃ y, k = .rvar y) ∨ k.eventful false
   | _,  .guard _ ρ                 => ρ.eventful true
   | gd, .extChoice ρ₁ ρ₂           => ρ₁.eventful gd ∧ ρ₂.eventful gd
-  | gd, .extChoiceDefault ρ₁ ρ₂ ρ_d => ρ₁.eventful gd ∧ ρ₂.eventful gd ∧ ρ_d.eventful true
   | gd, .seq ρ₁ ρ₂                 =>
       if ρ₁.isSkip then ρ₂.eventful gd
       else if ρ₂.isSkip then ρ₁.eventful gd
@@ -316,13 +305,6 @@ theorem Proc.flatten_silent_guarded (env : LoopEnv) :
       rcases he with he | he
       · exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ ℓₒ g n hevt.1 e he hnone
       · exact Proc.flatten_silent_guarded env ρ₂ ℓᵢ ℓₒ g _ hevt.2 e he hnone
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, ℓᵢ, ℓₒ, g, n, hevt, e, he, hnone => by
-      obtain ⟨h₁, h₂, hd⟩ := hevt
-      simp only [flatten, List.mem_append] at he
-      rcases he with (he | he) | he
-      · exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ ℓₒ g n h₁ e he hnone
-      · exact Proc.flatten_silent_guarded env ρ₂ ℓᵢ ℓₒ g _ h₂ e he hnone
-      · exact Proc.flatten_silent_guarded env ρ_d ℓᵢ ℓₒ _ _ (by cases g <;> exact hd) e he hnone
   | .seq ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n, hevt, e, he, hnone => by
       rcases Proc.seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
         | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
@@ -399,18 +381,20 @@ example :
   decide
 
 /-- The diode body: a receive into a drain loop whose guarded branches
-    forward or drop, with a `default Skip` exit. -/
+    forward or drop, and exit when neither guard holds (fic's `default
+    Skip`, desugared). -/
 example :
     let o2d : ChanId := ⟨0⟩
     let d2i : ChanId := ⟨1⟩
     let hm  : BExpr := .not (.eq (.bufNth o2d 0) (.const ""))
     let full : BExpr := .not (.eq (.bufNth d2i 0) (.const ""))
-    let drain : Proc := .mu "D" (.extChoiceDefault
-        (.guard (.and hm (.not full))
-          (.evtPfx (.comp "fwd" []) (.evtPfx (.send d2i (.var 0))
-            (.evtPfx (.comp "next" []) (.rvar "D")))))
-        (.guard (.and hm full) (.evtPfx (.comp "drop" []) .skip))
-        .skip)
+    let drain : Proc := .mu "D" (.extChoice
+        (.extChoice
+          (.guard (.and hm (.not full))
+            (.evtPfx (.comp "fwd" []) (.evtPfx (.send d2i (.var 0))
+              (.evtPfx (.comp "next" []) (.rvar "D")))))
+          (.guard (.and hm full) (.evtPfx (.comp "drop" []) .skip)))
+        (.guard (.not (.or (.and hm (.not full)) (.and hm full))) .skip))
     let body : Proc := .evtPfx (.recv o2d 0) drain
     body.toCcfg.edges =
       [⟨0, none, some (.recv o2d 0), 2⟩,
@@ -418,8 +402,7 @@ example :
        ⟨3, none, some (.send d2i (.var 0)), 4⟩,
        ⟨4, none, some (.comp "next" []), 2⟩,
        ⟨2, some (.and hm full), some (.comp "drop" []), 1⟩,
-       ⟨2, some (.not (.or (.and (.and hm (.not full)) .tt) (.or (.and (.and hm full) .tt) .ff))),
-          none, 1⟩] := by
+       ⟨2, some (.not (.or (.and hm (.not full)) (.and hm full))), none, 1⟩] := by
   decide
 
 end Examples

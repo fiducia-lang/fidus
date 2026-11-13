@@ -75,7 +75,6 @@ theorem recvHeaded_not_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : C
   | .evtPfx (.comp _ _) _, hr, _ => hr.elim
   | .evtPfx (.send _ _) _, hr, _ => hr.elim
   | .guard _ _, hr, _ => hr.elim
-  | .extChoiceDefault _ _ _, hr, _ => hr.elim
 
 /-- A receive-headed process always has a ready receive-offer — its head
     receives are unguarded, so they sit at the enabled frontier regardless of
@@ -96,7 +95,6 @@ theorem recvHeaded_waits {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} 
   | .evtPfx (.comp _ _) _, hr => hr.elim
   | .evtPfx (.send _ _) _, hr => hr.elim
   | .guard _ _, hr => hr.elim
-  | .extChoiceDefault _ _ _, hr => hr.elim
 
 -- ───────────────────────────────────────────────────────────────────
 -- Blocked trichotomy (now four dispositions):
@@ -155,7 +153,6 @@ theorem branch_enabled {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
   | .rvar _, hb, _, _, _, _ => hb.elim
   | .seq _ _, hb, _, _, _, _ => hb.elim
   | .mu _ _, hb, _, _, _, _ => hb.elim
-  | .extChoiceDefault _ _ _, hb, _, _, _, _ => hb.elim
 
 /-- With every collected guard false, a well-formed branch tree has no enabled
     transition (leaves carry the ⊤-guard, so an all-false tree has no exposed
@@ -189,7 +186,6 @@ theorem branches_disabled {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
   | .rvar _, hb, _, _ => hb.elim
   | .seq _ _, hb, _, _ => hb.elim
   | .mu _ _, hb, _, _ => hb.elim
-  | .extChoiceDefault _ _ _, hb, _, _ => hb.elim
 
 /-- **Blocked trichotomy** — now *four* dispositions. A shallowly-guarded
     process with Wf3-disciplined choices, each of whose mentioned send channels
@@ -198,8 +194,8 @@ theorem branches_disabled {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
     ready send-offer on an entry-less channel (a blocked sync rendezvous
     sender). The blocking primitives are an empty-buffer receive and a
     bufferless send: computations and `Ω` always step, buffered sends never
-    block (Send/Loss), false-guard branch trees are rescued by Wf3
-    exhaustiveness (plain choice) or the default escape. -/
+    block (Send/Loss), and false-guard branch trees are rescued by Wf3
+    exhaustiveness. -/
 theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
     ∀ ρ : Proc, ρ.recGuarded → choicesWf ρ →
       (∀ c, mentionsSend c ρ →
@@ -234,41 +230,6 @@ theorem blocked_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView
         · exact Or.inl (by rw [canStep]; exact Or.inr hc)
         · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inr hw'⟩))
         · exact Or.inr (Or.inr (Or.inr ⟨c, by rw [waitsOnSend]; exact Or.inr hw', hn⟩))
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, hg, hw, hsb => by
-      obtain ⟨hb₁, hb₂, hdisj, hwd⟩ := hw
-      have hsb₁ : ∀ c, mentionsSend c ρ₁ →
-          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
-        fun c hc => hsb c (Or.inl hc)
-      have hsb₂ : ∀ c, mentionsSend c ρ₂ →
-          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
-        fun c hc => hsb c (Or.inr (Or.inl hc))
-      have hsbd : ∀ c, mentionsSend c ρ_d →
-          (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=
-        fun c hc => hsb c (Or.inr (Or.inr hc))
-      by_cases hen : ∃ pr ∈ branchesOf ρ₁ ++ branchesOf ρ₂, pr.1.eval σ γ = true
-      · obtain ⟨pr, hpr, heval⟩ := hen
-        rcases List.mem_append.mp hpr with hin | hin
-        · rcases branch_enabled ρ₁ hb₁ pr hin heval hsb₁ with hc | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
-          · exact Or.inl (by rw [canStep]; exact Or.inl hc)
-          · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inl hw'⟩))
-          · exact Or.inr (Or.inr (Or.inr
-              ⟨c, by rw [waitsOnSend]; exact Or.inl hw', hn⟩))
-        · rcases branch_enabled ρ₂ hb₂ pr hin heval hsb₂ with hc | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
-          · exact Or.inl (by rw [canStep]; exact Or.inr (Or.inl hc))
-          · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inr (Or.inl hw')⟩))
-          · exact Or.inr (Or.inr (Or.inr
-              ⟨c, by rw [waitsOnSend]; exact Or.inr (Or.inl hw'), hn⟩))
-      · push Not at hen
-        have hnc₁ : ¬ canStep N σ γ ρ₁ := branches_disabled ρ₁ hb₁
-          (fun pr hpr => hen pr (List.mem_append.mpr (Or.inl hpr)))
-        have hnc₂ : ¬ canStep N σ γ ρ₂ := branches_disabled ρ₂ hb₂
-          (fun pr hpr => hen pr (List.mem_append.mpr (Or.inr hpr)))
-        rcases blocked_trichotomy ρ_d hg.2.2 hwd hsbd with hc | ht | ⟨c, hw'⟩ | ⟨c, hw', hn⟩
-        · exact Or.inl (by rw [canStep]; exact Or.inr (Or.inr hc))
-        · exact Or.inr (Or.inl (by rw [terminated]; exact ⟨hnc₁, hnc₂, ht⟩))
-        · exact Or.inr (Or.inr (Or.inl ⟨c, by rw [waitsOn]; exact Or.inr (Or.inr hw')⟩))
-        · exact Or.inr (Or.inr (Or.inr
-            ⟨c, by rw [waitsOnSend]; exact Or.inr (Or.inr hw'), hn⟩))
   | .seq ρ₁ ρ₂, hg, hw, hsb => by
       have hsb₁ : ∀ c, mentionsSend c ρ₁ →
           (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) ∨ γ.lookup c = none :=

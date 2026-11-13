@@ -25,8 +25,7 @@ standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
   *Ileave* lifts a step of what a PD runs; computation events are labels,
   qualified by their PD, and there is no τ. *G-Sync* is a rendezvous: the
   sender's offer meets the body the receiver answers with, and both go on.
-- **Well-formedness** (`WellFormed`): Wf1–Wf3 with the `default` clause, the
-  grammar, and the shapes MicroKit's entry points must have.
+- **Well-formedness** (`WellFormed`): Wf1–Wf3, the grammar, and the shapes MicroKit's entry points must have.
 - **Theorems over the global LTS on MicroKit**, from well-formedness and
   reachability: preservation, deadlock freedom (every reachable
   configuration has a step, or a PD waits on the environment) and
