@@ -23,7 +23,7 @@ enabled together only as receives on different channels).
   (`Metatheory/DeterminismWf.lean`) for steps and `sendOffer_det_wf` /
   `recvOffer_det_wf` (`Metatheory/SyncDeterminismWf.lean`) for the offers of
   a rendezvous, applied to the sender's invocation and to the receiver's
-  `protected` body, whose bundle `DFInv`, `DetInv` and
+  `protected` body, whose bundle `DFInv` and
   `WellFormed` provide at every reachable configuration.
 * **`global_det_ileave` / `global_det_sync`** — the statements for a local
   step (through `global_det_local`) and for a rendezvous, and
@@ -130,9 +130,9 @@ structure RunFacts (prog : Program) (gs : GlobalState) (p : PDId) : Prop where
 
 /-- The facts of a declared PD. -/
 theorem runFacts {prog : Program} {gs : GlobalState} (hwf : WellFormed prog)
-    (hdf : DFInv prog gs) (hdet : DetInv prog gs) {p : PDId} (hp : p ∈ prog.pds) :
+    (hdf : DFInv prog gs) {p : PDId} (hp : p ∈ prog.pds) :
     RunFacts prog gs p :=
-  ⟨hdet.invocation hwf hp,
+  ⟨hdf.invocation_localWf hwf hp,
     (hdf.invocation_mentionsBounded hwf hp).1, (hdf.invocation_mentionsBounded hwf hp).2⟩
 
 /-- A PD that takes a step is declared (an undeclared PD's invocation is
@@ -197,14 +197,14 @@ theorem globalTr_sync_inv {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
 /-- Two steps of the same PD with the same event have the same successor: its
     step is unique (`local_det_wf`). -/
 theorem global_det_local {prog : Program} {env : FnEnv} {gs : GlobalState}
-    (hwf : WellFormed prog) (hdf : DFInv prog gs) (hdet : DetInv prog gs)
+    (hwf : WellFormed prog) (hdf : DFInv prog gs)
     (hus : UndeclaredSkip prog gs)
     {p : PDId} {l₁ l₂ : LocalLabel} {sp₁ sp₂ : LocalState}
     (hbase : l₁.base = l₂.base)
     (hloc₁ : LocalTr env prog.capacity (gs.invocationState prog p) l₁ sp₁)
     (hloc₂ : LocalTr env prog.capacity (gs.invocationState prog p) l₂ sp₂) :
     (gs.setLocalFrom p sp₁).settle prog = (gs.setLocalFrom p sp₂).settle prog := by
-  have hf := runFacts hwf hdf hdet (mem_pds_of_localTr hus hloc₁)
+  have hf := runFacts hwf hdf (mem_pds_of_localTr hus hloc₁)
   rw [local_det_wf hf.localWf hbase hloc₁ hloc₂]
 
 /-- **Per-label determinism, the labels of a local step** (`thm:determinism`,
@@ -213,20 +213,20 @@ theorem global_det_local {prog : Program} {env : FnEnv} {gs : GlobalState}
     stepped is that endpoint (`RunFacts`). -/
 theorem global_det_ileave {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {α : GlobalLabel} (hα : ∀ c v, α ≠ .sync c v)
-    (hwf : WellFormed prog) (hdf : DFInv prog gs) (hdet : DetInv prog gs)
+    (hwf : WellFormed prog) (hdf : DFInv prog gs)
     (hus : UndeclaredSkip prog gs)
     (h₁ : GlobalTr MicroKit prog env gs α gs₁) (h₂ : GlobalTr MicroKit prog env gs α gs₂) :
     gs₁ = gs₂ := by
   obtain ⟨p₁, l₁, sp₁, hα₁, hloc₁, rfl⟩ := globalTr_local_inv h₁ hα
   obtain ⟨p₂, l₂, sp₂, hα₂, hloc₂, rfl⟩ := globalTr_local_inv h₂ hα
-  have hf₁ := runFacts hwf hdf hdet (mem_pds_of_localTr hus hloc₁)
-  have hf₂ := runFacts hwf hdf hdet (mem_pds_of_localTr hus hloc₂)
+  have hf₁ := runFacts hwf hdf (mem_pds_of_localTr hus hloc₁)
+  have hf₂ := runFacts hwf hdf (mem_pds_of_localTr hus hloc₂)
   cases α with
   | comp q a =>
     obtain ⟨hq₁, hb₁⟩ := liftLabel_eq_comp hα₁.symm
     obtain ⟨hq₂, hb₂⟩ := liftLabel_eq_comp hα₂.symm
     obtain rfl : p₁ = p₂ := hq₁.trans hq₂.symm
-    exact global_det_local hwf hdf hdet hus (hb₁.trans hb₂.symm) hloc₁ hloc₂
+    exact global_det_local hwf hdf hus (hb₁.trans hb₂.symm) hloc₁ hloc₂
   | send c v =>
     have hb₁ := liftLabel_eq_send hα₁.symm
     have hb₂ := liftLabel_eq_send hα₂.symm
@@ -234,7 +234,7 @@ theorem global_det_ileave {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : Globa
     obtain ⟨ch₂, hch₂, hs₂⟩ := hf₂.sends c (localTr_send_mentions hloc₂ hb₂)
     obtain rfl : ch₁ = ch₂ := Option.some.inj (hch₁.symm.trans hch₂)
     obtain rfl : p₁ = p₂ := hs₁.symm.trans hs₂
-    exact global_det_local hwf hdf hdet hus (hb₁.trans hb₂.symm) hloc₁ hloc₂
+    exact global_det_local hwf hdf hus (hb₁.trans hb₂.symm) hloc₁ hloc₂
   | recv c v =>
     have hb₁ := liftLabel_eq_recv hα₁.symm
     have hb₂ := liftLabel_eq_recv hα₂.symm
@@ -242,7 +242,7 @@ theorem global_det_ileave {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : Globa
     obtain ⟨ch₂, hch₂, hs₂⟩ := hf₂.recvs c (localTr_recv_mentions hloc₂ hb₂)
     obtain rfl : ch₁ = ch₂ := Option.some.inj (hch₁.symm.trans hch₂)
     obtain rfl : p₁ = p₂ := hs₁.symm.trans hs₂
-    exact global_det_local hwf hdf hdet hus (hb₁.trans hb₂.symm) hloc₁ hloc₂
+    exact global_det_local hwf hdf hus (hb₁.trans hb₂.symm) hloc₁ hloc₂
   | sync c v => exact absurd rfl (hα c v)
 
 /-- **Per-label determinism, sync labels** (`thm:determinism`, case `c.v`): a
@@ -252,14 +252,14 @@ theorem global_det_ileave {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : Globa
     `recvOffer_det_wf`). -/
 theorem global_det_sync {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {c : ChanId} {v : Val}
-    (hwf : WellFormed prog) (hdf : DFInv prog gs) (hdet : DetInv prog gs)
+    (hwf : WellFormed prog) (hdf : DFInv prog gs)
     (hus : UndeclaredSkip prog gs)
     (h₁ : GlobalTr MicroKit prog env gs (.sync c v) gs₁)
     (h₂ : GlobalTr MicroKit prog env gs (.sync c v) gs₂) : gs₁ = gs₂ := by
   obtain ⟨ch₁, ss₁, sr₁, hch₁, -, hs₁, hrv₁, rfl⟩ := globalTr_sync_inv h₁ rfl
   obtain ⟨ch₂, ss₂, sr₂, hch₂, _, hs₂, hrv₂, rfl⟩ := globalTr_sync_inv h₂ rfl
   obtain rfl : ch₁ = ch₂ := Option.some.inj (hch₁.symm.trans hch₂)
-  have hf := runFacts hwf hdf hdet (mem_pds_of_sendOffer hus hs₁)
+  have hf := runFacts hwf hdf (mem_pds_of_sendOffer hus hs₁)
   obtain ⟨-, rfl⟩ := sendOffer_det_wf hf.localWf hs₁ hs₂
   obtain rfl := recvOffer_det_wf (hwf.protected_det (hwf.chanEp c ch₁ hch₁)) hrv₁ hrv₂
   rfl
@@ -273,26 +273,26 @@ theorem global_det_sync {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalS
     `α`-successor. -/
 theorem global_det {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {α : GlobalLabel}
-    (hwf : WellFormed prog) (hdf : DFInv prog gs) (hdet : DetInv prog gs)
+    (hwf : WellFormed prog) (hdf : DFInv prog gs)
     (hus : UndeclaredSkip prog gs)
     (h₁ : GlobalTr MicroKit prog env gs α gs₁) (h₂ : GlobalTr MicroKit prog env gs α gs₂) :
     gs₁ = gs₂ := by
   cases α with
-  | sync c v => exact global_det_sync hwf hdf hdet hus h₁ h₂
-  | _ => exact global_det_ileave (by simp) hwf hdf hdet hus h₁ h₂
+  | sync c v => exact global_det_sync hwf hdf hus h₁ h₂
+  | _ => exact global_det_ileave (by simp) hwf hdf hus h₁ h₂
 
 /-- **thm:determinism.** In a well-formed system, every reachable configuration
     of the glts on MicroKit has at most one `α`-successor for every label
-    `α ∈ Σ_g`. The runtime invariants (`DFInv`, `DetInv`, `UndeclaredSkip`)
+    `α ∈ Σ_g`. The runtime invariants (`DFInv`, `UndeclaredSkip`)
     are carried from the start configuration, where they are assumed. -/
 theorem determinism {prog : Program} {env : FnEnv} {gs₀ gs gs₁ gs₂ : GlobalState}
     {α : GlobalLabel}
     (hwf : WellFormed prog)
-    (hdf₀ : DFInv prog gs₀) (hdet₀ : DetInv prog gs₀) (hus₀ : UndeclaredSkip prog gs₀)
+    (hdf₀ : DFInv prog gs₀) (hus₀ : UndeclaredSkip prog gs₀)
     (hreach : Reachable MicroKit prog env gs₀ gs)
     (h₁ : GlobalTr MicroKit prog env gs α gs₁) (h₂ : GlobalTr MicroKit prog env gs α gs₂) :
     gs₁ = gs₂ :=
-  global_det hwf (dfInv_reachable hwf hdf₀ hreach) (detInv_reachable hwf hdet₀ hreach)
+  global_det hwf (dfInv_reachable hwf hdf₀ hreach)
     (undeclaredSkip_reachable hwf hus₀ hreach) h₁ h₂
 
 /-- `thm:determinism` anchored at the initial configuration, where the runtime
@@ -304,7 +304,7 @@ theorem determinism_init {prog : Program} {env : FnEnv} {initStore : InitStoreFn
     (hreach : Reachable MicroKit prog env (initGlobalState initStore Γ₀) gs)
     (h₁ : GlobalTr MicroKit prog env gs α gs₁) (h₂ : GlobalTr MicroKit prog env gs α gs₂) :
     gs₁ = gs₂ :=
-  determinism hwf (dfInv_init prog initStore Γ₀) (detInv_init prog initStore Γ₀)
+  determinism hwf (dfInv_init prog initStore Γ₀)
     (undeclaredSkip_init prog initStore Γ₀) hreach h₁ h₂
 
 end GlobalDet
