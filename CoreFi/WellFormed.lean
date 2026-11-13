@@ -28,7 +28,7 @@ the platform structure of `Microkit/Entry.lean`, bundled as `WellFormed`.
   recursion, its inner loops recurse only to themselves, and it is
   tail-recursive.
 
-Conditions are stated on `notifiedBody`; guards are `BExpr` over `(σ, γ)`.
+Conditions are stated on `notifiedBody`; guards are `BExpr`, read in the store.
 
 * **The protected entry point** (`ProtectedWf`): a protected body meets the
   grammar fact, Wf3 and channel usage, as a notified
