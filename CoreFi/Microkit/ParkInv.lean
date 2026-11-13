@@ -16,14 +16,14 @@ program:
 * a caller waits on the receiver of a sync channel it sends on (`calls`).
 
 A parked PD is in its event loop because a PD parks only there; there it is
-enabled only by a message at its head (`parkStable_of_skip`). That is why the
+enabled only by a message at its head (`value_of_skip`). That is why the
 park is sound. The waits are what deadlock freedom follows
 (`ParkRefines.lean`): a caller depends on its callee.
 
 The invariant holds after the boot (`Boot.parkInv`) and every step of the
-machine keeps it (`ParkTr.parkInv`). It gives what the park asks
-(`ParkInv.parkWf`). With `Boot.noLostWakeup`, no wake-up is lost along any
-run from the boot (`park_run`).
+machine keeps it (`ParkTr.parkInv`). In a state that has it, no step loses a
+wake-up (`ParkTr.noLostWakeup`). With `Boot.noLostWakeup`, no wake-up is lost
+along any run from the boot (`park_run`).
 
 `Program.asyncOnly` (no sync channel is declared) is the fragment where the
 machine is also weakly bisimilar to the glts (`ParkBisim.lean`).
@@ -64,14 +64,6 @@ theorem receives (hwf : WellFormed prog) (h : ParkInv prog m) {p : PDId} {c : Ch
   · unfold GlobalState.waits at hw
     rw [h.invocation_undeclared hp] at hw
     exact hw.elim
-
-/-- **The invariant gives what the park asks.** -/
-theorem parkWf (hwf : WellFormed prog) (h : ParkInv prog m) : ParkWf prog m where
-  ended := h.ended
-  stable p hpark :=
-    (hwf.bodyOf_cases p).elim (parkStable_of_skip (h.ended p hpark))
-      (parkStable_of_skip_body (h.ended p hpark))
-  receives _ _ _ hw := h.receives hwf hw
 
 /-- Every invocation has guarded recursion. -/
 theorem guarded (hwf : WellFormed prog) (h : ParkInv prog m) (p : PDId) :
@@ -163,6 +155,74 @@ theorem Boot.parkInv {prog : Program} {env : FnEnv} {gs₀ : GlobalState}
   exact ⟨hinv, dfInv_init prog store Γ₀, fun _ => .inl rfl, fun _ _ => rfl, fun _ _ => rfl,
     fun _ _ h => by simp [ParkState.boot] at h⟩
 
+/-- **Every step keeps it**: no wake-up is lost by a step of the machine, in
+    a state that has the park's invariant. A parked PD is in its event loop,
+    so only a value on a channel it waits on enables it, and that send
+    notifies it. -/
+theorem ParkTr.noLostWakeup {prog : Program} {env : FnEnv} {m m' : ParkState} {μ : ParkLabel}
+    (hwf : WellFormed prog) (h : ParkTr prog env m μ m') (hinv : ParkInv prog m)
+    (inv : NoLostWakeup prog m) : NoLostWakeup prog m' := by
+  have hinv' := h.parkInv hwf hinv
+  cases h with
+  | @ileave p₀ l sp' hawake _ hstep =>
+    intro p hp
+    have hp' : m.awake p = false := hp
+    rcases inv p hp' with ⟨c, ch, hpend, hch, hrecv⟩ | ⟨hquiet, hsig⟩
+    · exact .inl ⟨c, ch, by simp [pendAfter, hpend], hch, hrecv⟩
+    · have hskip := hinv.ended p hp'
+      have hskip' := hinv'.ended p hp
+      have hwaits := fun c => waits_skip_iff (c := c) hwf hskip hskip'
+      by_cases hq' : ((m.gs.setLocalFrom p₀ sp').settle prog).quiet prog p
+      · -- Still quiet: it waits on what it waited on, and no request of its was taken.
+        refine .inr ⟨hq', fun c hc => ?_⟩
+        have hin : sendsIn prog.capacity m.gs.chan l.base ≠ some c := fun hin =>
+          hq' (canStep_of_waitsOn _ c hc (localTr_sendsIn_hasValue hstep hin))
+        simp [signalledAfter, hsig c ((hwaits c).mp hc), hin]
+      · -- Enabled: by a value on a channel it waits on, and that send notified.
+        obtain ⟨c, hc, hyes⟩ := value_of_skip_wf hwf hskip' hq'
+        have hc₀ := (hwaits c).mp hc
+        have hno : ¬ hasValue m.gs.chan c := fun hv => hquiet (canStep_of_waitsOn _ c hc₀ hv)
+        obtain ⟨ch, hch, hrecv⟩ := hinv.receives hwf hc₀
+        have hin : sendsIn prog.capacity m.gs.chan l.base = some c := localTr_fills hstep hno hyes
+        exact .inl ⟨c, ch, by simp [pendAfter, hin, hsig c hc₀], hch, hrecv⟩
+  | @gSync c₀ ch₀ v ss' sr' hch hkind hΓ hne hready hawake hfree hidle hs hr =>
+    intro p hp
+    have hpr : p ≠ ch₀.receiver := by rintro rfl; simp at hp
+    have hp' : m.awake p = false := by simpa [Function.update_of_ne hpr] using hp
+    have hps : p ≠ ch₀.sender := by rintro rfl; rw [hawake] at hp'; cases hp'
+    have hcongr := GlobalState.quiet_waits_congr (prog := prog)
+      (gs' := ((m.gs.setLocalFrom ch₀.sender ss').setLocalFrom ch₀.receiver sr').settle prog)
+      (hinv.ended p hp') (hinv'.ended p hp)
+      (by simp [GlobalState.setLocalFrom, hpr, hps])
+      (show sr'.view = m.gs.chan from hr.view_eq)
+    rcases inv p hp' with hpend | ⟨hq, hsig⟩
+    · exact .inl hpend
+    · exact .inr ⟨hcongr.1.mpr hq, fun c hc => hsig c ((hcongr.2 c).mp hc)⟩
+  | @park p₀ signalled' hawake _ _ hquiet hreq hkeep =>
+    intro p hp
+    by_cases hpp : p = p₀
+    · subst hpp
+      exact .inr ⟨hquiet, hreq⟩
+    · have hp' : m.awake p = false := by simpa [Function.update_of_ne hpp] using hp
+      rcases inv p hp' with hpend | ⟨hq, hsig⟩
+      · exact .inl hpend
+      · refine .inr ⟨hq, fun c hc => ?_⟩
+        by_cases hc₀ : m.gs.waits prog p₀ c
+        · exact hreq c hc₀
+        · exact (hkeep c hc₀).trans (hsig c hc)
+  | @wake p₀ c₀ ch₀ hawake hpend hch hrecv =>
+    intro p hp
+    have hpp : p ≠ p₀ := by rintro rfl; simp at hp
+    have hp' : m.awake p = false := by simpa [Function.update_of_ne hpp] using hp
+    rcases inv p hp' with ⟨c, ch, hpc, hchc, hrc⟩ | hright
+    · have hcc : c ≠ c₀ := by
+        rintro rfl
+        obtain rfl := Option.some.inj (hch.symm.trans hchc)
+        exact hpp (hrc.symm.trans hrecv)
+      exact .inl ⟨c, ch, by simpa [Function.update_of_ne hcc] using hpc, hchc, hrc⟩
+    · exact .inr hright
+  | reply => exact inv
+
 /-- **No wake-up is lost at the boot**: every PD is in its event loop, at a
     receive-headed body. -/
 theorem Boot.noLostWakeup {prog : Program} {env : FnEnv} {gs₀ : GlobalState}
@@ -180,7 +240,7 @@ theorem park_run {prog : Program} {env : FnEnv} (hwf : WellFormed prog)
     ParkInv prog m ∧ NoLostWakeup prog m :=
   LTS.mtrInv_of_trInv (lts := parkLTS prog env)
     (p := fun m => ParkInv prog m ∧ NoLostWakeup prog m)
-    (fun _ _ _ htr h => ⟨htr.parkInv hwf h.1, htr.noLostWakeup (h.1.parkWf hwf) h.2⟩)
+    (fun _ _ _ htr h => ⟨htr.parkInv hwf h.1, htr.noLostWakeup hwf h.1 h.2⟩)
     _ _ _ hrun ⟨h₀, inv₀⟩
 
 /-- A PD that waits on a channel is in its event loop: a run that waits is
@@ -201,16 +261,5 @@ theorem ParkInv.of_eq {prog : Program} {m₁ m₂ : ParkState} (h : ParkInv prog
     (hgs : m₂.gs = m₁.gs) (ha : m₂.awake = m₁.awake) (hw : m₂.waiting = m₁.waiting) :
     ParkInv prog m₂ :=
   h.of_parked hgs (fun _ hp => .inl (ha ▸ hp)) (fun _ _ h' => hw ▸ h')
-
-/-- In its event loop, a PD waits on the same channels, whatever the store
-    and the buffers: its body's head receives are unguarded. -/
-theorem waits_skip_iff {prog : Program} (hwf : WellFormed prog) {gs gs' : GlobalState} {p : PDId} {c : ChanId}
-    (h : gs.proc p = .skip) (h' : gs'.proc p = .skip) :
-    gs'.waits prog p c ↔ gs.waits prog p c := by
-  unfold GlobalState.waits
-  rw [GlobalState.invocation_of_skip h, GlobalState.invocation_of_skip h']
-  rcases hwf.bodyOf_cases p with hb | hb
-  · exact recvHeaded_waitsOn_iff _ hb c
-  · rw [hb]; exact Iff.rfl
 
 end CoreFi
