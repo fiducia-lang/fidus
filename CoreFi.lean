@@ -20,6 +20,9 @@ public import CoreFi.Ccfg.FlattenFwd
 public import CoreFi.Ccfg.FlattenBwd
 public import CoreFi.Ccfg.Det
 public import CoreFi.Ccfg.Correct
+public import CoreFi.Ccfg.Offers
+public import CoreFi.Ccfg.OfferFwd
+public import CoreFi.Ccfg.OfferBwd
 public import CoreFi.WellFormed
 public import CoreFi.Invariants
 public import CoreFi.Metatheory.Preservation
@@ -36,6 +39,8 @@ public import CoreFi.Microkit.ParkSound
 public import CoreFi.Microkit.ParkInv
 public import CoreFi.Microkit.ParkRefines
 public import CoreFi.Microkit.ParkBisim
+public import CoreFi.Microkit.Graphs
+public import CoreFi.Microkit.GraphsSound
 public import CoreFi.Ring.Arithmetic
 public import CoreFi.Ring.Filib
 public import CoreFi.Ring.FilibArithmetic
@@ -82,11 +87,12 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Microkit/PPCall` | — (MicroKit's protected procedure call) | MicroKit's `Rendezvous` instance: the receiver's `protected` body answers a sync channel (`protectedOf`), when the receiver is `ready` (in its event loop, its `notified` with no step enabled). The caller's wait is in the machine (`Scheduler`), which refines the glts (`ParkRefines`) |
 | `CoreFi/Glts`   | §Global Composition | The glts ζ = \|\|\|ₚ llts_p over `GlobalState`, on a platform `π` (`GlobalTr π`, `globalLTS π`, `Reachable π`): `GlobalLabel` with `comp p a`; `Ileave` (`liftLabel`) lifts a step of what a PD runs, and `G-Sync` is a rendezvous between the sender's offer and the body the receiver answers with; every step settles (`HandlerLoop.settle`) |
 | `CoreFi/Ccfg`   | §Unification (Ccfg table) | Ccfg `(ℓ₀, X, E)`: head, exits, edges `(ℓ, g, e, ℓ')`; interpretation `Ccfg.Step` over ⟨ℓ, σ, γ⟩ (one invocation), `AtExit`, `Step.fires` |
-| `CoreFi/Ccfg/Flatten` | §Unification (Ccfg table) | `Proc.flatten` per the table (guards pend onto the next edge, tail `X` as a back-edge, a prefix or `;` joins a skip-like continuation or operand and a tail variable); `Proc.flatten_silent_guarded` (every silent edge carries a guard); `Orchestration.notifiedCcfg`/`initCcfg` |
+| `CoreFi/Ccfg/Flatten` | §Unification (Ccfg table) | `Proc.flatten` per the table (guards pend onto the next edge, tail `X` as a back-edge, a prefix or `;` joins a skip-like continuation or operand and a tail variable); `Proc.flatten_silent_guarded` (every silent edge carries a guard); `Proc.toCcfg`, the graph of one invocation |
 | `CoreFi/Ccfg/Located` | §Unification (flattening correctness) | `Located G env ρ ℓᵢ ℓₒ g E` (term at a location, owning edges `E`), `Owns`, `Silent`; `flatten_located`/`toCcfg_located` (the flattening is located, exactly); `Located.env_congr`, `Located.subst` (μ-unfolding keeps the location) |
 | `CoreFi/Ccfg/FlattenFwd` | §Unification (flattening correctness) | `FlattenWf` bundle (the grammar fact and Wf3's syntactic half); `Located.terminated_silent` (a choice through its terminated branch); `Located.fwd` — forward simulation llts → Ccfg, labels through `base` |
 | `CoreFi/Ccfg/FlattenBwd` | §Unification (flattening correctness) | `StepVia`, `step_loop_decomp`; open-term bundle `OpenWf`, `localTr_subst_exact`, `FlattenWf.step`; `Located.silent_terminated`; `Located.bwd` — backward simulation Ccfg → llts by first edge |
-| `CoreFi/Ccfg/Correct` | §Unification (thm:flattening), per invocation | `IRel` (residual located at the graph's location, exactly); `IRel.fwd`/`IRel.bwd`; `localEventLTS`, `Ccfg.eventLTS` (the llts and a graph's interpretation, labelled by event); `invocation_isBisimulation` (`IRel` is a `Cslib.LTS.IsBisimulation` between them); `flattenWf_of_wellFormed`; `parked_invocation_correct` (any reachable configuration, a parked PD), `boot_invocation_correct` |
+| `CoreFi/Ccfg/Correct` | §Unification (thm:flattening), per invocation | `IRel` (residual located at the graph's location, exactly); `IRel.fwd`/`IRel.bwd`; `localEventLTS`, `Ccfg.eventLTS` (the llts and a graph's interpretation, labelled by event); `invocation_isBisimulation` (`IRel` is a `Cslib.LTS.IsBisimulation` between them); `flattenWf_of_wellFormed`; `parked_invocation_correct` (any reachable configuration, a parked PD), `boot_invocation_correct`; `protectedCcfg_correct`; offers carried (`IRel.fwd_offer`, `IRel.bwd_offer`); a run's end on both sides (`IRel.terminated_iff`, `IRel.waitsOn_iff`, `IRel.canStep_iff`) |
+| `CoreFi/Ccfg/Offers` | — (G-Sync on the graph) | a graph's offer by its first edge (`Ccfg.EvtOfferVia`); the bundle across an offer; `Ccfg/OfferFwd` and `Ccfg/OfferBwd`: `Located.fwd_offer`, `Located.bwd_offer` (a located term offers what its location does); waiting on a receive is offering one (`EvtOffer.of_waitsOn`, `EvtOffer.waitsOn`); `Ccfg.WaitsOn` |
 | `CoreFi/Ccfg/Det` | §Unification (Wf3 on the Ccfg) | `Ccfg.Det` (pairwise-exclusive edges per location); `Ccfg.det` — the interpretation is deterministic per event (`Det.via_eq`: same event, same first edge); `flatten_start_branch` (a start edge stands for a branch), `TreeApart`, `Proc.flatten_det`, `Proc.toCcfg_det`, `Orchestration.notifiedCcfg_det`, `notifiedCcfg_det_of_wf3` |
 | `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
 | `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
@@ -98,6 +104,8 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Microkit/ParkInv` | — | The park's invariant `ParkInv` (buffer invariant, `DFInv`, no run that is over left, undeclared PDs at `Skip`, a parked PD in its event loop, a caller waits on the receiver of a sync channel it sends on), for a well-formed program: the invariant holds after the boot (`Boot.parkInv`), every step of the machine keeps it (`ParkTr.parkInv`), and it gives `ParkWf` (`ParkInv.parkWf`); `Boot.noLostWakeup`; `park_run` (the invariant and no lost wake-up along a run); the async fragment (`Program.asyncOnly`) |
 | `CoreFi/Microkit/ParkRefines` | — | For every well-formed program: the machine refines the glts (`park_refines`, a `Cslib.LTS.IsSimulation` of the machine by the glts with its labels read as the machine's visible ones, `globalVisLTS`; so MicroKit's protected procedure call, where the caller waits, refines G-Sync), and the machine is deadlock-free (`park_deadlock_freedom`: a step, or a PD waiting on the environment) |
 | `CoreFi/Microkit/ParkBisim` | — | In the async fragment, where no call is made: a step of the glts is a step of the machine after at most one wake (`ParkTr.of_globalTr`); the machine and the glts are weakly bisimilar (`park_isWeakBisimulation`, `boot_weakBisimilar` from the boot) |
+| `CoreFi/Microkit/Graphs` | — (the graphs fic prints) | the entry points' graphs (`notifiedCcfg`, `protectedCcfg`, `initCcfg`); `EntryPoint` (`notified`, `ppcall`); the system of graphs (`GraphState`, `GraphTr`: Ileave, G-Sync and HandlerLoop on the graphs; `Ccfg.Returned`), `graphLTS` |
+| `CoreFi/Microkit/GraphsSound` | — (the system of graphs is the glts) | `SysRel`; `graphs_isBisimulation` (a `Cslib.LTS.IsBisimulation` between the glts on MicroKit and the system of graphs), `boot_graphs_correct` (from the boot); every run of `notified` and `protected`, async and sync channels alike |
 | `CoreFi/WellFormed` | def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ); Wf3 is fic's guard rule: at every choice the branches are apart, `branchesApart`, and exhaustive, and every side begins with an event or a guard, `Proc.choicesLead`); grammar (`Proc.grammatical`: closed, guarded, tail-recursive); the protected side (`ProtectedWf`: the same for a protected body, received sync channels only, at its head only); `WellFormed` bundle |
 | `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
 | `CoreFi/Metatheory/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every step of `GlobalTr MicroKit` (`preservation`, `invariants_reachable`) |
