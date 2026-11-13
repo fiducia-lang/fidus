@@ -1,6 +1,7 @@
 module
 
 public import CoreFi.Ccfg.FlattenBwd
+public import CoreFi.Metatheory.Offers
 
 /-!
 # Offers on the graph: what a rendezvous takes
@@ -31,25 +32,6 @@ variable {N : ChanId → ℕ} {fire : Evt → LocalStore → ChanView → LocalS
 -- ───────────────────────────────────────────────────────────────────
 -- Across an offer, the bundle
 -- ───────────────────────────────────────────────────────────────────
-
-/-- Closed, μ-guarded and μ-closed, across an offer. -/
-theorem EvtOffer.structure {s s' : LocalState} (h : EvtOffer N fire s s') :
-    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    s'.proc.closed ∧ s'.proc.allMuGuarded ∧ s'.proc.musClosed := by
-  induction h with
-  | here => intro hc hg hm; exact ⟨hc, hg, hm⟩
-  | guardT _ _ ih => intro hc hg hm; exact ih hc hg hm
-  | extL _ ih => intro hc hg hm; exact ih hc.1 hg.1 hm.1
-  | extR _ ih => intro hc hg hm; exact ih hc.2 hg.2 hm.2
-  | seqStep _ ih =>
-      intro hc hg hm
-      obtain ⟨hc', hg', hm'⟩ := ih hc.1 hg.1 hm.1
-      exact ⟨⟨hc', hc.2⟩, ⟨hg', hg.2⟩, ⟨hm', hm.2⟩⟩
-  | seqTerm _ _ ih => intro hc hg hm; exact ih hc.2 hg.2 hm.2
-  | @muUnfold y ρ _ _ _ _ ih =>
-      intro hc hg hm
-      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2)
 
 /-- Tail recursion, across an offer. -/
 theorem EvtOffer.tailRec {s s' : LocalState} (h : EvtOffer N fire s s') :
@@ -92,33 +74,6 @@ theorem FlattenWf.offer {s s' : LocalState} (h : EvtOffer N fire s s') (hw : Fla
   { grammatical := ⟨hl.1, hl.2.1, hl.2.2, EvtOffer.tailRec h hw.tail hw.guarded hw.mus⟩
     choices := EvtOffer.choicesLead h hw.closed hw.guarded hw.mus hw.choices }
 
-/-- Substitution commutes with an offer, residual included. -/
-theorem EvtOffer.subst_exact {x : Var} {A : Proc} :
-    ∀ {s s' : LocalState}, EvtOffer N fire s s' →
-      s.proc.recGuarded → s.proc.allMuGuarded → s.proc.musClosed →
-      EvtOffer N fire ⟨substProc x A s.proc, s.store, s.view⟩
-        ⟨substProc x A s'.proc, s'.store, s'.view⟩ := by
-  intro s s' h
-  induction h with
-  | here hf => intros; exact .here hf
-  | guardT hb _ ih => intro hr hg hm; exact .guardT hb (ih hr hg hm)
-  | extL _ ih => intro hr hg hm; exact .extL (ih hr.1 hg.1 hm.1)
-  | extR _ ih => intro hr hg hm; exact .extR (ih hr.2 hg.2 hm.2)
-  | seqStep _ ih => intro hr hg hm; exact .seqStep (ih hr.1 hg.1 hm.1)
-  | seqTerm hterm _ ih =>
-    intro hr hg hm
-    refine .seqTerm ?_ (ih (hr.right hterm) hg.2 hm.2)
-    rw [terminated_subst hr.1]; exact hterm
-  | @muUnfold z ρ σ γ s'' hoff _ =>
-    intro _ hg hm
-    have hcl : (Proc.mu z ρ).closed := hm.1
-    have hcl' : s''.proc.closed :=
-      (EvtOffer.structure hoff (Proc.closed_substProc hcl hcl)
-        (allMuGuarded_subst hg ρ hm.2 hg.2) (musClosed_subst hm ρ hm.2)).1
-    show EvtOffer N fire ⟨substProc x A (.mu z ρ), σ, γ⟩ ⟨substProc x A s''.proc, s''.store, s''.view⟩
-    rw [substProc_closed_id hcl, substProc_closed_id hcl']
-    exact .muUnfold hoff
-
 /-- A skip-like term offers nothing. -/
 theorem Proc.isSkip_no_offer :
     ∀ {ρ : Proc}, ρ.isSkip = true → ∀ {σ : LocalStore} {γ : ChanView} {s' : LocalState},
@@ -136,74 +91,6 @@ theorem Proc.isSkip_no_offer :
 -- ───────────────────────────────────────────────────────────────────
 -- Waiting on a receive is offering one
 -- ───────────────────────────────────────────────────────────────────
-
-/-- `waitsOn` reads the shallow structure only, as `canStep` does: under
-    guarded recursion, substitution does not change it. -/
-theorem waitsOn_subst {x : Var} {A : Proc} {σ : LocalStore} {γ : ChanView} {c : ChanId} :
-    ∀ ρ : Proc, ρ.recGuarded → (waitsOn N σ γ (substProc x A ρ) c ↔ waitsOn N σ γ ρ c)
-  | .skip, _ | .div, _ => Iff.rfl
-  | .rvar _, hg => hg.elim
-  | .evtPfx e k, _ => by cases e <;> exact Iff.rfl
-  | .guard _ ρ, hg => and_congr Iff.rfl (waitsOn_subst ρ hg)
-  | .extChoice ρ₁ ρ₂, hg => or_congr (waitsOn_subst ρ₁ hg.1) (waitsOn_subst ρ₂ hg.2)
-  | .seq ρ₁ ρ₂, hg =>
-      or_congr (waitsOn_subst ρ₁ hg.1) (by
-        rcases hg.2 with hg₂ | ⟨hact, -⟩
-        · exact and_congr (by rw [terminated_subst hg.1]) (waitsOn_subst ρ₂ hg₂)
-        · rw [terminated_subst hg.1]
-          exact ⟨fun h => absurd h.1 hact.not_terminated,
-            fun h => absurd h.1 hact.not_terminated⟩)
-  | .mu y ρ, hg => by
-      by_cases h : x == y
-      · simp only [substProc, h, ite_true]
-      · simp only [substProc, h]
-        exact waitsOn_subst ρ hg
-
-/-- A term waiting on `c` offers a receive on `c`, of any value. -/
-theorem EvtOffer.of_waitsOn {σ : LocalStore} {γ : ChanView} {c : ChanId} (v : Val) :
-    ∀ ρ : Proc, ρ.recGuarded → ρ.allMuGuarded → ρ.musClosed → waitsOn N σ γ ρ c →
-      ∃ s', EvtOffer N (recvFire c v) ⟨ρ, σ, γ⟩ s'
-  | .evtPfx (.recv c' x) _, _, _, _, hw =>
-      ⟨_, .here (σ' := storeUpdate σ x v) ⟨x, by rw [show c' = c from hw], rfl⟩⟩
-  | .evtPfx (.comp _ _) _, _, _, _, hw | .evtPfx (.send _ _) _, _, _, _, hw => hw.elim
-  | .skip, _, _, _, hw | .div, _, _, _, hw => hw.elim
-  | .rvar _, hr, _, _, _ => hr.elim
-  | .guard _ ρ, hr, hg, hm, hw =>
-      let ⟨s', h⟩ := of_waitsOn v ρ hr hg hm hw.2
-      ⟨s', .guardT hw.1 h⟩
-  | .extChoice ρ₁ ρ₂, hr, hg, hm, hw =>
-      hw.elim
-        (fun h => let ⟨s', h'⟩ := of_waitsOn v ρ₁ hr.1 hg.1 hm.1 h; ⟨s', .extL h'⟩)
-        (fun h => let ⟨s', h'⟩ := of_waitsOn v ρ₂ hr.2 hg.2 hm.2 h; ⟨s', .extR h'⟩)
-  | .seq ρ₁ ρ₂, hr, hg, hm, hw =>
-      hw.elim
-        (fun h => let ⟨⟨_, _, _⟩, h'⟩ := of_waitsOn v ρ₁ hr.1 hg.1 hm.1 h; ⟨_, .seqStep h'⟩)
-        (fun ⟨ht, h⟩ => let ⟨s', h'⟩ := of_waitsOn v ρ₂ (hr.right ht) hg.2 hm.2 h; ⟨s', .seqTerm ht h'⟩)
-  | .mu y ρ, hr, hg, hm, hw =>
-      let ⟨_, h⟩ := of_waitsOn v ρ hr hg.2 hm.2 hw
-      ⟨_, .muUnfold (EvtOffer.subst_exact (x := y) (A := .mu y ρ) h hr hg.2 hm.2)⟩
-
-/-- A term offering a receive on `c` waits on `c`. -/
-theorem EvtOffer.waitsOn {c : ChanId} {v : Val} {s s' : LocalState}
-    (h : EvtOffer N (recvFire c v) s s') : s.proc.recGuarded → waitsOn N s.store s.view s.proc c := by
-  induction h with
-  | here hf => intro _; obtain ⟨x, rfl, -⟩ := hf; exact rfl
-  | guardT hb _ ih => intro hr; exact ⟨hb, ih hr⟩
-  | extL _ ih => intro hr; exact Or.inl (ih hr.1)
-  | extR _ ih => intro hr; exact Or.inr (ih hr.2)
-  | seqStep _ ih => intro hr; exact Or.inl (ih hr.1)
-  | seqTerm ht _ ih => intro hr; exact Or.inr ⟨ht, ih (hr.right ht)⟩
-  | @muUnfold y ρ _ _ _ _ ih => intro hr; exact (waitsOn_subst ρ hr).mp (ih (recGuarded_subst ρ hr))
-
-/-- A receive is no computation event. -/
-theorem recvFire_not_comp {c : ChanId} {v : Val} :
-    ∀ a blk σ γ σ', ¬ recvFire c v (.comp a blk) σ γ σ' := by
-  rintro _ _ _ _ _ ⟨_, h, -⟩; cases h
-
-/-- A send is no computation event. -/
-theorem sendFire_not_comp {c : ChanId} {v : Val} :
-    ∀ a blk σ γ σ', ¬ sendFire c v (.comp a blk) σ γ σ' := by
-  rintro _ _ _ _ _ ⟨_, h, -⟩; cases h
 
 -- ───────────────────────────────────────────────────────────────────
 -- A graph's offer by its first edge

@@ -34,12 +34,6 @@ open Cslib
 
 variable {prog : Program} {env : FnEnv}
 
-/-- The glts on MicroKit, its labels read as the machine's visible ones. -/
-def globalVisLTS (prog : Program) (env : FnEnv) : LTS GlobalState ParkLabel where
-  Tr
-    | gs, .vis α, gs' => GlobalTr MicroKit prog env gs α gs'
-    | _, .τ, _ => False
-
 /-- **The machine refines the glts.** The glts simulates the machine, internal
     steps apart: the relation is that the machine's configuration is the
     glts's. -/

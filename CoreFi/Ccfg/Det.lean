@@ -1,6 +1,6 @@
 module
 
-public import CoreFi.Microkit.Graphs
+public import CoreFi.Ccfg.Offers
 
 /-!
 # Determinism of the graph
@@ -411,24 +411,5 @@ theorem Proc.flatten_det (ρ : Proc) :
 theorem Proc.toCcfg_det (body : Proc) (hwf : choicesWf body) : body.toCcfg.Det where
   excl := fun ℓ => Proc.flatten_det body (fun _ => none) 0 1 none 2 (by decide) (by decide)
     (fun _ _ h => absurd h (by simp)) (Or.inl hwf) ℓ (fun _ => TreeApart.of_choicesWf hwf none)
-
-/-- **Determinism of the notified graph** (paper thm:determinism on the Ccfg):
-    under Wf3, two steps from one state with the same event are the same
-    step. -/
-theorem Orchestration.notifiedCcfg_det (d : Orchestration) (hwf : choicesWf d.notifiedBody)
-    {envF : FnEnv} {N : ChanId → ℕ} {c c₁ c₂ : CcfgState} {l₁ l₂ : LocalLabel}
-    (h₁ : Ccfg.Step d.notifiedCcfg envF N c l₁ c₁)
-    (h₂ : Ccfg.Step d.notifiedCcfg envF N c l₂ c₂) (hb : l₁.base = l₂.base) :
-    l₁ = l₂ ∧ c₁ = c₂ :=
-  Ccfg.det (Proc.toCcfg_det _ hwf) h₁ h₂ hb
-
-/-- The same from a well-formed program. -/
-theorem notifiedCcfg_det_of_wf3 {prog : Program} (hwf3 : Wf3 prog) {p : PDId} {d : Orchestration}
-    (hd : prog.orchestrations.lookup p = some d)
-    {envF : FnEnv} {N : ChanId → ℕ} {c c₁ c₂ : CcfgState} {l₁ l₂ : LocalLabel}
-    (h₁ : Ccfg.Step d.notifiedCcfg envF N c l₁ c₁)
-    (h₂ : Ccfg.Step d.notifiedCcfg envF N c l₂ c₂) (hb : l₁.base = l₂.base) :
-    l₁ = l₂ ∧ c₁ = c₂ :=
-  d.notifiedCcfg_det (hwf3 p d hd).1 h₁ h₂ hb
 
 end CoreFi

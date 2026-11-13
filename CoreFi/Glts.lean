@@ -58,11 +58,6 @@ inductive GlobalLabel : Type where
   | sync (c : ChanId) (v : Val)  : GlobalLabel
   deriving DecidableEq, Repr
 
-/-- Guard merge does not change the base event. -/
-@[simp] theorem gmerge_base (b : BExpr) (l : LocalLabel) :
-    (gmerge b l).base = l.base := by
-  cases l <;> rfl
-
 /-- Lift a local label of PD `p` to `Σ_g`: the guard is erased (a guard is an
     execution-time constraint, not an observable) and a computation event is
     qualified by the PD that fired it. -/
@@ -144,5 +139,10 @@ def globalLTS (π : Type) [HandlerLoop π] [Rendezvous π] (prog : Program) (env
 def Reachable (π : Type) [HandlerLoop π] [Rendezvous π] (prog : Program) (env : FnEnv)
     (gs₀ gs : GlobalState) : Prop :=
   ∃ μs, (globalLTS π prog env).MTr gs₀ μs gs
+
+/-- The lift reads the base event only. -/
+theorem liftLabel_congr {p : PDId} {l l' : LocalLabel} (h : l.base = l'.base) :
+    liftLabel p l = liftLabel p l' := by
+  simp [liftLabel, h]
 
 end CoreFi

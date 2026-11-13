@@ -1,6 +1,9 @@
 module
 
 public import CoreFi.Ccfg.Correct
+public import CoreFi.Ccfg.Det
+public import CoreFi.Microkit.Graphs
+public import CoreFi.Microkit.BootSound
 public import CoreFi.Metatheory.Preservation
 
 /-!
@@ -11,6 +14,16 @@ program.** For a well-formed program the system of graphs (`GraphTr`) and the
 glts on MicroKit are bisimilar, labels and all (`graphs_isBisimulation`),
 from the boot (`boot_graphs_correct`): asynchronous and synchronous channels
 alike, every run of `notified` or of `protected`.
+
+First, each entry point on its own: the graph of a `notified` or a
+`protected` body is bisimilar to the body's llts, one invocation
+(`notifiedCcfg_correct`, `protectedCcfg_correct`, from
+`invocation_isBisimulation`), and deterministic per event under Wf3
+(`notifiedCcfg_det`). From the program, the bundle `FlattenWf` follows from
+`WellFormed` (`flattenWf_of_wellFormed`) and the buffers are within capacity
+by the buffer invariant, so the correspondence holds at a parked PD of any
+reachable configuration (`parked_invocation_correct`) and at the boot
+(`boot_invocation_correct`).
 
 The relation (`SysRel`): the same stores and channels, the buffer invariant,
 and for every PD either both sides in its event loop (`Skip`, `idle`), or a
@@ -31,6 +44,112 @@ namespace CoreFi
 open Cslib
 
 variable {prog : Program} {env : FnEnv}
+
+-- ───────────────────────────────────────────────────────────────────
+-- Each entry point's graph, one invocation
+-- ───────────────────────────────────────────────────────────────────
+
+/-- A PD's body and its `notified` graph are bisimilar from a fresh
+    invocation and the head. -/
+theorem Orchestration.notifiedCcfg_correct (d : Orchestration) (envF : FnEnv) (N : ChanId → ℕ)
+    {σ : LocalStore} {γ : ChanView}
+    (hwf : FlattenWf d.notifiedBody)
+    (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c) :
+    LTS.IsBisimulation (localEventLTS envF N) (d.notifiedCcfg.eventLTS envF N)
+        (IRel d.notifiedBody N) ∧
+      IRel d.notifiedBody N ⟨d.notifiedBody, σ, γ⟩ ⟨d.notifiedCcfg.init, σ, γ⟩ :=
+  ⟨invocation_isBisimulation _ _ _, IRel.init hwf hcap⟩
+
+/-- A PD's protected body and its `protected` graph are bisimilar from a fresh
+    run and the head. -/
+theorem Orchestration.protectedCcfg_correct (d : Orchestration) (envF : FnEnv) (N : ChanId → ℕ)
+    {σ : LocalStore} {γ : ChanView}
+    (hwf : FlattenWf d.protectedBody)
+    (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c) :
+    LTS.IsBisimulation (localEventLTS envF N) (d.protectedCcfg.eventLTS envF N)
+        (IRel d.protectedBody N) ∧
+      IRel d.protectedBody N ⟨d.protectedBody, σ, γ⟩ ⟨d.protectedCcfg.init, σ, γ⟩ :=
+  ⟨invocation_isBisimulation _ _ _, IRel.init hwf hcap⟩
+
+/-- **Determinism of the notified graph** (paper thm:determinism on the Ccfg):
+    under Wf3, two steps from one state with the same event are the same
+    step. -/
+theorem Orchestration.notifiedCcfg_det (d : Orchestration) (hwf : choicesWf d.notifiedBody)
+    {envF : FnEnv} {N : ChanId → ℕ} {c c₁ c₂ : CcfgState} {l₁ l₂ : LocalLabel}
+    (h₁ : Ccfg.Step d.notifiedCcfg envF N c l₁ c₁)
+    (h₂ : Ccfg.Step d.notifiedCcfg envF N c l₂ c₂) (hb : l₁.base = l₂.base) :
+    l₁ = l₂ ∧ c₁ = c₂ :=
+  Ccfg.det (Proc.toCcfg_det _ hwf) h₁ h₂ hb
+
+/-- The same from a well-formed program. -/
+theorem notifiedCcfg_det_of_wf3 {prog : Program} (hwf3 : Wf3 prog) {p : PDId} {d : Orchestration}
+    (hd : prog.orchestrations.lookup p = some d)
+    {envF : FnEnv} {N : ChanId → ℕ} {c c₁ c₂ : CcfgState} {l₁ l₂ : LocalLabel}
+    (h₁ : Ccfg.Step d.notifiedCcfg envF N c l₁ c₁)
+    (h₂ : Ccfg.Step d.notifiedCcfg envF N c l₂ c₂) (hb : l₁.base = l₂.base) :
+    l₁ = l₂ ∧ c₁ = c₂ :=
+  d.notifiedCcfg_det (hwf3 p d hd).1 h₁ h₂ hb
+
+-- ───────────────────────────────────────────────────────────────────
+-- From the program: a parked PD, and the boot
+-- ───────────────────────────────────────────────────────────────────
+
+/-- Buffers are within capacity in a view satisfying `GammaBufWf`. -/
+theorem hcap_of_gammaBufWf {prog : Program} {N : ChanId → ℕ} {Γ : ChanState}
+    (hΓ : GammaBufWf prog N Γ) : ∀ c q, Γ.lookup c = some q → q.length ≤ N c := by
+  intro c q hq
+  have := hΓ.2 c (hΓ.async_of_lookup hq)
+  simpa [ChanState.qlen, hq] using this
+
+/-- The bundle of a PD's body, from the program. -/
+theorem flattenWf_of_wellFormed {prog : Program} {p : PDId}
+    {pd : Orchestration} (hwf : WellFormed prog)
+    (hd : prog.orchestrations.lookup p = some pd) :
+    FlattenWf pd.notifiedBody where
+  grammatical := hwf.notifiedGrammatical p pd hd
+  choices := (hwf.wf3 p pd hd).2
+
+/-- The correspondence survives a change of Γ by the other PDs: the located
+    residual does not depend on the view, and buffers within capacity is
+    re-established from the buffer invariant. -/
+theorem IRel.env_change {prog : Program} {N : ChanId → ℕ} {body ρ : Proc} {σ : LocalStore}
+    {Γ Γ' : ChanState} {ℓ : ℕ} (h : IRel body N ⟨ρ, σ, Γ⟩ ⟨ℓ, σ, Γ⟩)
+    (hΓ' : GammaBufWf prog N Γ') :
+    IRel body N ⟨ρ, σ, Γ'⟩ ⟨ℓ, σ, Γ'⟩ := by
+  obtain ⟨-, -, hwf, -, E, L, hloc, hown⟩ := h
+  exact ⟨rfl, rfl, hwf, hcap_of_gammaBufWf hΓ', E, L, hloc, hown⟩
+
+/-- **Flattening correctness, from the program.** In a well-formed system,
+    at any reachable configuration, a parked PD's invocation — the fresh body
+    (HandlerLoop) — and the head of its `notified` graph are related by a
+    bisimulation, over the PD's store and the shared Γ. -/
+theorem parked_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ gs : GlobalState}
+    {p : PDId} {pd : Orchestration} (hwf : WellFormed prog)
+    (hinv₀ : Invariants prog prog.capacity gs₀) (hreach : Reachable MicroKit prog envF gs₀ gs)
+    (hd : prog.orchestrations.lookup p = some pd)
+    (hparked : gs.proc p = .skip) :
+    LTS.IsBisimulation (localEventLTS envF prog.capacity)
+        (pd.notifiedCcfg.eventLTS envF prog.capacity) (IRel pd.notifiedBody prog.capacity) ∧
+      IRel pd.notifiedBody prog.capacity (gs.invocationState prog p)
+        ⟨pd.notifiedCcfg.init, gs.store p, gs.chan⟩ := by
+  have hΓ : GammaBufWf prog prog.capacity gs.chan := (invariants_reachable hinv₀ hreach).gamWf
+  have hinv : gs.invocationState prog p = ⟨pd.notifiedBody, gs.store p, gs.chan⟩ := by
+    rw [GlobalState.invocationState, gs.invocation_of_skip hparked, bodyOf_eq hd]
+  rw [hinv]
+  exact pd.notifiedCcfg_correct envF prog.capacity (flattenWf_of_wellFormed hwf hd)
+    (hcap_of_gammaBufWf hΓ)
+
+/-- At the booted configuration every PD is parked: each declared PD's first
+    invocation and the head of its graph are related by a bisimulation. -/
+theorem boot_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ : GlobalState}
+    {p : PDId} {pd : Orchestration} (hwf : WellFormed prog) (hboot : Boot prog envF gs₀)
+    (hd : prog.orchestrations.lookup p = some pd) :
+    LTS.IsBisimulation (localEventLTS envF prog.capacity)
+        (pd.notifiedCcfg.eventLTS envF prog.capacity) (IRel pd.notifiedBody prog.capacity) ∧
+      IRel pd.notifiedBody prog.capacity (gs₀.invocationState prog p)
+        ⟨pd.notifiedCcfg.init, gs₀.store p, gs₀.chan⟩ := by
+  obtain ⟨store, Γ₀, rfl⟩ := hboot.exists_init
+  exact parked_invocation_correct hwf hboot.invariants ⟨[], .refl⟩ hd rfl
 
 -- ───────────────────────────────────────────────────────────────────
 -- The bodies' bundles; a run's end on both sides
@@ -61,10 +180,6 @@ theorem IRel.returned_iff {body : Proc} {N : ChanId → ℕ} {ρ : Proc} {σ : L
     {γ : ChanView} {ℓ : ℕ} (hR : IRel body N ⟨ρ, σ, γ⟩ ⟨ℓ, σ, γ⟩) :
     returned N σ γ ρ ↔ Ccfg.Returned body.toCcfg ℓ σ γ :=
   or_congr hR.terminated_iff (exists_congr fun _ => hR.waitsOn_iff)
-
-theorem liftLabel_congr {p : PDId} {l l' : LocalLabel} (h : l.base = l'.base) :
-    liftLabel p l = liftLabel p l' := by
-  simp [liftLabel, h]
 
 -- ───────────────────────────────────────────────────────────────────
 -- The relation

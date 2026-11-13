@@ -320,6 +320,10 @@ theorem Program.not_mem_asyncChans_of_sync {prog : Program} {c : ChanId}
   intro _
   simp [asyncFilter, hlook, hkind, ChanKind.isAsync]
 
+/-- The async fragment: no sync channel is declared. -/
+def Program.asyncOnly (prog : Program) : Prop :=
+  ∀ c ch, prog.channels.lookup c = some ch → ch.kind = .async
+
 -- ───────────────────────────────────────────────────────────────────
 -- Memory helpers (used by Context and Declaration)
 -- ───────────────────────────────────────────────────────────────────
