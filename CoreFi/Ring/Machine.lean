@@ -22,10 +22,10 @@ and every other ring's: the machine with rings (`Machine`, `MachineTr`).
   it loads `tail`, reads the slot and stores the advanced `head` (**Recv**,
   the glts's step); or it finds nothing, requests a signal and re-checks.
 * **Park**: a PD in its event loop returns to the kernel once a receive on
-  every channel it receives on has found nothing — the drain loop of the
-  generated `notified`, which the ring records as its request standing
-  (`ghost.requested`). **Wake**: a pending notification on one of its
-  channels runs it again.
+  every channel it waits on has found nothing, its request for a signal
+  standing (`ghost.requested`), as MicroKit's park requests a signal on
+  every channel the PD waits on (`ParkTr.park`). **Wake**: a pending
+  notification on one of its channels runs it again.
 
 Every other step of a ring is internal. A PD is in one channel operation at a
 time (`Machine.freeToSend`, `Machine.freeToRecv`). Sync channels have no ring
@@ -168,11 +168,11 @@ inductive MachineTr (prog : Program) (env : FnEnv) : Machine → ParkLabel → M
       MachineTr prog env m (.vis (liftLabel p l))
         { m.setRing c r with gs := (m.gs.setLocalFrom p sp').settle prog }
   /-- **Park**: a PD that runs, in no channel operation and in its event loop,
-      whose last receive on every channel it receives on found nothing,
+      whose last receive on every channel it waits on found nothing,
       returns to the kernel. -/
   | park {m : Machine} {p : PDId}
       (hawake : m.awake p = true) (hidle : m.idle prog p) (hskip : m.gs.proc p = .skip)
-      (hdrained : ∀ c, prog.ringReceiver c p → (m.rings c).ghost.requested = true) :
+      (hdrained : ∀ c, m.gs.waits prog p c → (m.rings c).ghost.requested = true) :
       MachineTr prog env m .τ (m.parkPD prog p)
   /-- **Wake**: a pending notification on a channel a parked PD receives on
       runs it again. -/
