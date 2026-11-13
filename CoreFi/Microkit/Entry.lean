@@ -20,7 +20,7 @@ about `notified` and the channels are fields of `WellFormed`
   (MK-Restart, `Scheduler.lean`).
 * `protected` answers a protected procedure call: a send on a sync channel
   invokes the receiver's `protected`, and the sender waits until it returns
-  (`Microkit/Call.lean`). Its body is `Skip`, or receive-headed with no
+  (`Microkit/PPCall.lean`). Its body is `Skip`, or receive-headed with no
   receive after its head (`recvAtHead`): it runs to completion, as its
   caller waits while it runs. A sync channel is received there and nowhere
   else.
