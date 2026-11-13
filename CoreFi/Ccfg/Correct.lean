@@ -51,8 +51,6 @@ open Cslib
 -- The graph of an entry point: head, exit
 -- ───────────────────────────────────────────────────────────────────
 
-theorem Proc.toCcfg_init (ρ : Proc) : ρ.toCcfg.init = 0 := rfl
-
 theorem Proc.toCcfg_exits (ρ : Proc) : ρ.toCcfg.exits = {1} := rfl
 
 /-- The exit has no edge: every edge starts at the head or at a fresh location. -/
@@ -67,7 +65,7 @@ theorem Proc.toCcfg_exit_owns_nil (ρ : Proc) : ρ.toCcfg.Owns 1 [] := by
 
 /-- The residual is located at the graph's location, exactly — owning its
     edges, none at the exit — over the same store and view, with the bundle
-    read in that view and the buffers within capacity. -/
+    and the buffers within capacity. -/
 def IRel (body : Proc) (N : ChanId → ℕ) (s : LocalState) (c : CcfgState) : Prop :=
   s.store = c.store ∧ s.view = c.view ∧
   FlattenWf s.proc ∧
@@ -285,33 +283,8 @@ theorem IRel.canStep_iff {body : Proc} {N : ChanId → ℕ} (envF : FnEnv) {ρ :
     exact canStep_of_localTr hstep hr
 
 -- ───────────────────────────────────────────────────────────────────
--- From the program: the bundle in the view
+-- From the program
 -- ───────────────────────────────────────────────────────────────────
-
-/-- What a branch leaf mentions, the tree mentions. -/
-theorem mentions_of_branch {P : Evt → Prop} :
-    ∀ ρ : Proc, ∀ pr ∈ branchesOf ρ, mentions P pr.2 → mentions P ρ
-  | .guard b ρ, pr, hpr, hm => by
-      simp only [branchesOf, List.mem_map] at hpr
-      obtain ⟨q, hq, rfl⟩ := hpr
-      exact mentions_of_branch ρ q hq hm
-  | .extChoice ρ₁ ρ₂, pr, hpr, hm => by
-      simp only [branchesOf, List.mem_append] at hpr
-      rcases hpr with h | h
-      · exact Or.inl (mentions_of_branch ρ₁ pr h hm)
-      · exact Or.inr (mentions_of_branch ρ₂ pr h hm)
-  | .skip, pr, hpr, hm | .div, pr, hpr, hm | .rvar _, pr, hpr, hm | .evtPfx _ _, pr, hpr, hm
-  | .seq _ _, pr, hpr, hm | .mu _ _, pr, hpr, hm => by
-      simp only [branchesOf, List.mem_singleton] at hpr; subst hpr; exact hm
-
-theorem mentionsSend_of_head {c : ChanId} :
-    ∀ ρ : Proc, evtHead ρ = some (.send c) → mentionsSend c ρ
-  | .evtPfx (.send c' e) k, h => by
-      simp only [evtHead, Option.some.injEq, EvtHead.send.injEq] at h
-      exact Or.inl (by simp [Evt.sendsOn, h])
-  | .evtPfx (.comp _ _) _, h | .evtPfx (.recv _ _) _, h | .div, h => by simp [evtHead] at h
-  | .skip, h | .rvar _, h | .guard _ _, h | .extChoice _ _, h
-  | .seq _ _, h | .mu _ _, h => by simp [evtHead] at h
 
 /-- Buffers are within capacity in a view satisfying `GammaBufWf`. -/
 theorem hcap_of_gammaBufWf {prog : Program} {N : ChanId → ℕ} {Γ : ChanState}
@@ -320,7 +293,7 @@ theorem hcap_of_gammaBufWf {prog : Program} {N : ChanId → ℕ} {Γ : ChanState
   have := hΓ.2 c (hΓ.async_of_lookup hq)
   simpa [ChanState.qlen, hq] using this
 
-/-- The bundle of a PD's body in a view, from the program. -/
+/-- The bundle of a PD's body, from the program. -/
 theorem flattenWf_of_wellFormed {prog : Program} {p : PDId}
     {pd : Orchestration} (hwf : WellFormed prog)
     (hd : prog.orchestrations.lookup p = some pd) :

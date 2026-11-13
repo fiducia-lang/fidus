@@ -631,27 +631,6 @@ theorem Located.env_any {G : Ccfg} {env env' : LoopEnv} {ρ : Proc} {ℓᵢ ℓ�
     (hcl : ρ.closed) : Located G env' ρ ℓᵢ ℓₒ g E L :=
   h.env_congr (Proc.closedIn_mono (fun _ h => h.elim) ρ ((Proc.closed_iff_closedIn ρ).mp hcl))
 
-/-- Substituting a loop for a variable leaves the guards of a choice tree's
-    branches unchanged. -/
-theorem branchesOf_subst_fst (y : Var) (ρ₀ : Proc) :
-    ∀ ρ : Proc, (branchesOf (substProc y (.mu y ρ₀) ρ)).map Prod.fst = (branchesOf ρ).map Prod.fst
-  | .guard b ρ => by
-      have ih := branchesOf_subst_fst y ρ₀ ρ
-      simp only [substProc, branchesOf, List.map_map]
-      have hc : (Prod.fst ∘ fun p : BExpr × Proc => (BExpr.and b p.1, p.2)) =
-          BExpr.and b ∘ Prod.fst := by
-        funext p; rfl
-      rw [hc, ← List.map_map, ← List.map_map, ih]
-  | .extChoice ρ₁ ρ₂ => by
-      simp only [substProc, branchesOf, List.map_append,
-        branchesOf_subst_fst y ρ₀ ρ₁, branchesOf_subst_fst y ρ₀ ρ₂]
-  | .skip | .div | .evtPfx _ _ | .seq _ _ => by
-      simp [substProc, branchesOf]
-  | .mu z ρ => by
-      simp only [substProc]; split <;> simp [branchesOf]
-  | .rvar z => by
-      simp only [substProc]; split <;> simp [branchesOf]
-
 /-- **Unfolding a loop keeps the location.** If the tail-recursive body is
     located with `y` bound to the head `ℓ_h`, where the loop itself is located
     exactly, then the body with the loop substituted for `y` is located

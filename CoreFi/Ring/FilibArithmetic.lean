@@ -10,8 +10,9 @@ public import CoreFi.Ring.Arithmetic
 by Aeneas and committed unedited: the three functions over `u32`, each a
 `Result` that fails where the Rust would panic. Here each is shown to return,
 without failing, what `CoreFi/Ring/Arithmetic.lean`'s function returns on the
-same numbers. Lamport's counters therefore describe the code that runs, not
-a copy of it.
+same numbers. For these three functions, Lamport's counters therefore
+describe the code that runs, not a copy of it; the rest of the ring
+(`Ends.lean`) is a model written after the Rust.
 
 The hypotheses are the ring's own: a capacity `N` with `1 ≤ N ≤ maxCapacity`,
 and for `len` a head index below `2N`. `advance` and `slot_idx` take any

@@ -7,8 +7,9 @@ public import Cslib.Foundations.Semantics.LTS.Simulation
 # The ring's two ends implement the queue
 
 Every step of the two ends (`Ends.lean`) is a step of the queue of at most
-`N` values (`Queue.lean`) or leaves the queue as it is: the ring is
-linearizable. The queue an implementation state stands for is Lamport's
+`N` values (`Queue.lean`) or leaves the queue as it is: the model of the
+ring is linearizable, its steps interleaved in one global order
+(sequentially consistent memory). The queue a state stands for is Lamport's
 state function, the slots from the oldest value to the newest (`contents`).
 
 Each call of `fi_send` and `fi_recv` has one step that is the queue's, its

@@ -19,9 +19,10 @@ bound `N c`:
   a receive is blocked exactly when the queue's `empty` is its step
   (`recv_blocked_iff`).
 
-With `Linearizable.lean` this closes the chain from the code to the
-semantics: the ring's two ends implement the queue, and the queue's steps
-are the rules Send, Loss and Recv.
+With `Linearizable.lean` this closes the chain from the model of the ring
+to the semantics: the two ends of `Ends.lean` implement the queue, and the
+queue's steps are the rules Send, Loss and Recv. That the model is fic's
+code is by reading it, the index arithmetic apart (`FilibArithmetic.lean`).
 
 The signal word, the pending notification and parking have no counterpart
 here: the llts has no notion of them, and the queue has none either.

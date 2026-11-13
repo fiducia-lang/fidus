@@ -44,9 +44,4 @@ def GlobalState.runState (π : Type) [HandlerLoop π] (prog : Program) (gs : Glo
     (p : PDId) : LocalState :=
   ⟨HandlerLoop.invocation (π := π) prog gs p, gs.store p, gs.chan⟩
 
-@[simp] theorem GlobalState.runState_store (π : Type) [HandlerLoop π] (prog : Program)
-    (gs : GlobalState) (p : PDId) : (gs.runState π prog p).store = gs.store p := rfl
-@[simp] theorem GlobalState.runState_view (π : Type) [HandlerLoop π] (prog : Program)
-    (gs : GlobalState) (p : PDId) : (gs.runState π prog p).view = gs.chan := rfl
-
 end CoreFi

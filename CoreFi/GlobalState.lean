@@ -40,10 +40,6 @@ structure GlobalState where
   store : PDId → LocalStore
   chan  : ChanState
 
-/-- The local state of PD `p`, synthesised with `Γ` as its channel view. -/
-def GlobalState.localStateOf (gs : GlobalState) (p : PDId) : LocalState :=
-  ⟨gs.proc p, gs.store p, gs.chan⟩
-
 /-- Write back a local step's result `sp' = ⟨ρ', σ', Γ'⟩`: update `p`'s process
     and store, and set the global `Γ` to the step's result view (`Γ ⊕ γ'^p` in
     the paper: `Γ` with the touched channel updated for a channel step;
@@ -64,30 +60,6 @@ theorem GlobalState.setLocalFrom_proc_ne (gs : GlobalState) {p q : PDId}
     (sp' : LocalState) (hqp : q ≠ p) :
     (gs.setLocalFrom p sp').proc q = gs.proc q := by
   simp [GlobalState.setLocalFrom, hqp]
-
-/-- Reading back a written local state returns it (proc/store by the if-true
-    branch; the view is exactly the written-back `Γ`). -/
-@[simp] theorem GlobalState.localStateOf_setLocalFrom_self
-    (gs : GlobalState) (p : PDId) (sp' : LocalState) :
-    (gs.setLocalFrom p sp').localStateOf p = sp' := by
-  simp [GlobalState.setLocalFrom, GlobalState.localStateOf]
-
-/-- Two consecutive write-backs at the same PD collapse to the last one. -/
-theorem GlobalState.setLocalFrom_setLocalFrom_self
-    (gs : GlobalState) (p : PDId) (s₁ s₂ : LocalState) :
-    (gs.setLocalFrom p s₁).setLocalFrom p s₂ = gs.setLocalFrom p s₂ := by
-  simp only [GlobalState.setLocalFrom]
-  congr 1 <;> funext p' <;> by_cases h : p' = p <;> simp [h]
-
-/-- Writing back the local state just read is the identity (in particular the
-    view read out is exactly `Γ`, which is then written back unchanged). -/
-theorem GlobalState.setLocalFrom_localStateOf_self
-    (gs : GlobalState) (p : PDId) :
-    gs.setLocalFrom p (gs.localStateOf p) = gs := by
-  cases gs with
-  | mk proc store chan =>
-      simp only [GlobalState.setLocalFrom, GlobalState.localStateOf]
-      congr 1 <;> funext p' <;> by_cases h : p' = p <;> simp [h]
 
 -- ───────────────────────────────────────────────────────────────────
 -- Initial configuration
