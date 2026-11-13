@@ -32,7 +32,7 @@ PDs.
 2. **The invocation** (`DFInv`, `GlobalState.invocation`): at every reachable
    state a declared PD's residual satisfies the `LocalWf` bundle
    (`SubjectReduction`), and so does its invocation — the residual, or the
-   fresh body when the PD is in its event loop (MK-Restart). An invocation is
+   fresh body when the PD is in its event loop (HandlerLoop). An invocation is
    never `terminated`: a fresh body is receive-headed, and a run that is over
    has been reset to `Skip` (`CallInv.settledProc`).
 3. **Channel-mention invariant** (`MentionsBounded`): runtime processes
