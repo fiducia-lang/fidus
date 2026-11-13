@@ -50,7 +50,6 @@ def clientPd : Orchestration where
   init := .skip
   notifiedBody := .evtPfx (.recv irq 0) (.evtPfx (.send call (.var 0)) .skip)
   protectedBody := .skip
-  memMappings := []
 
 /-- `notified`: `tick?x → Skip`; `protected`: `call?y → Skip`. -/
 def serverPd : Orchestration where
@@ -60,7 +59,6 @@ def serverPd : Orchestration where
   init := .skip
   notifiedBody := .evtPfx (.recv tick 0) .skip
   protectedBody := .evtPfx (.recv call 1) .skip
-  memMappings := []
 
 def prog : Program where
   channels := (((∅ : Finmap fun _ : ChanId => Chan).insert irq irqCh).insert tick tickCh).insert

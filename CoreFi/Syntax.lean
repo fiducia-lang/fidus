@@ -32,8 +32,9 @@ guarded by the negation of the other branches' guards.
 * **`X` (`Proc.rvar`)** is not surface syntax; it appears only bound inside
   `μX.ρ` and during substitution-based unfolding.
 * The **local store** is a total function `ℕ → Val` with default `""`,
-  standing for the paper's partial `σ : ℕ ⇀ Val`; the domain discipline is
-  recovered by the Context/Declaration invariants.
+  standing for the paper's partial `σ : ℕ ⇀ Val`. Memory regions, mappings
+  and the declaration rules over them (paper §5.1–5.2) are not mechanised:
+  no theorem here reads them, and seL4 enforces them.
 * The **channel-buffer view** `γ : ChanView` maps async channel ids to FIFO
   queues — the paper's `γ_p : C_p ⇀ Val*`. Sync channels are never in its
   domain.
@@ -250,10 +251,6 @@ structure Orchestration where
       call, a send on a sync channel this PD is the receiver of. `Skip` for a
       PD that receives no sync channel. -/
   protectedBody : Proc
-  /-- Memory mappings: the region IDs accessible to this PD.
-      Access rights ω are enforced by the seL4 kernel (capability-based),
-      not tracked here (paper §5.1: separation of concerns). -/
-  memMappings : List RegionId
 
 /-- A CoreFi program. -/
 structure Program where
@@ -323,21 +320,6 @@ theorem Program.not_mem_asyncChans_of_sync {prog : Program} {c : ChanId}
 /-- The async fragment: no sync channel is declared. -/
 def Program.asyncOnly (prog : Program) : Prop :=
   ∀ c ch, prog.channels.lookup c = some ch → ch.kind = .async
-
--- ───────────────────────────────────────────────────────────────────
--- Memory helpers (used by Context and Declaration)
--- ───────────────────────────────────────────────────────────────────
-
-/-- Canonical RegionId for an async channel's FIFO buffer.
-    Each async channel c owns a unique buffer region; we use `c.id` as its RegionId. -/
-def chanBufferRegionId (c : ChanId) : RegionId := c.id
-
-/-- Whether PD `p` can access region `m` (has a mapping to it).
-    Access rights are kernel-enforced; this predicate tracks only accessibility. -/
-def hasAccess (prog : Program) (p : PDId) (m : RegionId) : Prop :=
-  match prog.orchestrations.lookup p with
-  | some pd => m ∈ pd.memMappings
-  | none    => False
 
 -- ───────────────────────────────────────────────────────────────────
 -- Process structural predicates

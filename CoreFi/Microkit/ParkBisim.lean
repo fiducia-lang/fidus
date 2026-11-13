@@ -70,23 +70,22 @@ theorem ParkTr.of_globalTr (hwf : WellFormed prog) (hasync : prog.asyncOnly)
     ∃ m₁ m', (m₁ = m ∨ ParkTr prog env m .τ m₁) ∧ ParkTr prog env m₁ (.vis α) m' ∧
       m'.gs = gs' ∧ ParkInv prog m' ∧ NoLostWakeup prog m' ∧ ∀ q, m'.waiting q = none := by
   obtain ⟨p, l, sp', rfl, rfl, hl⟩ := h.ileave_of_asyncOnly hasync
-  have hpw := hinv.parkWf hwf
   by_cases hawake : m.awake p = true
   · have htr := ParkTr.ileave hawake (ParkState.free_of_waiting_none hnw p) hl
-    exact ⟨m, _, .inl rfl, htr, rfl, htr.parkInv hwf hinv, htr.noLostWakeup hpw inv,
+    exact ⟨m, _, .inl rfl, htr, rfl, htr.parkInv hwf hinv, htr.noLostWakeup hwf hinv inv,
       htr.waiting_none hasync hnw⟩
   · have hpark : m.awake p = false := by simpa using hawake
     have hcan : ¬ m.gs.quiet prog p := fun hq =>
       hq (canStep_of_localTr hl (hinv.guarded hwf p))
     obtain ⟨m₁, hwake, hawake₁, hgs₁⟩ := inv.wake (env := env) hpark hcan
     have hinv₁ : ParkInv prog m₁ := hwake.parkInv hwf hinv
-    have inv₁ := hwake.noLostWakeup hpw inv
+    have inv₁ := hwake.noLostWakeup hwf hinv inv
     have hnw₁ := hwake.waiting_none hasync hnw
     have htr := ParkTr.ileave hawake₁ (ParkState.free_of_waiting_none hnw₁ p)
       (show LocalTr env prog.capacity (m₁.gs.invocationState prog p) l sp' by rw [hgs₁]; exact hl)
     exact ⟨m₁, _, .inr hwake, htr,
       by show (m₁.gs.setLocalFrom p sp').settle prog = _; rw [hgs₁],
-      htr.parkInv hwf hinv₁, htr.noLostWakeup (hinv₁.parkWf hwf) inv₁,
+      htr.parkInv hwf hinv₁, htr.noLostWakeup hwf hinv₁ inv₁,
       htr.waiting_none hasync hnw₁⟩
 
 -- ───────────────────────────────────────────────────────────────────
@@ -110,7 +109,7 @@ theorem park_isWeakBisimulation (hwf : WellFormed prog) (hasync : prog.asyncOnly
     intro m' htr
     have htr' : ParkTr prog env m μ m' := htr
     have hrel : ParkInv prog m' ∧ NoLostWakeup prog m' ∧ ∀ q, m'.waiting q = none :=
-      ⟨htr'.parkInv hwf hinv, htr'.noLostWakeup (hinv.parkWf hwf) inv,
+      ⟨htr'.parkInv hwf hinv, htr'.noLostWakeup hwf hinv inv,
         htr'.waiting_none hasync hnw⟩
     rcases htr'.forget with ⟨α, rfl, hglobal⟩ | ⟨rfl, hgs⟩
     · exact ⟨m'.gs, LTS.STr.single hglobal, rfl, hrel⟩

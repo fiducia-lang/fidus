@@ -1,6 +1,7 @@
 module
 
-public import CoreFi.Microkit.ParkWf
+public import CoreFi.Microkit.Scheduler
+public import CoreFi.Metatheory.DeadlockFree
 
 /-!
 # The park is sound: no wake-up is lost
@@ -11,9 +12,15 @@ waits on.
 
 * `NoLostWakeup.boot`: it holds after the boot (`ParkState.boot`), where a
   value a constructor sent has notified its receiver.
-* `ParkTr.noLostWakeup`: every step keeps it, given `ParkWf` (along a run:
-  `park_run`, `ParkInv.lean`).
 * `NoLostWakeup.wake`: so a parked PD that can step can be woken.
+* Every step keeps it, given the park's invariant: `ParkTr.noLostWakeup`, in
+  `ParkInv.lean`, with `park_run` along a run.
+
+Why a step keeps it. A parked PD is in its event loop, in a fresh run of its
+body (HandlerLoop), which is receive-headed. So it can step exactly when a
+head receive has a value (`value_of_skip`), what it waits on is fixed
+(`waits_skip_iff`), and it waits only on channels it is the receiver of
+(`waits_receiver`). Neither the store nor another buffer has a say.
 -/
 
 @[expose] public section
@@ -26,6 +33,91 @@ open Cslib
 -- What a PD's enabledness reads
 -- ───────────────────────────────────────────────────────────────────
 
+-- ───────────────────────────────────────────────────────────────────
+-- A PD in its event loop: what it waits on, and what enables it
+-- ───────────────────────────────────────────────────────────────────
+
+/-- **A declared PD waits only on channels it is the receiver of**, in a
+    well-formed system (the bound on its channels, `MentionsBounded`). -/
+theorem waits_receiver {prog : Program} {gs : GlobalState} {p : PDId} {c : ChanId}
+    (hwf : WellFormed prog) (hdf : DFInv prog gs) (hp : p ∈ prog.pds)
+    (hw : gs.waits prog p c) : ∃ ch, prog.channels.lookup c = some ch ∧ ch.receiver = p :=
+  (hdf.invocation_mentionsBounded hwf hp).2 c (waitsOn_mentionsRecv _ c hw)
+
+/-- A receive-headed term that can step has a value on a channel it waits
+    on. -/
+theorem recvHeaded_value {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
+    ∀ ρ : Proc, recvHeaded ρ → canStep N σ γ ρ → ∃ c, waitsOn N σ γ ρ c ∧ hasValue γ c
+  | .evtPfx (.recv c _) _, _, hc => ⟨c, rfl, hc⟩
+  | .extChoice ρ₁ ρ₂, hr, hc => by
+      rcases hc with hc | hc
+      · obtain ⟨c, hw, hv⟩ := recvHeaded_value ρ₁ hr.1 hc
+        exact ⟨c, Or.inl hw, hv⟩
+      · obtain ⟨c, hw, hv⟩ := recvHeaded_value ρ₂ hr.2 hc
+        exact ⟨c, Or.inr hw, hv⟩
+  | .seq ρ₁ ρ₂, hr, hc => by
+      rcases hc with hc | ⟨ht, -⟩
+      · obtain ⟨c, hw, hv⟩ := recvHeaded_value ρ₁ hr hc
+        exact ⟨c, Or.inl hw, hv⟩
+      · exact absurd ht (recvHeaded_not_terminated ρ₁ hr)
+  | .mu _ ρ, hr, hc => recvHeaded_value ρ hr hc
+  | .skip, hr, _ | .div, hr, _ | .rvar _, hr, _ => hr.elim
+  | .evtPfx (.comp _ _) _, hr, _ => hr.elim
+  | .evtPfx (.send _ _) _, hr, _ => hr.elim
+  | .guard _ _, hr, _ => hr.elim
+
+/-- What a receive-headed term waits on does not depend on the store or the
+    buffers: its head receives are unguarded. -/
+theorem recvHeaded_waitsOn_iff {N : ChanId → ℕ} {σ σ' : LocalStore} {γ γ' : ChanView} :
+    ∀ ρ : Proc, recvHeaded ρ → ∀ c, waitsOn N σ γ ρ c ↔ waitsOn N σ' γ' ρ c
+  | .evtPfx (.recv _ _) _, _, _ => Iff.rfl
+  | .extChoice ρ₁ ρ₂, hr, c =>
+      or_congr (recvHeaded_waitsOn_iff ρ₁ hr.1 c) (recvHeaded_waitsOn_iff ρ₂ hr.2 c)
+  | .seq ρ₁ ρ₂, hr, c => by
+      constructor
+      · rintro (hw | ⟨ht, -⟩)
+        · exact Or.inl ((recvHeaded_waitsOn_iff ρ₁ hr c).mp hw)
+        · exact absurd ht (recvHeaded_not_terminated ρ₁ hr)
+      · rintro (hw | ⟨ht, -⟩)
+        · exact Or.inl ((recvHeaded_waitsOn_iff ρ₁ hr c).mpr hw)
+        · exact absurd ht (recvHeaded_not_terminated ρ₁ hr)
+  | .mu _ ρ, hr, c => recvHeaded_waitsOn_iff ρ hr c
+  | .skip, hr, _ | .div, hr, _ | .rvar _, hr, _ => hr.elim
+  | .evtPfx (.comp _ _) _, hr, _ => hr.elim
+  | .evtPfx (.send _ _) _, hr, _ => hr.elim
+  | .guard _ _, hr, _ => hr.elim
+
+/-- In its event loop, at a receive-headed body, a PD that can step has a
+    value on a channel it waits on. -/
+theorem value_of_skip {prog : Program} {gs : GlobalState} {p : PDId}
+    (hproc : gs.proc p = .skip) (hbody : recvHeaded (bodyOf prog p))
+    (hcan : ¬ gs.quiet prog p) : ∃ c, gs.waits prog p c ∧ hasValue gs.chan c := by
+  unfold GlobalState.quiet GlobalState.waits at *
+  rw [GlobalState.invocation_of_skip hproc] at hcan ⊢
+  exact recvHeaded_value _ hbody (not_not.mp hcan)
+
+/-- The same of any PD of a well-formed program: an undeclared PD's body is
+    `Skip`, which cannot step. -/
+theorem value_of_skip_wf {prog : Program} (hwf : WellFormed prog) {gs : GlobalState} {p : PDId}
+    (hproc : gs.proc p = .skip) (hcan : ¬ gs.quiet prog p) :
+    ∃ c, gs.waits prog p c ∧ hasValue gs.chan c := by
+  rcases hwf.bodyOf_cases p with hb | hb
+  · exact value_of_skip hproc hb hcan
+  · exact absurd (by
+      show ¬ canStep _ _ _ (gs.invocation prog p)
+      rw [GlobalState.invocation_of_skip hproc, hb]; exact id) hcan
+
+/-- In its event loop, a PD waits on the same channels, whatever the store
+    and the buffers: its body's head receives are unguarded. -/
+theorem waits_skip_iff {prog : Program} (hwf : WellFormed prog) {gs gs' : GlobalState} {p : PDId} {c : ChanId}
+    (h : gs.proc p = .skip) (h' : gs'.proc p = .skip) :
+    gs'.waits prog p c ↔ gs.waits prog p c := by
+  unfold GlobalState.waits
+  rw [GlobalState.invocation_of_skip h, GlobalState.invocation_of_skip h']
+  rcases hwf.bodyOf_cases p with hb | hb
+  · exact recvHeaded_waitsOn_iff _ hb c
+  · rw [hb]; exact Iff.rfl
+
 /-- A PD in its event loop is quiet, and waits on a channel, by its store and
     the buffers alone. -/
 theorem GlobalState.quiet_waits_congr {prog : Program} {gs gs' : GlobalState} {p : PDId}
@@ -35,17 +127,6 @@ theorem GlobalState.quiet_waits_congr {prog : Program} {gs gs' : GlobalState} {p
   unfold GlobalState.quiet GlobalState.waits
   rw [GlobalState.invocation_of_skip h, GlobalState.invocation_of_skip h', hs, hc]
   exact ⟨Iff.rfl, fun _ => Iff.rfl⟩
-
-/-- Another PD's step leaves a PD in its event loop there, with its store;
-    `quiet` and `waits` then read the step's buffers. -/
-theorem GlobalState.step_ne_congr {prog : Program} (gs : GlobalState) {p p₀ : PDId}
-    (sp' : LocalState) (hne : p ≠ p₀) (hskip : gs.proc p = .skip) :
-    (((gs.setLocalFrom p₀ sp').settle prog).quiet prog p ↔ (gs.withChan sp'.view).quiet prog p) ∧
-      ∀ c, ((gs.setLocalFrom p₀ sp').settle prog).waits prog p c ↔
-        (gs.withChan sp'.view).waits prog p c :=
-  GlobalState.quiet_waits_congr (gs := gs.withChan sp'.view) hskip
-    (GlobalState.settle_proc_of_skip (by rw [gs.setLocalFrom_proc_ne sp' hne]; exact hskip))
-    (by simp [GlobalState.setLocalFrom, GlobalState.withChan, hne]) rfl
 
 -- ───────────────────────────────────────────────────────────────────
 -- No lost wake-up
@@ -83,74 +164,5 @@ theorem NoLostWakeup.boot {prog : Program} {gs₀ : GlobalState}
   · obtain ⟨c, hw, hv⟩ := hvalue p hq
     obtain ⟨ch, hch, hr⟩ := hrecv p c hw
     exact .inl ⟨c, ch, chanReady_iff.mpr hv, hch, hr⟩
-
-/-- **Every step keeps the invariant.** -/
-theorem ParkTr.noLostWakeup {prog : Program} {env : FnEnv} {m m' : ParkState} {μ : ParkLabel}
-    (h : ParkTr prog env m μ m') (hwf : ParkWf prog m) (inv : NoLostWakeup prog m) :
-    NoLostWakeup prog m' := by
-  cases h with
-  | @ileave p₀ l sp' hawake _ hstep =>
-    intro p hp
-    have hp' : m.awake p = false := hp
-    have hne : p ≠ p₀ := by rintro rfl; rw [hawake] at hp'; cases hp'
-    rcases inv p hp' with ⟨c, ch, hpend, hch, hrecv⟩ | ⟨hquiet, hsig⟩
-    · exact .inl ⟨c, ch, by simp [pendAfter, hpend], hch, hrecv⟩
-    · obtain ⟨hen, hkeep⟩ := hwf.stable p hp' sp'.view hquiet
-      by_cases hq' : (m.gs.withChan sp'.view).quiet prog p
-      · -- Still quiet: it waits on nothing new, and no request of its was taken.
-        obtain ⟨hqiff, hwiff⟩ := m.gs.step_ne_congr (prog := prog) sp' hne (hwf.ended p hp')
-        refine .inr ⟨hqiff.mpr hq', fun c hc => ?_⟩
-        have hc' := (hwiff c).mp hc
-        have hin : sendsIn prog.capacity m.gs.chan l.base ≠ some c := fun hin =>
-          hq' (canStep_of_waitsOn _ c hc' (localTr_sendsIn_hasValue hstep hin))
-        simp [signalledAfter, hsig c (hkeep hq' c hc'), hin]
-      · -- Enabled: by a value on a channel it waits on, and that send notified.
-        obtain ⟨c, hc, hno, hyes⟩ := hen hq'
-        obtain ⟨ch, hch, hrecv⟩ := hwf.receives p c hp' hc
-        have hin : sendsIn prog.capacity m.gs.chan l.base = some c := localTr_fills hstep hno hyes
-        exact .inl ⟨c, ch, by simp [pendAfter, hin, hsig c hc], hch, hrecv⟩
-  | @gSync c₀ ch₀ v ss' sr' hch hkind hΓ hne hready hawake hfree hidle hs hr =>
-    -- The receiver is woken and the sender is awake; every other PD keeps its
-    -- process and store, and the buffers stay as they are.
-    intro p hp
-    have hpr : p ≠ ch₀.receiver := by rintro rfl; simp at hp
-    have hp' : m.awake p = false := by simpa [Function.update_of_ne hpr] using hp
-    have hps : p ≠ ch₀.sender := by rintro rfl; rw [hawake] at hp'; cases hp'
-    have hskip := hwf.ended p hp'
-    have hcongr := GlobalState.quiet_waits_congr (prog := prog)
-      (gs' := ((m.gs.setLocalFrom ch₀.sender ss').setLocalFrom ch₀.receiver sr').settle prog)
-      hskip
-      (GlobalState.settle_proc_of_skip (by
-        rw [GlobalState.setLocalFrom_proc_ne _ sr' hpr, m.gs.setLocalFrom_proc_ne ss' hps]
-        exact hskip))
-      (by simp [GlobalState.setLocalFrom, hpr, hps])
-      (show sr'.view = m.gs.chan from hr.view_eq)
-    rcases inv p hp' with hpend | ⟨hq, hsig⟩
-    · exact .inl hpend
-    · exact .inr ⟨hcongr.1.mpr hq, fun c hc => hsig c ((hcongr.2 c).mp hc)⟩
-  | @park p₀ signalled' hawake _ _ hquiet hreq hkeep =>
-    intro p hp
-    by_cases hpp : p = p₀
-    · subst hpp
-      exact .inr ⟨hquiet, hreq⟩
-    · have hp' : m.awake p = false := by simpa [Function.update_of_ne hpp] using hp
-      rcases inv p hp' with hpend | ⟨hq, hsig⟩
-      · exact .inl hpend
-      · refine .inr ⟨hq, fun c hc => ?_⟩
-        by_cases hc₀ : m.gs.waits prog p₀ c
-        · exact hreq c hc₀
-        · exact (hkeep c hc₀).trans (hsig c hc)
-  | @wake p₀ c₀ ch₀ hawake hpend hch hrecv =>
-    intro p hp
-    have hpp : p ≠ p₀ := by rintro rfl; simp at hp
-    have hp' : m.awake p = false := by simpa [Function.update_of_ne hpp] using hp
-    rcases inv p hp' with ⟨c, ch, hpc, hchc, hrc⟩ | hright
-    · have hcc : c ≠ c₀ := by
-        rintro rfl
-        obtain rfl := Option.some.inj (hch.symm.trans hchc)
-        exact hpp (hrc.symm.trans hrecv)
-      exact .inl ⟨c, ch, by simpa [Function.update_of_ne hcc] using hpc, hchc, hrc⟩
-    · exact .inr hright
-  | reply => exact inv
 
 end CoreFi

@@ -30,7 +30,7 @@ the same argument no well-formed term both has terminated and can step
 
 At a reachable configuration a declared PD's invocation — its residual, or
 the fresh body when the PD is in its event loop (`GlobalState.invocation`) —
-satisfies `LocalWf` (`DetInv.invocation`, `Metatheory/SyncDeterminismWf.lean`),
+satisfies `LocalWf` (`DFInv.invocation_localWf`, `Metatheory/DeadlockFree.lean`),
 so `local_det_wf` applies to it directly.
 -/
 
