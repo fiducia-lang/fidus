@@ -373,10 +373,10 @@ theorem no_lost_wakeup {s : Ends α} (inv : Signalling s) (hrequested : s.ghost.
 /-- Both invariants hold along every run. -/
 theorem run_invariants {N : ℕ} (hN : 0 < N) {s₀ s : Ends α} {μs : List (Op α)}
     (h : (endsLTS α N).MTr s₀ μs s) (trk : Tracks N s₀) (sig : Signalling s₀) :
-    Tracks N s ∧ Signalling s := by
-  induction h with
-  | refl => exact ⟨trk, sig⟩
-  | stepL hstep _ ih => exact ih (EndsTr.tracks hN hstep trk) (EndsTr.signalling hN hstep trk sig)
+    Tracks N s ∧ Signalling s :=
+  LTS.mtrInv_of_trInv (lts := endsLTS α N) (p := fun s => Tracks N s ∧ Signalling s)
+    (fun _ _ _ htr h => ⟨EndsTr.tracks hN htr h.1, EndsTr.signalling hN htr h.1 h.2⟩)
+    _ _ _ h ⟨trk, sig⟩
 
 /-- The indices track the counters in every state reached from a zeroed ring. -/
 theorem reachable_tracks {N : ℕ} (hN : 0 < N) {slots : ℕ → α} {s : Ends α}

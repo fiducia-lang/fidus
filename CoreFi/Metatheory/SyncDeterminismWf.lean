@@ -31,52 +31,42 @@ section Offers
 -- An offer of a choice is an offer of one of its branches
 -- ───────────────────────────────────────────────────────────────────
 
-/-- A send offer of a term is a send offer of one of its collected branches
-    whose guard holds. -/
-theorem sendOffer_branch :
-    ∀ {ρ : Proc} {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val} {s' : LocalState},
-      SendOffer env N ⟨ρ, σ, γ⟩ c v s' →
-      ∃ pr ∈ branchesOf ρ, pr.1.eval σ γ = true ∧ SendOffer env N ⟨pr.2, σ, γ⟩ c v s'
-  | .guard b ρ, _, _, _, _, _, h => by
+/-- An offer of a term is an offer of one of its collected branches whose
+    guard holds. -/
+theorem EvtOffer.branch {fire : Evt → LocalStore → ChanView → LocalStore → Prop} :
+    ∀ {ρ : Proc} {σ : LocalStore} {γ : ChanView} {s' : LocalState},
+      EvtOffer N fire ⟨ρ, σ, γ⟩ s' →
+      ∃ pr ∈ branchesOf ρ, pr.1.eval σ γ = true ∧ EvtOffer N fire ⟨pr.2, σ, γ⟩ s'
+  | .guard b ρ, _, _, _, h => by
       cases h with
       | guardT hbt hoff =>
-          obtain ⟨pr, hpr, hg, hoff'⟩ := sendOffer_branch hoff
+          obtain ⟨pr, hpr, hg, hoff'⟩ := EvtOffer.branch hoff
           exact ⟨(.and b pr.1, pr.2), List.mem_map.mpr ⟨pr, hpr, rfl⟩,
             by simp [BExpr.eval, hbt, hg], hoff'⟩
-  | .extChoice ρ₁ ρ₂, _, _, _, _, _, h => by
+  | .extChoice ρ₁ ρ₂, _, _, _, h => by
       cases h with
       | extL hoff =>
-          obtain ⟨pr, hpr, hrest⟩ := sendOffer_branch hoff
+          obtain ⟨pr, hpr, hrest⟩ := EvtOffer.branch hoff
           exact ⟨pr, List.mem_append_left _ hpr, hrest⟩
       | extR hoff =>
-          obtain ⟨pr, hpr, hrest⟩ := sendOffer_branch hoff
+          obtain ⟨pr, hpr, hrest⟩ := EvtOffer.branch hoff
           exact ⟨pr, List.mem_append_right _ hpr, hrest⟩
-  | .skip, _, _, _, _, _, h | .div, _, _, _, _, _, h | .rvar _, _, _, _, _, _, h
-  | .evtPfx _ _, _, _, _, _, _, h | .seq _ _, _, _, _, _, _, h | .mu _ _, _, _, _, _, _, h =>
+  | .skip, _, _, _, h | .div, _, _, _, h | .rvar _, _, _, _, h
+  | .evtPfx _ _, _, _, _, h | .seq _ _, _, _, _, h | .mu _ _, _, _, _, h =>
       ⟨_, List.mem_singleton_self _, rfl, h⟩
 
-/-- Receive-offer analogue of `sendOffer_branch`. -/
-theorem recvOffer_branch :
-    ∀ {ρ : Proc} {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val} {s' : LocalState},
-      RecvOffer env N ⟨ρ, σ, γ⟩ c v s' →
-      ∃ pr ∈ branchesOf ρ, pr.1.eval σ γ = true ∧ RecvOffer env N ⟨pr.2, σ, γ⟩ c v s'
-  | .guard b ρ, _, _, _, _, _, h => by
-      cases h with
-      | guardT hbt hoff =>
-          obtain ⟨pr, hpr, hg, hoff'⟩ := recvOffer_branch hoff
-          exact ⟨(.and b pr.1, pr.2), List.mem_map.mpr ⟨pr, hpr, rfl⟩,
-            by simp [BExpr.eval, hbt, hg], hoff'⟩
-  | .extChoice ρ₁ ρ₂, _, _, _, _, _, h => by
-      cases h with
-      | extL hoff =>
-          obtain ⟨pr, hpr, hrest⟩ := recvOffer_branch hoff
-          exact ⟨pr, List.mem_append_left _ hpr, hrest⟩
-      | extR hoff =>
-          obtain ⟨pr, hpr, hrest⟩ := recvOffer_branch hoff
-          exact ⟨pr, List.mem_append_right _ hpr, hrest⟩
-  | .skip, _, _, _, _, _, h | .div, _, _, _, _, _, h | .rvar _, _, _, _, _, _, h
-  | .evtPfx _ _, _, _, _, _, _, h | .seq _ _, _, _, _, _, _, h | .mu _ _, _, _, _, _, _, h =>
-      ⟨_, List.mem_singleton_self _, rfl, h⟩
+/-- A send offer of a term is a send offer of one of its collected branches
+    whose guard holds. -/
+theorem sendOffer_branch {ρ : Proc} {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val}
+    {s' : LocalState} (h : SendOffer env N ⟨ρ, σ, γ⟩ c v s') :
+    ∃ pr ∈ branchesOf ρ, pr.1.eval σ γ = true ∧ SendOffer env N ⟨pr.2, σ, γ⟩ c v s' :=
+  let ⟨pr, hpr, hg, ho⟩ := h.toEvtOffer.branch; ⟨pr, hpr, hg, ho.toSendOffer⟩
+
+/-- A receive offer likewise. -/
+theorem recvOffer_branch {ρ : Proc} {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val}
+    {s' : LocalState} (h : RecvOffer env N ⟨ρ, σ, γ⟩ c v s') :
+    ∃ pr ∈ branchesOf ρ, pr.1.eval σ γ = true ∧ RecvOffer env N ⟨pr.2, σ, γ⟩ c v s' :=
+  let ⟨pr, hpr, hg, ho⟩ := h.toEvtOffer.branch; ⟨pr, hpr, hg, ho.toRecvOffer⟩
 
 /-- A term that begins with a receive offers no send. -/
 theorem sendOffer_of_recv_head :
@@ -107,10 +97,10 @@ theorem recvOffer_of_recv_head :
 -- Terminated terms offer nothing
 -- ───────────────────────────────────────────────────────────────────
 
-/-- A terminated well-formed term makes no send offer (offer analogue of
+/-- A terminated well-formed term makes no offer (offer analogue of
     `terminated_no_localTr`). -/
-theorem terminated_no_sendOffer {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (h : SendOffer env N s c v s') :
+theorem EvtOffer.not_terminated {fire : Evt → LocalStore → ChanView → LocalStore → Prop}
+    {s s' : LocalState} (h : EvtOffer N fire s s') :
     s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
     ApartAt s.store s.view s.proc → terminated N s.store s.view s.proc → False := by
   induction h with
@@ -120,57 +110,39 @@ theorem terminated_no_sendOffer {s : LocalState} {c : ChanId} {v : Val} {s' : Lo
       intro hc hg hm hw ht
       rcases ht with ht | ht
       · exact ih hc.1 hg.1 hm.1 hw.left ht
-      · obtain ⟨p, hp, hgp, hop⟩ := sendOffer_branch hoff
+      · obtain ⟨p, hp, hgp, hop⟩ := EvtOffer.branch hoff
         obtain ⟨q, hq, hgq, htq⟩ := terminated_branch ht
         obtain ⟨-, d, -, -, hd⟩ := (hw.cross hp hq).recv_of_eval hgp hgq
         exact not_terminated_of_recv_head hd htq
   | extR hoff ih =>
       intro hc hg hm hw ht
       rcases ht with ht | ht
-      · obtain ⟨p, hp, hgp, hop⟩ := sendOffer_branch hoff
+      · obtain ⟨p, hp, hgp, hop⟩ := EvtOffer.branch hoff
         obtain ⟨q, hq, hgq, htq⟩ := terminated_branch ht
         obtain ⟨-, d, -, -, hd⟩ := (hw.cross hq hp).symm.recv_of_eval hgp hgq
         exact not_terminated_of_recv_head hd htq
       · exact ih hc.2 hg.2 hm.2 hw.right ht
   | seqStep _ ih => intro hc hg hm hw ht; exact ih hc.1 hg.1 hm.1 (Or.inl hw.seq.1) ht.1
   | seqTerm _ _ ih => intro hc hg hm hw ht; exact ih hc.2 hg.2 hm.2 (Or.inl hw.seq.2) ht.2
-  | @muUnfold x ρ _ _ _ _ _ _ ih =>
+  | @muUnfold x ρ _ _ _ _ ih =>
       intro hc hg hm hw ht
       exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
         (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw.mu hm ρ hm.2 hw.mu))
         (by rw [terminated_subst hg.1]; exact ht)
 
-/-- Receive-offer analogue of `terminated_no_sendOffer`. -/
+/-- A terminated well-formed term makes no send offer. -/
+theorem terminated_no_sendOffer {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (h : SendOffer env N s c v s') :
+    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
+    ApartAt s.store s.view s.proc → terminated N s.store s.view s.proc → False :=
+  h.toEvtOffer.not_terminated
+
+/-- Nor a receive offer. -/
 theorem terminated_no_recvOffer {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
     (h : RecvOffer env N s c v s') :
     s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    ApartAt s.store s.view s.proc → terminated N s.store s.view s.proc → False := by
-  induction h with
-  | here => intro _ _ _ _ ht; exact ht
-  | guardT hb _ ih => intro hc hg hm hw ht; exact ih hc hg hm (hw.guard hb) ht.2
-  | extL hoff ih =>
-      intro hc hg hm hw ht
-      rcases ht with ht | ht
-      · exact ih hc.1 hg.1 hm.1 hw.left ht
-      · obtain ⟨p, hp, hgp, hop⟩ := recvOffer_branch hoff
-        obtain ⟨q, hq, hgq, htq⟩ := terminated_branch ht
-        obtain ⟨-, d, -, -, hd⟩ := (hw.cross hp hq).recv_of_eval hgp hgq
-        exact not_terminated_of_recv_head hd htq
-  | extR hoff ih =>
-      intro hc hg hm hw ht
-      rcases ht with ht | ht
-      · obtain ⟨p, hp, hgp, hop⟩ := recvOffer_branch hoff
-        obtain ⟨q, hq, hgq, htq⟩ := terminated_branch ht
-        obtain ⟨-, d, -, -, hd⟩ := (hw.cross hq hp).symm.recv_of_eval hgp hgq
-        exact not_terminated_of_recv_head hd htq
-      · exact ih hc.2 hg.2 hm.2 hw.right ht
-  | seqStep _ ih => intro hc hg hm hw ht; exact ih hc.1 hg.1 hm.1 (Or.inl hw.seq.1) ht.1
-  | seqTerm _ _ ih => intro hc hg hm hw ht; exact ih hc.2 hg.2 hm.2 (Or.inl hw.seq.2) ht.2
-  | @muUnfold x ρ _ _ _ _ _ _ ih =>
-      intro hc hg hm hw ht
-      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw.mu hm ρ hm.2 hw.mu))
-        (by rw [terminated_subst hg.1]; exact ht)
+    ApartAt s.store s.view s.proc → terminated N s.store s.view s.proc → False :=
+  h.toEvtOffer.not_terminated
 
 -- ───────────────────────────────────────────────────────────────────
 -- Offer determinism
@@ -372,11 +344,7 @@ theorem detInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
 /-- `DetInv` holds at every reachable configuration. -/
 theorem detInv_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
     (hwf : WellFormed prog) (hinv₀ : DetInv prog gs₀)
-    (hreach : Reachable MicroKit prog env gs₀ gs) : DetInv prog gs := by
-  obtain ⟨μs, hsteps⟩ := hreach
-  revert hinv₀
-  induction hsteps with
-  | refl => exact id
-  | stepL hstep _ ih => exact fun h => ih (detInv_step hwf hstep h)
+    (hreach : Reachable MicroKit prog env gs₀ gs) : DetInv prog gs :=
+  Reachable.invariant (fun _ _ _ h => detInv_step hwf h) hreach hinv₀
 
 end CoreFi

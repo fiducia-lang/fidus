@@ -172,37 +172,20 @@ theorem tailRec_localTr {env : FnEnv} {N : ChanId → ℕ} :
 theorem hcap_localTr {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
     (h : LocalTr env N s l s') (hcap : ∀ c q, s.view.lookup c = some q → q.length ≤ N c) :
     ∀ c q, s'.view.lookup c = some q → q.length ≤ N c := by
-  induction h with
-  | divStep => exact hcap
-  | evtComp => exact hcap
-  | @evtSend c' ex _ σ γ q hq hlt =>
-    intro c q' hq'
+  intro c q hq
+  rcases localTr_view h with ⟨_, _, heq⟩ | ⟨c', v, q₀, _, hlk, ⟨hroom, hins⟩ | ⟨_, heq⟩⟩ |
+      ⟨c', v, q', _, hlk, hins⟩
+  · exact hcap c q (heq ▸ hq)
+  · rw [hins] at hq
     by_cases hc : c = c'
-    · subst hc
-      rw [Finmap.lookup_insert] at hq'
-      cases hq'
-      simp only [List.length_append, List.length_singleton]
-      omega
-    · rw [Finmap.lookup_insert_of_ne _ hc] at hq'
-      exact hcap c q' hq'
-  | evtLoss _ _ => exact hcap
-  | @evtRecv c' x _ σ γ v q₀ hq =>
-    intro c q' hq'
+    · subst hc; rw [Finmap.lookup_insert] at hq; cases hq; simp; omega
+    · exact hcap c q (by rwa [Finmap.lookup_insert_of_ne _ hc] at hq)
+  · exact hcap c q (heq ▸ hq)
+  · rw [hins] at hq
     by_cases hc : c = c'
-    · subst hc
-      rw [Finmap.lookup_insert] at hq'
-      cases hq'
-      have := hcap _ _ hq
-      simp only [List.length_cons] at this
-      omega
-    · rw [Finmap.lookup_insert_of_ne _ hc] at hq'
-      exact hcap c q' hq'
-  | guardT _ _ ih => exact ih hcap
-  | extL _ ih => exact ih hcap
-  | extR _ ih => exact ih hcap
-  | seqStep _ ih => exact ih hcap
-  | seqTerm _ _ ih => exact ih hcap
-  | muUnfold _ ih => exact ih hcap
+    · subst hc; rw [Finmap.lookup_insert] at hq; cases hq
+      have := hcap _ _ hlk; simp at this; omega
+    · exact hcap c q (by rwa [Finmap.lookup_insert_of_ne _ hc] at hq)
 
 /-- The bundle is preserved by a local step of a closed term. -/
 theorem FlattenWf.step {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}

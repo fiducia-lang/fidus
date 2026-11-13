@@ -164,10 +164,10 @@ theorem sendInv_boot (gs₀ : GlobalState) : SendInv prog (Machine.boot gs₀) :
 /-- **Along a run of the machine** both invariants hold. -/
 theorem machine_run_sendInv (hwf : WellFormed prog) {m₀ m : Machine} {μs : List ParkLabel}
     (hrun : (machineLTS prog env).MTr m₀ μs m) (h₀ : WInv prog m₀) (hs₀ : SendInv prog m₀) :
-    WInv prog m ∧ SendInv prog m := by
-  induction hrun with
-  | refl => exact ⟨h₀, hs₀⟩
-  | stepL htr _ ih => exact ih (MachineTr.winv hwf htr h₀) (MachineTr.sendInv htr hs₀)
+    WInv prog m ∧ SendInv prog m :=
+  LTS.mtrInv_of_trInv (lts := machineLTS prog env) (p := fun m => WInv prog m ∧ SendInv prog m)
+    (fun _ _ _ htr h => ⟨MachineTr.winv hwf htr h.1, MachineTr.sendInv htr h.2⟩) _ _ _ hrun
+    ⟨h₀, hs₀⟩
 
 -- ───────────────────────────────────────────────────────────────────
 -- The wake

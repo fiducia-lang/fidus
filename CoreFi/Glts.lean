@@ -140,6 +140,14 @@ def Reachable (π : Type) [HandlerLoop π] [Rendezvous π] (prog : Program) (env
     (gs₀ gs : GlobalState) : Prop :=
   ∃ μs, (globalLTS π prog env).MTr gs₀ μs gs
 
+/-- **What every step keeps holds at every reachable configuration** (cslib's
+    `LTS.mtrInv_of_trInv`): the one induction along a run. -/
+theorem Reachable.invariant {π : Type} [HandlerLoop π] [Rendezvous π] {prog : Program}
+    {env : FnEnv} {P : GlobalState → Prop} (hstep : (globalLTS π prog env).TrInv P)
+    {gs₀ gs : GlobalState} (hreach : Reachable π prog env gs₀ gs) (h₀ : P gs₀) : P gs :=
+  let ⟨_, h⟩ := hreach
+  LTS.mtrInv_of_trInv hstep _ _ _ h h₀
+
 /-- The lift reads the base event only. -/
 theorem liftLabel_congr {p : PDId} {l l' : LocalLabel} (h : l.base = l'.base) :
     liftLabel p l = liftLabel p l' := by

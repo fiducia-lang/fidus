@@ -68,12 +68,9 @@ theorem receives (hwf : WellFormed prog) (h : ParkInv prog m) {p : PDId} {c : Ch
 /-- **The invariant gives what the park asks.** -/
 theorem parkWf (hwf : WellFormed prog) (h : ParkInv prog m) : ParkWf prog m where
   ended := h.ended
-  stable p hpark := by
-    by_cases hp : p ∈ prog.pds
-    · obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
-      exact parkStable_of_skip (h.ended p hpark)
-        (by rw [bodyOf_eq hpd]; exact hwf.recvHeadedBodies p pd hpd)
-    · exact parkStable_of_skip_body (h.ended p hpark) (bodyOf_undeclared hp)
+  stable p hpark :=
+    (hwf.bodyOf_cases p).elim (parkStable_of_skip (h.ended p hpark))
+      (parkStable_of_skip_body (h.ended p hpark))
   receives _ _ _ hw := h.receives hwf hw
 
 /-- Every invocation has guarded recursion. -/
@@ -81,11 +78,23 @@ theorem guarded (hwf : WellFormed prog) (h : ParkInv prog m) (p : PDId) :
     (m.gs.invocation prog p).recGuarded := by
   by_cases hp : p ∈ prog.pds
   · have hk := h.df.invocation_localWf hwf hp
-    exact recGuarded_of_closed_allMuGuarded _ hk.1 hk.2.1
+    exact hk.recGuarded
   · rw [h.invocation_undeclared hp]
     trivial
 
 end ParkInv
+
+/-- The invariant reads the configuration, which PDs are parked, and the
+    waits. A state with the same configuration keeps it if its parked PDs
+    were parked or are in their event loop, and its waits were waits. -/
+theorem ParkInv.of_parked {prog : Program} {m m' : ParkState} (h : ParkInv prog m)
+    (hgs : m'.gs = m.gs)
+    (hpark : ∀ p, m'.awake p = false → m.awake p = false ∨ m.gs.proc p = .skip)
+    (hwait : ∀ p r, m'.waiting p = some r → m.waiting p = some r) : ParkInv prog m' := by
+  obtain ⟨gs', a', s', p', w'⟩ := m'
+  subst hgs
+  exact ⟨h.inv, h.df, h.settled, h.undeclared, fun p hp => (hpark p hp).elim (h.ended p) id,
+    fun p r hw => h.calls p r (hwait p r hw)⟩
 
 /-- **Every step of the machine keeps the invariant.** -/
 theorem ParkTr.parkInv {prog : Program} {env : FnEnv} {m m' : ParkState} {μ : ParkLabel}
@@ -133,19 +142,18 @@ theorem ParkTr.parkInv {prog : Program} {env : FnEnv} {m m' : ParkState} {μ : P
         exact ⟨c, ch, hch, hkind, rfl, rfl⟩
       · exact hinv.calls p r (by simpa [Function.update_of_ne hps] using hw)
   | @park p signalled' hawake hfree hskip hquiet hreq hkeep =>
-    refine ⟨hinv.inv, hinv.df, hinv.settled, hinv.undeclared, fun q hq => ?_, hinv.calls⟩
+    refine hinv.of_parked rfl (fun q hq => ?_) (fun _ _ h => h)
     by_cases hqp : q = p
-    · subst hqp
-      exact hskip
-    · exact hinv.ended q (by simpa [Function.update_of_ne hqp] using hq)
+    · exact .inr (hqp ▸ hskip)
+    · exact .inl (by simpa [Function.update_of_ne hqp] using hq)
   | @wake p c ch hawake hpend hch hrecv =>
-    refine ⟨hinv.inv, hinv.df, hinv.settled, hinv.undeclared, fun q hq => ?_, hinv.calls⟩
+    refine hinv.of_parked rfl (fun q hq => .inl ?_) (fun _ _ h => h)
     have hqp : q ≠ p := by rintro rfl; simp at hq
-    exact hinv.ended q (by simpa [Function.update_of_ne hqp] using hq)
+    simpa [Function.update_of_ne hqp] using hq
   | @reply p r hw hskip hr =>
-    refine ⟨hinv.inv, hinv.df, hinv.settled, hinv.undeclared, hinv.ended, fun q r' hq => ?_⟩
+    refine hinv.of_parked rfl (fun _ hq => .inl hq) (fun q r' hq => ?_)
     have hqp : q ≠ p := by rintro rfl; simp at hq
-    exact hinv.calls q r' (by simpa [Function.update_of_ne hqp] using hq)
+    simpa [Function.update_of_ne hqp] using hq
 
 /-- **The invariant holds after the boot.** -/
 theorem Boot.parkInv {prog : Program} {env : FnEnv} {gs₀ : GlobalState}
@@ -159,19 +167,9 @@ theorem Boot.parkInv {prog : Program} {env : FnEnv} {gs₀ : GlobalState}
     receive-headed body. -/
 theorem Boot.noLostWakeup {prog : Program} {env : FnEnv} {gs₀ : GlobalState}
     (hwf : WellFormed prog) (hboot : Boot prog env gs₀) :
-    NoLostWakeup prog (ParkState.boot gs₀) := by
-  have hinv := hboot.parkInv
-  have hskip : ∀ p, gs₀.proc p = .skip := fun p => hinv.ended p rfl
-  refine NoLostWakeup.boot (fun p hq => ?_) (fun p c hw => hinv.receives hwf hw)
-  by_cases hp : p ∈ prog.pds
-  · obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
-    exact value_of_skip (hskip p)
-      (by rw [bodyOf_eq hpd]; exact hwf.recvHeadedBodies p pd hpd) hq
-  · exfalso
-    apply hq
-    show ¬ canStep _ _ _ (gs₀.invocation prog p)
-    rw [GlobalState.invocation_of_skip (hskip p), bodyOf_undeclared hp]
-    exact id
+    NoLostWakeup prog (ParkState.boot gs₀) :=
+  NoLostWakeup.boot (fun p hq => value_of_skip_wf hwf (hboot.parkInv.ended p rfl) hq)
+    (fun _ _ hw => hboot.parkInv.receives hwf hw)
 
 /-- **Along a run of the machine** the invariant holds and no wake-up is
     lost. -/
@@ -179,11 +177,11 @@ theorem park_run {prog : Program} {env : FnEnv} (hwf : WellFormed prog)
     {m₀ m : ParkState} {μs : List ParkLabel}
     (hrun : (parkLTS prog env).MTr m₀ μs m)
     (h₀ : ParkInv prog m₀) (inv₀ : NoLostWakeup prog m₀) :
-    ParkInv prog m ∧ NoLostWakeup prog m := by
-  induction hrun with
-  | refl => exact ⟨h₀, inv₀⟩
-  | stepL htr _ ih =>
-    exact ih (htr.parkInv hwf h₀) (htr.noLostWakeup (h₀.parkWf hwf) inv₀)
+    ParkInv prog m ∧ NoLostWakeup prog m :=
+  LTS.mtrInv_of_trInv (lts := parkLTS prog env)
+    (p := fun m => ParkInv prog m ∧ NoLostWakeup prog m)
+    (fun _ _ _ htr h => ⟨htr.parkInv hwf h.1, htr.noLostWakeup (h.1.parkWf hwf) h.2⟩)
+    _ _ _ hrun ⟨h₀, inv₀⟩
 
 /-- A PD that waits on a channel is in its event loop: a run that waits is
     over. -/
@@ -201,12 +199,8 @@ theorem ParkInv.skip_of_waits {prog : Program} {m : ParkState} (h : ParkInv prog
     waits. -/
 theorem ParkInv.of_eq {prog : Program} {m₁ m₂ : ParkState} (h : ParkInv prog m₁)
     (hgs : m₂.gs = m₁.gs) (ha : m₂.awake = m₁.awake) (hw : m₂.waiting = m₁.waiting) :
-    ParkInv prog m₂ := by
-  obtain ⟨gs₁, a₁, s₁, p₁, w₁⟩ := m₁
-  obtain ⟨gs₂, a₂, s₂, p₂, w₂⟩ := m₂
-  simp only at hgs ha hw
-  subst hgs ha hw
-  exact ⟨h.inv, h.df, h.settled, h.undeclared, h.ended, h.calls⟩
+    ParkInv prog m₂ :=
+  h.of_parked hgs (fun _ hp => .inl (ha ▸ hp)) (fun _ _ h' => hw ▸ h')
 
 /-- In its event loop, a PD waits on the same channels, whatever the store
     and the buffers: its body's head receives are unguarded. -/
@@ -215,10 +209,8 @@ theorem waits_skip_iff {prog : Program} (hwf : WellFormed prog) {gs gs' : Global
     gs'.waits prog p c ↔ gs.waits prog p c := by
   unfold GlobalState.waits
   rw [GlobalState.invocation_of_skip h, GlobalState.invocation_of_skip h']
-  by_cases hp : p ∈ prog.pds
-  · obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
-    exact recvHeaded_waitsOn_iff _ (by rw [bodyOf_eq hpd]; exact hwf.recvHeadedBodies p pd hpd) c
-  · rw [bodyOf_undeclared hp]
-    exact Iff.rfl
+  rcases hwf.bodyOf_cases p with hb | hb
+  · exact recvHeaded_waitsOn_iff _ hb c
+  · rw [hb]; exact Iff.rfl
 
 end CoreFi

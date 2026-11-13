@@ -137,10 +137,9 @@ theorem empty_iff {N : ℕ} {q q' : List α} :
 
 /-- A run from a queue within `N` stays within `N`. -/
 theorem queue_bounded {N : ℕ} {q₀ q : List α} {μs : List (Op α)}
-    (h : (queueLTS α N).MTr q₀ μs q) (hq : q₀.length ≤ N) : q.length ≤ N := by
-  induction h with
-  | refl => exact hq
-  | stepL hstep _ ih => exact ih (QueueTr.length_le hstep hq)
+    (h : (queueLTS α N).MTr q₀ μs q) (hq : q₀.length ≤ N) : q.length ≤ N :=
+  LTS.mtrInv_of_trInv (lts := queueLTS α N) (p := fun q => q.length ≤ N)
+    (fun _ _ _ htr h => QueueTr.length_le htr h) _ _ _ h hq
 
 /-- The values a run's sends put in, in order. A lost send puts in none. -/
 def sent : List (Op α) → List α

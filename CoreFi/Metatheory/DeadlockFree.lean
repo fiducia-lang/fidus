@@ -261,7 +261,7 @@ theorem DFInv.invocation_localTr_of_canStep {prog : Program} {env : FnEnv} {gs :
     (hc : canStep prog.capacity (gs.store p) gs.chan (gs.invocation prog p)) :
     ∃ l s', LocalTr env prog.capacity (gs.invocationState prog p) l s' := by
   have hk := hdf.invocation_localWf hwf hp
-  exact localTr_of_canStep _ (recGuarded_of_closed_allMuGuarded _ hk.1 hk.2.1) hk.2.2.1 hc
+  exact localTr_of_canStep _ (hk.recGuarded) hk.2.2.1 hc
 
 /-- A quiet invocation waits on some channel — a ready receive-offer, or a
     ready send-offer on an entry-less (declared sync) channel: the trichotomy
@@ -278,7 +278,7 @@ theorem DFInv.invocation_waits {prog : Program} {gs : GlobalState}
       (∃ c, waitsOnSend prog.capacity (gs.store p) gs.chan (gs.invocation prog p) c ∧
         gs.chan.lookup c = none) := by
   have hk := hdf.invocation_localWf hwf hp
-  rcases blocked_trichotomy _ (recGuarded_of_closed_allMuGuarded _ hk.1 hk.2.1) hk.2.2.2 hsb
+  rcases blocked_trichotomy _ (hk.recGuarded) hk.2.2.2 hsb
       with hc | ht | ⟨c, hw⟩ | ⟨c, hw, hn⟩
   · exact absurd hc hnc
   · exact absurd ht (hwf.invocation_not_terminated hp hs)
@@ -302,7 +302,7 @@ theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
       LocalWf ((gs₁.settle prog).proc q) ∧ MentionsBounded prog q ((gs₁.settle prog).proc q) := by
     intro gs₁ q hq
     rcases GlobalState.settle_proc_cases prog gs₁ q with h | h <;> rw [h]
-    · exact ⟨⟨trivial, trivial, trivial, trivial⟩, fun _ h => h.elim, fun _ h => h.elim⟩
+    · exact ⟨localWf_skip, fun _ h => h.elim, fun _ h => h.elim⟩
     · exact hq
   cases h with
   | @ileave p₀ l sp' gs hloc =>
@@ -350,12 +350,8 @@ theorem dfInv_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState
 /-- `DFInv` holds at every reachable configuration. -/
 theorem dfInv_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
     (hwf : WellFormed prog) (hdf₀ : DFInv prog gs₀)
-    (hreach : Reachable MicroKit prog env gs₀ gs) : DFInv prog gs := by
-  obtain ⟨μs, hsteps⟩ := hreach
-  revert hdf₀
-  induction hsteps with
-  | refl => exact id
-  | stepL hstep _ ih => exact fun h => ih (dfInv_step hwf hstep h)
+    (hreach : Reachable MicroKit prog env gs₀ gs) : DFInv prog gs :=
+  Reachable.invariant (fun _ _ _ h => dfInv_step hwf h) hreach hdf₀
 
 /-- Initially every PD is in its event loop. -/
 theorem settled_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) :
@@ -372,12 +368,8 @@ theorem settled_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState} {α :
 /-- No run that is over is left, at every reachable configuration. -/
 theorem settled_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
     (hset₀ : Settled prog gs₀) (hreach : Reachable MicroKit prog env gs₀ gs) :
-    Settled prog gs := by
-  obtain ⟨μs, hsteps⟩ := hreach
-  revert hset₀
-  induction hsteps with
-  | refl => exact id
-  | stepL hstep _ ih => exact fun _ => ih (settled_step hstep)
+    Settled prog gs :=
+  Reachable.invariant (fun _ _ _ h _ => settled_step h) hreach hset₀
 
 -- ───────────────────────────────────────────────────────────────────
 -- Finite acyclic relations have sinks
@@ -471,13 +463,7 @@ theorem send_bound {prog : Program} {gs : GlobalState}
   intro c hc
   obtain ⟨ch, hch, -⟩ := huse c hc
   cases hkind : ch.kind with
-  | async =>
-      left
-      have hasync : c ∈ prog.asyncChans := Program.mem_asyncChans_of_lookup hch hkind
-      obtain ⟨qq, hq⟩ := Option.isSome_iff_exists.mp ((hinv.gamWf.1 c).mpr hasync)
-      refine ⟨qq, hq, ?_⟩
-      have := hinv.gamWf.2 c hasync
-      rwa [ChanState.qlen, hq, Option.getD_some] at this
+  | async => exact .inl (hinv.gamWf.buffer (Program.mem_asyncChans_of_lookup hch hkind))
   | sync => exact Or.inr (hinv.gamWf.lookup_none_of_sync hch hkind)
 
 /-- A send offer on a channel with no buffer entry is a call that is not
@@ -499,13 +485,36 @@ theorem DFInv.invocation_sends {prog : Program} {gs : GlobalState} (hwf : WellFo
       ∃ ch, prog.channels.lookup c = some ch ∧ ch.sender = p :=
   (hdf.invocation_mentionsBounded hwf hp).1
 
+/-- **A quiet PD depends on another, or waits on the environment.** It waits
+    on a receive with no message, whose sender it depends on unless that is
+    the environment, or on a send on a sync channel that is not taken, whose
+    receiver it depends on (`DFInv.invocation_waits`). -/
+theorem quiet_dependsOn {prog : Program} {gs : GlobalState} (hwf : WellFormed prog)
+    (hinv : Invariants prog prog.capacity gs) (hdf : DFInv prog gs) {p : PDId}
+    (hp : p ∈ prog.pds)
+    (hs : gs.proc p = .skip ∨ ¬ returned prog.capacity (gs.store p) gs.chan (gs.proc p))
+    (hq : ¬ canStep prog.capacity (gs.store p) gs.chan (gs.invocation prog p)) :
+    (∃ q ∈ prog.pds, dependsOn prog p q) ∨ ∃ c, WaitsOnEnv prog gs p c := by
+  rcases hdf.invocation_waits hwf hp hs hq (send_bound hinv (hdf.invocation_sends hwf hp))
+      with ⟨c, hw⟩ | ⟨c, hw, hn⟩
+  · -- A receive with no message: its sender, unless it is the environment.
+    obtain ⟨ch, hch, hrecv⟩ :=
+      (hdf.invocation_mentionsBounded hwf hp).2 c (waitsOn_mentionsRecv _ c hw)
+    by_cases hsnd : ch.sender ∈ prog.pds
+    · refine .inl ⟨ch.sender, hsnd, c, ?_, ?_⟩
+      · simp only [Program.chans]
+        exact Finmap.mem_keys.mpr (Finmap.mem_iff.mpr ⟨_, hch⟩)
+      · simp only [hch]
+        exact Or.inl ⟨waitsOn_async hwf hp hs hw hch, hrecv.symm, trivial⟩
+    · exact .inr ⟨c, hw, ⟨ch, hch, hsnd⟩, fun v q' hlk =>
+        hq (canStep_of_waitsOn _ c hw ⟨v, q', hlk⟩)⟩
+  · exact .inl (dependsOn_of_waitsOnSend hwf hinv (hdf.invocation_sends hwf hp) hw hn)
+
 /-- **Core of thm:deadlock-freedom, independent of the composition.** If no
     declared PD can step, then some PD is parked on an environment channel.
-    Every declared PD depends on another: it waits on a receive with no
-    message, whose sender it depends on, or on a send on a sync channel that
-    is not taken, whose receiver it depends on (`DFInv.invocation_waits`). If
-    no receive faces the environment these are `dependsOn` edges inside
-    `pds`, and a finite edge-total set has a cycle, against Wf2.
+    Every declared PD depends on another (`quiet_dependsOn`). If no receive
+    faces the environment these are `dependsOn` edges inside `pds`, and a
+    finite edge-total set has a cycle, against Wf2.
 
     `deadlock_freedom` discharges the hypothesis by lifting a local step to
     an `Ileave` step. -/
@@ -517,23 +526,9 @@ theorem waitsEnv_of_stuck {prog : Program} {gs : GlobalState}
     ∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog gs p c := by
   classical
   by_contra hno
-  have hedge : ∀ p ∈ prog.pds, ∃ q ∈ prog.pds, dependsOn prog p q := by
-    intro p hp
-    have hq := hquiet p hp
-    rcases hdf.invocation_waits hwf hp (hset p) hq (send_bound hinv (hdf.invocation_sends hwf hp))
-        with ⟨c, hw⟩ | ⟨c, hw, hn⟩
-    · -- A receive with no message: its sender, unless it is the environment.
-      obtain ⟨ch, hch, hrecv⟩ :=
-        (hdf.invocation_mentionsBounded hwf hp).2 c (waitsOn_mentionsRecv _ c hw)
-      by_cases hs : ch.sender ∈ prog.pds
-      · refine ⟨ch.sender, hs, c, ?_, ?_⟩
-        · simp only [Program.chans]
-          exact Finmap.mem_keys.mpr (Finmap.mem_iff.mpr ⟨_, hch⟩)
-        · simp only [hch]
-          exact Or.inl ⟨waitsOn_async hwf hp (hset p) hw hch, hrecv.symm, trivial⟩
-      · exact absurd ⟨p, hp, c, hw, ⟨ch, hch, hs⟩, fun v q' hlk =>
-          hq (canStep_of_waitsOn _ c hw ⟨v, q', hlk⟩)⟩ hno
-    · exact dependsOn_of_waitsOnSend hwf hinv (hdf.invocation_sends hwf hp) hw hn
+  have hedge : ∀ p ∈ prog.pds, ∃ q ∈ prog.pds, dependsOn prog p q := fun p hp =>
+    (quiet_dependsOn hwf hinv hdf hp (hset p) (hquiet p hp)).resolve_right
+      fun ⟨c, hc⟩ => hno ⟨p, hp, c, hc⟩
   obtain ⟨pstar, hpstar, hsink⟩ := dag_has_sink prog.pds hne hwf.wf2
   obtain ⟨q, hq, hdep⟩ := hedge pstar hpstar
   exact hsink q hq hdep
