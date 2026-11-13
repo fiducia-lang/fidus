@@ -377,10 +377,21 @@ example :
       [⟨0, none, some (.comp "a" []), 2⟩, ⟨2, none, some (.comp "b" []), 0⟩] := by
   decide
 
-/-- A diode body: a receive into a drain loop whose guarded branches
-    forward or drop, and exit when neither guard holds (fic's `default
-    Skip`, desugared). The guards read the store: whether a frame is held
-    (slot 1) and whether the way on is full (slot 2). -/
+/-- fic's diode (`demo/datadiode/dd.fi`): `o2d?f -> forward -> d2i!f`, the
+    frame received into slot 0 and sent on. A full `d2i` loses it. -/
+example :
+    let o2d : ChanId := ⟨0⟩
+    let d2i : ChanId := ⟨1⟩
+    (Proc.evtPfx (.recv o2d 0)
+      (.evtPfx (.comp "forward" []) (.evtPfx (.send d2i (.var 0)) .skip))).toCcfg.edges =
+      [⟨0, none, some (.recv o2d 0), 2⟩,
+       ⟨2, none, some (.comp "forward" []), 3⟩,
+       ⟨3, none, some (.send d2i (.var 0)), 1⟩] := by
+  decide
+
+/-- A receive into a loop whose guarded branches forward or drop, and exit
+    when neither guard holds (fic's `default Skip`, desugared). The guards
+    read the store: slots 1 and 2. -/
 example :
     let o2d : ChanId := ⟨0⟩
     let d2i : ChanId := ⟨1⟩
