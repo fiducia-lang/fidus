@@ -14,7 +14,7 @@ about `notified` and the channels are fields of `WellFormed`
 * `init` runs once at boot, before any notification, so it never receives;
   no PD is in `notified` to meet it, so it never synchronises; and it
   returns, so it is straight-line (`Proc.straight`): no recursion, no Ω.
-  The constructors define the initial configuration (MK-Init, `Scheduler.lean`).
+  The constructors define the initial configuration (Init, `Scheduler.lean`).
 * `notified` is the kernel's dispatch for a message: its body receives at
   its head and nowhere else (`recvAtHead`), so an invocation takes its
   message and runs to its end without waiting for another. The scheduler
@@ -28,11 +28,32 @@ about `notified` and the channels are fields of `WellFormed`
   else.
 * A channel whose sender is not a PD is the environment's, an interrupt;
   every receiver is a PD.
+
+The bodies of a PD's entry points are `initOf`, `bodyOf` (its `notified`) and
+`protectedOf`. `MicroKit` is the platform: the type that picks MicroKit's
+implementations of the glts's interfaces (`Platform.lean`).
 -/
 
 @[expose] public section
 
 namespace CoreFi
+
+/-- **MicroKit, as a platform.** It picks MicroKit's implementations of the
+    glts's interfaces: `HandlerLoop MicroKit` (`Scheduler.lean`) and
+    `Rendezvous MicroKit` (`PPCall.lean`). -/
+structure MicroKit : Type
+
+/-- The notified body of PD `p`, or `Skip` if undeclared. -/
+def bodyOf (prog : Program) (p : PDId) : Proc :=
+  (prog.orchestrations.lookup p).map (·.notifiedBody) |>.getD .skip
+
+/-- The protected body of PD `p`, or `Skip` if undeclared. -/
+def protectedOf (prog : Program) (p : PDId) : Proc :=
+  (prog.orchestrations.lookup p).map (·.protectedBody) |>.getD .skip
+
+/-- The constructor body of PD `p`, or `Skip` if undeclared. -/
+def initOf (prog : Program) (p : PDId) : Proc :=
+  (prog.orchestrations.lookup p).map (·.init) |>.getD .skip
 
 /-- Environment-sourced channel: its sender is not a declared PD. Interrupts
     arrive this way, and the environment may fire at any time. -/

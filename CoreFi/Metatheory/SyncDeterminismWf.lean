@@ -598,11 +598,10 @@ theorem WellFormed.protectedSyncFree {prog : Program} (hwf : WellFormed prog) {p
     SyncFree prog pd.protectedBody :=
   defaultHeads_mono (fun _ hl => localHead_syncFree hl) _ (hwf.protectedWf.defaultsLocal p pd hpd)
 
-/-- Every declared PD's residual, and the residual of every protected run,
-    satisfies the bundle and the sync clause. -/
+/-- Every declared PD's residual — of a `notified` run, or of a `protected`
+    run after a rendezvous — satisfies the bundle and the sync clause. -/
 structure DetInv (prog : Program) (gs : GlobalState) : Prop where
   procs : ∀ p ∈ prog.pds, LocalWf (gs.proc p) ∧ SyncFree prog (gs.proc p)
-  frames : ∀ p, ∀ f ∈ gs.calls p, LocalWf f.proc ∧ SyncFree prog f.proc
 
 /-- The bundle and the sync clause of a declared PD's invocation: the
     residual's, or the body's. -/
@@ -622,18 +621,19 @@ theorem WellFormed.protected_det {prog : Program} (hwf : WellFormed prog) {p : P
   rw [protectedOf_eq hpd]
   exact ⟨hwf.protectedLocalWf hpd, hwf.protectedSyncFree hpd⟩
 
-/-- `DetInv` holds at the initial configuration: every PD is parked at `Skip`,
-    and none is in a call. -/
+/-- `DetInv` holds at the initial configuration: every PD is in its event
+    loop, at `Skip`. -/
 theorem detInv_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) :
     DetInv prog (initGlobalState initStore Γ₀) :=
-  ⟨fun _ _ => ⟨localWf_skip, trivial⟩, fun _ _ hf => by simp [initGlobalState] at hf⟩
+  ⟨fun _ _ => ⟨localWf_skip, trivial⟩⟩
 
-/-- `DetInv` is preserved by every global transition: a residual that moves
-    is the target of a step, or of an offer, of a term that has the bundle
-    and the sync clause. -/
+/-- `DetInv` is preserved by every step of the glts on MicroKit: a residual
+    that moves is the target of a step, or of an offer, of a term that has
+    the bundle and the sync clause — the PD's invocation, or, for the
+    receiver of a rendezvous, its `protected` body. -/
 theorem detInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} (hwf : WellFormed prog)
-    (h : GlobalTr prog env gs α gs') (hinv : DetInv prog gs) : DetInv prog gs' := by
+    (h : GlobalTr MicroKit prog env gs α gs') (hinv : DetInv prog gs) : DetInv prog gs' := by
   -- Settling leaves a residual as it is or resets it to `Skip`.
   have hsettle : ∀ (gs₁ : GlobalState) (q : PDId),
       LocalWf (gs₁.proc q) ∧ SyncFree prog (gs₁.proc q) →
@@ -643,60 +643,38 @@ theorem detInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     · exact ⟨localWf_skip, trivial⟩
     · exact hq
   cases h with
-  | @ileave p₀ l sp' gs hruns hloc =>
-    refine ⟨fun q hq => hsettle _ q ?_, fun q g hg => ?_⟩
-    · cases hc : gs.calls p₀ with
-      | cons f rest => rw [GlobalState.setRun_proc_of_cons hc]; exact hinv.procs q hq
-      | nil =>
-        rw [GlobalState.setRun_of_nil hc]
-        rw [GlobalState.runState_of_nil hc] at hloc
-        by_cases hqp : q = p₀
-        · subst hqp
-          obtain ⟨hk, hsf⟩ := hinv.invocation hwf hq
-          rw [GlobalState.setLocalFrom_proc_self]
-          exact ⟨localWf_step hloc hk,
-            defaultSyncFree_localTr hloc hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
-        · rw [gs.setLocalFrom_proc_ne sp' hqp]
-          exact hinv.procs q hq
-    · rcases GlobalState.mem_setRun_calls (GlobalState.mem_settle_calls hg) with
-        hg | ⟨f, rest, rfl, hc, rfl⟩
-      · exact hinv.frames q g hg
-      · rw [GlobalState.runState_of_cons hc] at hloc
-        obtain ⟨hk, hsf⟩ := hinv.frames q f (by rw [hc]; exact List.mem_cons_self)
-        exact ⟨localWf_step hloc hk,
-          defaultSyncFree_localTr hloc hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
-  | @gSync c ch v p₀ ss' sr' gs hch hkind hΓ hne hruns hsender hidle hs hr =>
-    refine ⟨fun q hq => hsettle _ q ?_, fun q g hg => ?_⟩
-    · show LocalWf ((gs.setRun p₀ ss').proc q) ∧ SyncFree prog ((gs.setRun p₀ ss').proc q)
-      cases hc : gs.calls p₀ with
-      | cons f rest => rw [GlobalState.setRun_proc_of_cons hc]; exact hinv.procs q hq
-      | nil =>
-        rw [GlobalState.setRun_of_nil hc]
-        rw [GlobalState.runState_of_nil hc] at hs
-        by_cases hqp : q = p₀
-        · subst hqp
-          obtain ⟨hk, hsf⟩ := hinv.invocation hwf hq
-          rw [GlobalState.setLocalFrom_proc_self]
-          exact ⟨localWf_sendOffer' hs hk,
-            defaultSyncFree_sendOffer hs hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
-        · rw [gs.setLocalFrom_proc_ne ss' hqp]
-          exact hinv.procs q hq
-    · rcases GlobalState.mem_enter_calls (GlobalState.mem_settle_calls hg) with hg | ⟨rfl, rfl⟩
-      · rcases GlobalState.mem_setRun_calls hg with hg | ⟨f, rest, rfl, hc, rfl⟩
-        · exact hinv.frames q g hg
-        · rw [GlobalState.runState_of_cons hc] at hs
-          obtain ⟨hk, hsf⟩ := hinv.frames q f (by rw [hc]; exact List.mem_cons_self)
-          exact ⟨localWf_sendOffer' hs hk,
-            defaultSyncFree_sendOffer hs hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
-      · -- The callee's frame: the target of its protected body's offer.
-        obtain ⟨hk, hsf⟩ := hwf.protected_det (hwf.chanEp c ch hch)
-        exact ⟨localWf_recvOffer' hr hk,
-          defaultSyncFree_recvOffer hr hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
+  | @ileave p₀ l sp' gs hloc =>
+    refine ⟨fun q hq => hsettle _ q ?_⟩
+    by_cases hqp : q = p₀
+    · subst hqp
+      obtain ⟨hk, hsf⟩ := hinv.invocation hwf hq
+      rw [GlobalState.setLocalFrom_proc_self]
+      exact ⟨localWf_step hloc hk,
+        defaultSyncFree_localTr hloc hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
+    · rw [gs.setLocalFrom_proc_ne sp' hqp]
+      exact hinv.procs q hq
+  | @gSync c ch v ss' sr' gs hch hkind hΓ hne hready hs hr =>
+    refine ⟨fun q hq => hsettle _ q ?_⟩
+    by_cases hqr : q = ch.receiver
+    · subst hqr
+      rw [GlobalState.setLocalFrom_proc_self]
+      obtain ⟨hk, hsf⟩ := hwf.protected_det hq
+      exact ⟨localWf_recvOffer' hr hk,
+        defaultSyncFree_recvOffer hr hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
+    · rw [GlobalState.setLocalFrom_proc_ne _ sr' hqr]
+      by_cases hqs : q = ch.sender
+      · subst hqs
+        obtain ⟨hk, hsf⟩ := hinv.invocation hwf hq
+        rw [GlobalState.setLocalFrom_proc_self]
+        exact ⟨localWf_sendOffer' hs hk,
+          defaultSyncFree_sendOffer hs hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
+      · rw [gs.setLocalFrom_proc_ne ss' hqs]
+        exact hinv.procs q hq
 
 /-- `DetInv` holds at every reachable configuration. -/
 theorem detInv_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
     (hwf : WellFormed prog) (hinv₀ : DetInv prog gs₀)
-    (hreach : Reachable prog env gs₀ gs) : DetInv prog gs := by
+    (hreach : Reachable MicroKit prog env gs₀ gs) : DetInv prog gs := by
   obtain ⟨μs, hsteps⟩ := hreach
   revert hinv₀
   induction hsteps with

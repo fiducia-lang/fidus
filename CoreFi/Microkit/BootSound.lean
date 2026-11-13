@@ -4,15 +4,15 @@ public import CoreFi.Metatheory.DeadlockFree
 public import CoreFi.Metatheory.DeterminismGlobal
 
 /-!
-# The boot is sound: what is proved of MK-Init
+# The boot is sound: what is proved of Init
 
-The boot (MK-Init, `Scheduler.lean`) is sound as the start of the system: the
+The boot (Init, `Scheduler.lean`) is sound as the start of the system: the
 configuration it reaches satisfies the invariants (`Boot.invariants`), so
 deadlock freedom and determinism hold from it (`deadlock_freedom_boot`,
 `determinism_boot`).
 
 The paper's `G₀` is the configuration reached once every `init()` has run
-(def:global-lts). It is defined rather than assumed (MK-Init, `Scheduler.lean`):
+(def:global-lts). It is defined rather than assumed (Init, `Scheduler.lean`):
 `Boot prog env gs₀`
 runs each declared PD's constructor, in priority order, from the empty store
 over the buffers the previous constructors left, starting from empty buffers
@@ -204,18 +204,19 @@ theorem Boot.exists_init {prog : Program} {env : FnEnv} {gs₀ : GlobalState}
 /-- Deadlock freedom from well-formedness and the boot alone. -/
 theorem deadlock_freedom_boot {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
     (hwf : WellFormed prog) (hne : prog.pds.Nonempty)
-    (hboot : Boot prog env gs₀) (hreach : Reachable prog env gs₀ gs) :
-    (∃ α gs', GlobalTr prog env gs α gs') ∨
+    (hboot : Boot prog env gs₀) (hreach : Reachable MicroKit prog env gs₀ gs) :
+    (∃ α gs', GlobalTr MicroKit prog env gs α gs') ∨
     (∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog gs p c) := by
   obtain ⟨store, Γ₀, rfl⟩ := hboot.exists_init
   exact deadlock_freedom hwf hne hboot.invariants (dfInv_init prog store Γ₀)
-    (callInv_init prog store Γ₀) hreach
+    (settled_init prog store Γ₀) hreach
 
 /-- Determinism from well-formedness and the boot alone. -/
 theorem determinism_boot {prog : Program} {env : FnEnv} {gs₀ gs gs₁ gs₂ : GlobalState}
     {α : GlobalLabel} (hwf : WellFormed prog) (hboot : Boot prog env gs₀)
-    (hreach : Reachable prog env gs₀ gs)
-    (h₁ : GlobalTr prog env gs α gs₁) (h₂ : GlobalTr prog env gs α gs₂) : gs₁ = gs₂ := by
+    (hreach : Reachable MicroKit prog env gs₀ gs)
+    (h₁ : GlobalTr MicroKit prog env gs α gs₁) (h₂ : GlobalTr MicroKit prog env gs α gs₂) :
+    gs₁ = gs₂ := by
   obtain ⟨store, Γ₀, rfl⟩ := hboot.exists_init
   exact determinism_init hwf hreach h₁ h₂
 
