@@ -210,31 +210,15 @@ theorem Located.terminated_silent {G : Ccfg} {env : LoopEnv} {N : ChanId → ℕ
   induction h with
   | skip _ he _ => exact .eps he rfl hg .refl
   | skip_here _ => exact .refl
-  | div => rw [terminated] at ht; exact ht.elim
-  | rvar => rw [terminated] at ht; exact ht.elim
-  | evtPfx_skip => rw [terminated] at ht; exact ht.elim
-  | evtPfx_rvar => rw [terminated] at ht; exact ht.elim
-  | evtPfx => rw [terminated] at ht; exact ht.elim
+  | div | rvar | evtPfx_skip | evtPfx_rvar | evtPfx => exact ht.elim
   | eps _ he _ _ _ ih => exact .eps he rfl hg (ih trivial ht)
-  | @guard _ b ρ _ _ g _ _ _ ih =>
-    rw [terminated] at ht
-    exact ih ((guardHolds_pendGuard g b).mpr ⟨hg, ht.1⟩) ht.2
-  | extChoice _ _ _ ih₁ ih₂ =>
-    rw [terminated] at ht
-    exact ht.elim (ih₁ hg) (ih₂ hg)
-  | seq _ _ _ _ _ _ _ ih₁ ih₂ =>
-    rw [terminated] at ht
-    exact (ih₁ hg ht.1).trans (ih₂ trivial ht.2)
-  | seq_skipL _ _ ih₂ =>
-    rw [terminated] at ht
-    exact ih₂ hg ht.2
-  | seq_skipR _ _ ih₁ =>
-    rw [terminated] at ht
-    exact ih₁ hg ht.1
-  | seq_rvar => rw [terminated] at ht; exact ht.2.elim
-  | mu _ _ ih =>
-    rw [terminated] at ht
-    exact ih hg ht
+  | @guard _ b ρ _ _ g _ _ _ ih => exact ih ((guardHolds_pendGuard g b).mpr ⟨hg, ht.1⟩) ht.2
+  | extChoice _ _ _ ih₁ ih₂ => exact ht.elim (ih₁ hg) (ih₂ hg)
+  | seq _ _ _ _ _ _ _ ih₁ ih₂ => exact (ih₁ hg ht.1).trans (ih₂ trivial ht.2)
+  | seq_skipL _ _ ih₂ => exact ih₂ hg ht.2
+  | seq_skipR _ _ ih₁ => exact ih₁ hg ht.1
+  | seq_rvar => exact ht.2.elim
+  | mu _ _ ih => exact ih hg ht
 
 -- ───────────────────────────────────────────────────────────────────
 -- Forward simulation

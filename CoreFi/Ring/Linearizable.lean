@@ -131,8 +131,6 @@ theorem EndsTr.refines {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
     refine ⟨⟨htr, hw, hr⟩, .inr (.loss ?_)⟩
     simp only [contents, window_length]
     omega
-  | room hpc hroom =>
-    exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | @write v hpc =>
     have hroom := trk.room (by simp [hpc])
     have hslot : slotIdx N s.tail = s.ghost.enqs % N := by rw [trk.tail]; exact slotIdx_mod N _
@@ -160,18 +158,6 @@ theorem EndsTr.refines {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
       (window s.slots N s.ghost.deqs (s.ghost.enqs + 1 - s.ghost.deqs))
     rw [hk, window_succ, hat, hw v hpc]
     exact .send (by simp only [contents, window_length]; omega)
-  | required hpc hsig =>
-    exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
-  | notRequired hpc hsig =>
-    exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
-  | notify hpc =>
-    exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
-  | loadEmpty hpc hawake hempty =>
-    exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
-  | loadFound hpc hawake hfound =>
-    exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
-  | request hpc =>
-    exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | recheckEmpty hpc hempty =>
     refine ⟨⟨htr, by simp_all, by simp_all⟩, .inr ?_⟩
     have hk : s.ghost.enqs - s.ghost.deqs = 0 := by omega
@@ -179,15 +165,9 @@ theorem EndsTr.refines {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
       (window s.slots N s.ghost.deqs (s.ghost.enqs - s.ghost.deqs))
     rw [hk]
     exact .empty
-  | recheckFound hpc hfound =>
-    exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
-  | cancel hpc =>
-    exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | reprocessEmpty hpc hempty =>
     -- Reprocessing never finds the ring empty.
     exact absurd hempty (trk.reprocess_found hN hpc)
-  | reprocessFound hpc hfound =>
-    exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
   | copy hpc =>
     have hslot : slotIdx N s.head = s.ghost.deqs % N := by rw [trk.head]; exact slotIdx_mod N _
     exact ⟨⟨htr, by simp_all, by simp [hslot]⟩, .inl ⟨rfl, rfl⟩⟩
@@ -204,12 +184,7 @@ theorem EndsTr.refines {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
         (window s.slots N (s.ghost.deqs + 1) (s.ghost.enqs - (s.ghost.deqs + 1)))
       rw [hk, hk', window_cons, hr v hpc]
       exact .recv
-  | park hpc hawake =>
-    exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
-  | wake hawake hpend =>
-    exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
-  | run hawake =>
-    exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
+  | _ => exact ⟨⟨htr, by simp_all, by simp_all⟩, .inl ⟨rfl, rfl⟩⟩
 
 -- ───────────────────────────────────────────────────────────────────
 -- Runs
@@ -276,48 +251,18 @@ theorem ends_fifo {N : ℕ} (hN : 0 < N) {slots : ℕ → α} {s : Ends α} {μs
 def Stands (N : ℕ) (s : Ends α) (q : List α) : Prop :=
   Linked N s ∧ q = contents N s
 
-/-- One step of the ends is a saturated step of the queue. -/
-private theorem stands_step {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
-    (h : EndsTr N s μ s') (inv : Linked N s) :
-    Linked N s' ∧ (queueLTS α N).STr (contents N s) μ (contents N s') := by
-  obtain ⟨inv', hcase⟩ := EndsTr.refines hN h inv
-  refine ⟨inv', ?_⟩
-  rcases hcase with ⟨rfl, heq⟩ | hq
-  · rw [heq]
-    exact .refl
-  · exact LTS.STr.single hq
-
-/-- Internal steps of the ends are internal steps of the queue. -/
-private theorem stands_τSTr {N : ℕ} (hN : 0 < N) {s s' : Ends α}
-    (h : (endsLTS α N).τSTr s s') (inv : Linked N s) :
-    Linked N s' ∧ (queueLTS α N).STr (contents N s) HasTau.τ (contents N s') := by
-  induction h with
-  | refl => exact ⟨inv, .refl⟩
-  | tail _ hstep ih =>
-    obtain ⟨inv₂, h₁⟩ := ih
-    obtain ⟨inv₃, h₂⟩ := stands_step hN hstep inv₂
-    exact ⟨inv₃, LTS.STr.trans_τ h₁ h₂⟩
-
-/-- A saturated step of the ends is a saturated step of the queue. -/
-private theorem stands_sTr {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
-    (h : (endsLTS α N).STr s μ s') (inv : Linked N s) :
-    Linked N s' ∧ (queueLTS α N).STr (contents N s) μ (contents N s') := by
-  cases h
-  case refl => exact ⟨inv, .refl⟩
-  case tr s₂ s₃ h₁ hstep h₃ =>
-    obtain ⟨inv₂, k₁⟩ := stands_τSTr hN h₁ inv
-    obtain ⟨inv₃, k₂⟩ := stands_step hN hstep inv₂
-    obtain ⟨inv₄, k₃⟩ := stands_τSTr hN h₃ inv₃
-    exact ⟨inv₄, LTS.STr.comp k₁ k₂ k₃⟩
-
 /-- **Linearizability, as a simulation.** The queue simulates the ends,
     internal steps apart: `Stands` is a `Cslib.LTS.IsSimulation` of the
     saturated ends by the saturated queue. -/
 theorem stands_simulation {N : ℕ} (hN : 0 < N) :
-    LTS.IsSimulation (endsLTS α N).saturate (queueLTS α N).saturate (Stands (α := α) N) := by
-  rintro s _ ⟨inv, rfl⟩ μ s' htr
-  obtain ⟨inv', h⟩ := stands_sTr hN htr inv
-  exact ⟨contents N s', h, inv', rfl⟩
+    LTS.IsSimulation (endsLTS α N).saturate (queueLTS α N).saturate (Stands (α := α) N) :=
+  LTS.IsSimulation.isSimulation_saturate_left (by
+    rintro s _ ⟨inv, rfl⟩ μ s' htr
+    obtain ⟨inv', hcase⟩ := EndsTr.refines hN htr inv
+    refine ⟨contents N s', ?_, inv', rfl⟩
+    rcases hcase with ⟨rfl, heq⟩ | hq
+    · rw [heq]; exact .refl
+    · exact LTS.STr.single hq)
 
 /-- A zeroed ring stands for the empty queue. -/
 theorem stands_init {N : ℕ} (slots : ℕ → α) :

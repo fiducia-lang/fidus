@@ -161,11 +161,7 @@ theorem fifo {N : ℕ} {q₀ q : List α} {μs : List (Op α)}
   | refl => simp [sent, received]
   | stepL hstep _ ih =>
     have hstep' : QueueTr N _ _ _ := hstep
-    cases hstep' with
-    | send hroom => simpa [sent, received] using ih
-    | loss hfull => simpa [sent, received] using ih
-    | recv => simpa [sent, received] using ih
-    | empty => simpa [sent, received] using ih
+    cases hstep' <;> simpa [sent, received] using ih
 
 /-- From the empty queue: the values sent are those received, then those
     still held. -/

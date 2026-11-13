@@ -109,6 +109,15 @@ theorem recvHeaded_of_recvAtHead : ∀ ρ : Proc, recvAtHead ρ → recvHeaded �
   | .evtPfx (.send _ _) _, h => h.elim
   | .guard _ _, h => h.elim
 
+/-- A receive-headed term performs an event before it can finish. -/
+theorem recvHeaded_acts : ∀ ρ : Proc, recvHeaded ρ → ρ.acts
+  | .evtPfx (.recv _ _) _, _ => trivial
+  | .extChoice ρ₁ ρ₂, h => ⟨recvHeaded_acts ρ₁ h.1, recvHeaded_acts ρ₂ h.2⟩
+  | .seq ρ₁ _, h => Or.inl (recvHeaded_acts ρ₁ h)
+  | .mu _ ρ, h => recvHeaded_acts ρ h
+  | .skip, h | .div, h | .rvar _, h | .evtPfx (.comp _ _) _, h | .evtPfx (.send _ _) _, h
+  | .guard _ _, h => h.elim
+
 -- ── The bodies of a declared and of an undeclared PD ──
 
 theorem bodyOf_eq {prog : Program} {p : PDId} {pd : Orchestration}
