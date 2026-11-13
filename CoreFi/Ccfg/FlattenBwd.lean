@@ -116,18 +116,16 @@ end Ccfg
 
 /-- The bundle for a possibly open term (a loop body under its binder):
     `FlattenWf` with `recGuarded` in place of `closed`. -/
-structure OpenWf (isSync : ChanId → Prop) (ρ : Proc) : Prop where
+structure OpenWf (ρ : Proc) : Prop where
   recG     : ρ.recGuarded
   guarded  : ρ.allMuGuarded
   mus      : ρ.musClosed
   tail     : ρ.tailRec
   choices  : choicesWf ρ ∨ branchWf ρ
-  defaults : defaultHeads (localHead isSync) ρ
 
-theorem FlattenWf.toOpen {isSync : ChanId → Prop} {ρ : Proc} (h : FlattenWf isSync ρ) :
-    OpenWf isSync ρ :=
-  ⟨recGuarded_of_closed_allMuGuarded ρ h.closed h.guarded, h.guarded, h.mus, h.tail, h.choices,
-    h.defaults⟩
+theorem FlattenWf.toOpen {ρ : Proc} (h : FlattenWf ρ) :
+    OpenWf ρ :=
+  ⟨recGuarded_of_closed_allMuGuarded ρ h.closed h.guarded, h.guarded, h.mus, h.tail, h.choices⟩
 
 /-- Substitution commutes with a local step, residual included. -/
 theorem localTr_subst_exact {env : FnEnv} {N : ChanId → ℕ} {x : Var} {A : Proc} :
@@ -272,15 +270,12 @@ theorem hcap_localTr {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l :
 /-- The bundle is preserved by a local step of a closed term, with the sync
     predicate read in the new view. -/
 theorem FlattenWf.step {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
-    (h : LocalTr env N s l s') (hw : FlattenWf (fun c => s.view.lookup c = none) s.proc) :
-    FlattenWf (fun c => s'.view.lookup c = none) s'.proc := by
+    (h : LocalTr env N s l s') (hw : FlattenWf s.proc) :
+    FlattenWf s'.proc := by
   have hl := localWf_preserved h hw.closed hw.guarded hw.mus hw.choices
   exact {
     grammatical := ⟨hl.1, hl.2.1, hl.2.2.1, tailRec_localTr h hw.tail hw.guarded hw.mus hw.choices⟩
-    choices := Or.inl hl.2.2.2
-    defaults := defaultHeads_mono
-      (fun _ hl => localHead_mono (fun c hc => (localTr_view_dom h c).mp hc) hl) _
-      (defaultHeads_localTr h hw.closed hw.guarded hw.mus hw.choices hw.defaults) }
+    choices := Or.inl hl.2.2.2 }
 
 /-- A choice branch is never terminated. -/
 theorem branchWf_not_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
@@ -296,33 +291,30 @@ theorem branchWf_not_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : Cha
 -- ───────────────────────────────────────────────────────────────────
 
 /-- `OpenWf` of the sub-terms. -/
-theorem OpenWf.guard_body {isSync b ρ} (h : OpenWf isSync (.guard b ρ)) : OpenWf isSync ρ :=
-  ⟨h.recG, h.guarded, h.mus, h.tail, Or.inr (h.choices.elim (fun h => h.elim) id), h.defaults⟩
+theorem OpenWf.guard_body {b ρ} (h : OpenWf (.guard b ρ)) : OpenWf ρ :=
+  ⟨h.recG, h.guarded, h.mus, h.tail, Or.inr (h.choices.elim (fun h => h.elim) id)⟩
 
-theorem OpenWf.choice_left {isSync ρ₁ ρ₂} (h : OpenWf isSync (.extChoice ρ₁ ρ₂)) :
-    OpenWf isSync ρ₁ :=
-  ⟨h.recG.1, h.guarded.1, h.mus.1, h.tail.1, Or.inr (h.choices.elim (fun h => h.1) (fun h => h.1)),
-    h.defaults.1⟩
+theorem OpenWf.choice_left {ρ₁ ρ₂} (h : OpenWf (.extChoice ρ₁ ρ₂)) :
+    OpenWf ρ₁ :=
+  ⟨h.recG.1, h.guarded.1, h.mus.1, h.tail.1, Or.inr (h.choices.elim (fun h => h.1) (fun h => h.1))⟩
 
-theorem OpenWf.choice_right {isSync ρ₁ ρ₂} (h : OpenWf isSync (.extChoice ρ₁ ρ₂)) :
-    OpenWf isSync ρ₂ :=
-  ⟨h.recG.2, h.guarded.2, h.mus.2, h.tail.2, Or.inr (h.choices.elim (fun h => h.2.1) (fun h => h.2)),
-    h.defaults.2⟩
+theorem OpenWf.choice_right {ρ₁ ρ₂} (h : OpenWf (.extChoice ρ₁ ρ₂)) :
+    OpenWf ρ₂ :=
+  ⟨h.recG.2, h.guarded.2, h.mus.2, h.tail.2, Or.inr (h.choices.elim (fun h => h.2.1) (fun h => h.2))⟩
 
-theorem OpenWf.seq_choices {isSync ρ₁ ρ₂} (h : OpenWf isSync (.seq ρ₁ ρ₂)) :
+theorem OpenWf.seq_choices {ρ₁ ρ₂} (h : OpenWf (.seq ρ₁ ρ₂)) :
     choicesWf (.seq ρ₁ ρ₂) := h.choices.elim id (fun h => h.elim)
 
-theorem OpenWf.seq_left {isSync ρ₁ ρ₂} (h : OpenWf isSync (.seq ρ₁ ρ₂)) : OpenWf isSync ρ₁ :=
-  ⟨h.recG.1, h.guarded.1, h.mus.1, h.tail.2.1, Or.inl h.seq_choices.1, h.defaults.1⟩
+theorem OpenWf.seq_left {ρ₁ ρ₂} (h : OpenWf (.seq ρ₁ ρ₂)) : OpenWf ρ₁ :=
+  ⟨h.recG.1, h.guarded.1, h.mus.1, h.tail.2.1, Or.inl h.seq_choices.1⟩
 
-theorem OpenWf.seq_right {isSync ρ₁ ρ₂} (h : OpenWf isSync (.seq ρ₁ ρ₂)) : OpenWf isSync ρ₂ :=
-  ⟨h.recG.2, h.guarded.2, h.mus.2, h.tail.2.2, Or.inl h.seq_choices.2, h.defaults.2⟩
+theorem OpenWf.seq_right {ρ₁ ρ₂} (h : OpenWf (.seq ρ₁ ρ₂)) : OpenWf ρ₂ :=
+  ⟨h.recG.2, h.guarded.2, h.mus.2, h.tail.2.2, Or.inl h.seq_choices.2⟩
 
-theorem OpenWf.mu_body {isSync y ρ} (h : OpenWf isSync (.mu y ρ)) : OpenWf isSync ρ :=
-  ⟨h.guarded.1, h.guarded.2, h.mus.2, h.tail, Or.inl (h.choices.elim id (fun h => h.elim)),
-    h.defaults⟩
+theorem OpenWf.mu_body {y ρ} (h : OpenWf (.mu y ρ)) : OpenWf ρ :=
+  ⟨h.guarded.1, h.guarded.2, h.mus.2, h.tail, Or.inl (h.choices.elim id (fun h => h.elim))⟩
 
-theorem OpenWf.mu_closed {isSync y ρ} (h : OpenWf isSync (.mu y ρ)) : (Proc.mu y ρ).closed :=
+theorem OpenWf.mu_closed {y ρ} (h : OpenWf (.mu y ρ)) : (Proc.mu y ρ).closed :=
   h.mus.1
 
 /-- From an exactly owned location, a silent path out of the footprint goes
@@ -347,7 +339,7 @@ theorem Located.silent_terminated_of {G : Ccfg} {N : ChanId → ℕ} {σ : Local
 theorem Located.silent_terminated_via {G : Ccfg} {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
     {X : ℕ} :
     ∀ {env ρ ℓᵢ ℓₒ g E L}, Located G env ρ ℓᵢ ℓₒ g E L →
-      OpenWf (fun c => γ.lookup c = none) ρ →
+      OpenWf ρ →
       (∀ c q, γ.lookup c = some q → q.length ≤ N c) →
       ∀ e ∈ E, e.evt = none → guardHolds σ γ e.guard → Ccfg.Silent G e.target X σ γ → ¬ L X →
       guardHolds σ γ g ∧ terminated N σ γ ρ ∧ Ccfg.Silent G ℓₒ X σ γ := by
@@ -410,7 +402,7 @@ theorem Located.silent_terminated_via {G : Ccfg} {N : ChanId → ℕ} {σ : Loca
 /-- **A silent path out of a located term goes through its exit.** -/
 theorem Located.silent_terminated {G : Ccfg} {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
     {X : ℕ} {env ρ ℓᵢ ℓₒ g E L} (h : Located G env ρ ℓᵢ ℓₒ g E L) (hown : G.Owns ℓᵢ E)
-    (hwf : OpenWf (fun c => γ.lookup c = none) ρ)
+    (hwf : OpenWf ρ)
     (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c)
     (hs : Ccfg.Silent G ℓᵢ X σ γ) (hX : ¬ L X) :
     guardHolds σ γ g ∧ terminated N σ γ ρ ∧ Ccfg.Silent G ℓₒ X σ γ :=
@@ -450,7 +442,7 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     {γ γ' : ChanView} {ℓ' : ℕ} {l' : LocalLabel} :
     ∀ {env ρ ℓᵢ ℓₒ g E L}, Located G env ρ ℓᵢ ℓₒ g E L →
       (G.Owns ℓᵢ E ∨ branchWf ρ ∨ g ≠ none) →
-      OpenWf (fun c => γ.lookup c = none) ρ →
+      OpenWf ρ →
       (∀ c q, γ.lookup c = some q → q.length ≤ N c) →
       ∀ e ∈ E, Ccfg.StepVia G envF N e σ γ l' ⟨ℓ', σ', γ'⟩ →
       guardHolds σ γ g ∧

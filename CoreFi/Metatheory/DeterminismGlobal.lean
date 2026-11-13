@@ -23,7 +23,7 @@ that PD fires).
   (`Metatheory/DeterminismWf.lean`) for steps and `sendOffer_det_wf` /
   `recvOffer_det_wf` (`Metatheory/SyncDeterminismWf.lean`) for the offers of
   a rendezvous, applied to the sender's invocation and to the receiver's
-  `protected` body, whose bundle and sync clause `DFInv`, `DetInv` and
+  `protected` body, whose bundle `DFInv`, `DetInv` and
   `WellFormed` provide at every reachable configuration.
 * **`global_det_local` / `global_det_sync`** — the statements for a local
   step and for a rendezvous, and **`global_det`** for every label.
@@ -186,11 +186,9 @@ theorem undeclaredSkip_reachable {prog : Program} {env : FnEnv}
 -- ───────────────────────────────────────────────────────────────────
 
 /-- What the invariants give of what a declared PD runs: the term has the
-    bundle and the sync clause, and it sends and receives on that PD's
-    channels only. -/
+    bundle, and it sends and receives on that PD's channels only. -/
 structure RunFacts (prog : Program) (gs : GlobalState) (p : PDId) : Prop where
   localWf : LocalWf (gs.invocation prog p)
-  syncFree : SyncFree prog (gs.invocation prog p)
   sends : ∀ c, mentionsSend c (gs.invocation prog p) →
     ∃ ch, prog.channels.lookup c = some ch ∧ ch.sender = p
   recvs : ∀ c, mentionsRecv c (gs.invocation prog p) →
@@ -200,7 +198,7 @@ structure RunFacts (prog : Program) (gs : GlobalState) (p : PDId) : Prop where
 theorem runFacts {prog : Program} {gs : GlobalState} (hwf : WellFormed prog)
     (hdf : DFInv prog gs) (hdet : DetInv prog gs) {p : PDId} (hp : p ∈ prog.pds) :
     RunFacts prog gs p :=
-  ⟨(hdet.invocation hwf hp).1, (hdet.invocation hwf hp).2,
+  ⟨hdet.invocation hwf hp,
     (hdf.invocation_mentionsBounded hwf hp).1, (hdf.invocation_mentionsBounded hwf hp).2⟩
 
 /-- A PD that takes a step is declared (an undeclared PD's invocation is
@@ -315,23 +313,21 @@ theorem global_det_ileave {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : Globa
 
 /-- **Per-label determinism, sync labels** (`thm:determinism`, case `c.v`): a
     rendezvous's label names its channel, whose declared sender offers the
-    send. Its invocation has the bundle and the sync clause (`RunFacts`), as
-    the receiver's protected body has; so both offers are unique on a sync
-    channel (`sendOffer_det_wf`, `recvOffer_det_wf`). -/
+    send. Its invocation has the bundle (`RunFacts`), as the receiver's
+    protected body has; so both offers are unique (`sendOffer_det_wf`,
+    `recvOffer_det_wf`). -/
 theorem global_det_sync {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     {c : ChanId} {v : Val}
     (hwf : WellFormed prog) (hdf : DFInv prog gs) (hdet : DetInv prog gs)
     (hus : UndeclaredSkip prog gs)
     (h₁ : GlobalTr MicroKit prog env gs (.sync c v) gs₁)
     (h₂ : GlobalTr MicroKit prog env gs (.sync c v) gs₂) : gs₁ = gs₂ := by
-  obtain ⟨ch₁, ss₁, sr₁, hch₁, hk₁, hs₁, hrv₁, rfl⟩ := globalTr_sync_inv h₁ rfl
+  obtain ⟨ch₁, ss₁, sr₁, hch₁, -, hs₁, hrv₁, rfl⟩ := globalTr_sync_inv h₁ rfl
   obtain ⟨ch₂, ss₂, sr₂, hch₂, _, hs₂, hrv₂, rfl⟩ := globalTr_sync_inv h₂ rfl
   obtain rfl : ch₁ = ch₂ := Option.some.inj (hch₁.symm.trans hch₂)
-  have hc : c ∈ prog.syncChans := Program.mem_syncChans_of_lookup hch₁ hk₁
   have hf := runFacts hwf hdf hdet (mem_pds_of_sendOffer hus hs₁)
-  obtain ⟨hkr, hsfr⟩ := hwf.protected_det (hwf.chanEp c ch₁ hch₁)
-  obtain ⟨-, rfl⟩ := sendOffer_det_wf hf.localWf hf.syncFree hc hs₁ hs₂
-  obtain rfl := recvOffer_det_wf hkr hsfr hc hrv₁ hrv₂
+  obtain ⟨-, rfl⟩ := sendOffer_det_wf hf.localWf hs₁ hs₂
+  obtain rfl := recvOffer_det_wf (hwf.protected_det (hwf.chanEp c ch₁ hch₁)) hrv₁ hrv₂
   rfl
 
 -- ───────────────────────────────────────────────────────────────────
