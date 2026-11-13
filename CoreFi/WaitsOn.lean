@@ -1,4 +1,6 @@
-import CoreFi.Llts
+module
+
+public import CoreFi.Llts
 
 /-!
 # The offers at a process's frontier
@@ -14,6 +16,8 @@ The module sits below the glts, whose G-Sync reads them
 and a PD that offers a send is not idle. Deadlock freedom
 (`Metatheory/DeadlockFree.lean`) reads them as what a quiet PD waits on.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

@@ -1,4 +1,6 @@
-import CoreFi.Ccfg.FlattenBwd
+module
+
+public import CoreFi.Ccfg.FlattenBwd
 
 /-!
 # Determinism of the graph
@@ -16,6 +18,8 @@ branch guards, so it is exclusive with every branch. This is what the paper
 calls Wf3 on the Ccfg, one traversal per location, and it is what the checker
 tests.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

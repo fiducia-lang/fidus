@@ -1,5 +1,7 @@
-import CoreFi.Ring.Ends
-import Cslib.Foundations.Semantics.LTS.Simulation
+module
+
+public import CoreFi.Ring.Ends
+public import Cslib.Foundations.Semantics.LTS.Simulation
 
 /-!
 # The ring's two ends implement the queue
@@ -40,6 +42,8 @@ So the model of a system may take each of them as one atomic step.
   by a `Cslib.LTS.IsHomSimulation` of the saturated system: the queue simulates the
   ends, internal steps apart.
 -/
+
+@[expose] public section
 
 namespace CoreFi.Ring
 

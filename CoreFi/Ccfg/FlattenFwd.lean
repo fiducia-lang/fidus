@@ -1,6 +1,8 @@
-import CoreFi.Ccfg.Located
-import CoreFi.Metatheory.SubjectReduction
-import CoreFi.Metatheory.SyncDeterminismWf
+module
+
+public import CoreFi.Ccfg.Located
+public import CoreFi.Metatheory.SubjectReduction
+public import CoreFi.Metatheory.SyncDeterminismWf
 
 /-!
 # Forward simulation: llts steps are graph steps
@@ -33,6 +35,8 @@ which the default clause makes true.
 prefix off a derivation, yielding a head form at a location reached by
 `Silent` with its exactness.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 
@@ -117,6 +121,10 @@ theorem Located.to_head {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L} {σ : LocalStore
         | exact .seq_skipL ‹_› ‹_›
         | exact .seq_skipR ‹_› ‹_›
         | exact .seq_rvar ‹_› ‹_› ‹_› ‹_›
+        | (apply LocatedH.evtPfx_skip <;> assumption)
+        | (apply LocatedH.evtPfx_rvar <;> assumption)
+        | (apply LocatedH.evtPfx <;> assumption)
+        | (apply LocatedH.seq <;> assumption)
         | (constructor <;> assumption),
       fun _ h => h, Or.inr ⟨rfl, rfl, rfl⟩⟩
 

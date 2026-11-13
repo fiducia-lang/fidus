@@ -1,6 +1,8 @@
-import CoreFi.GlobalState
-import CoreFi.WaitsOn
-import Mathlib.Data.List.Sort
+module
+
+public import CoreFi.GlobalState
+public import CoreFi.WaitsOn
+public import Mathlib.Data.List.Sort
 
 /-!
 # MicroKit's scheduler: MK-Restart and MK-Init
@@ -32,6 +34,8 @@ constructors left, starting from empty buffers (`emptyBuffers`); the result
 parks every PD (`initGlobalState`). A constructor run (`InitRun`) is an llts
 run of `init` to a terminated residual.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

@@ -1,5 +1,7 @@
-import CoreFi.Glts
-import CoreFi.Invariants
+module
+
+public import CoreFi.Glts
+public import CoreFi.Invariants
 
 /-!
 # Preservation (thm:preservation)
@@ -13,6 +15,8 @@ computation step leaves the view unchanged; a channel step is a send
 `Ileave` writes the resulting view back as `Γ`, so the `Invariants` buffer
 lemmas apply directly; `G-Sync` is bufferless and leaves `Γ` untouched.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

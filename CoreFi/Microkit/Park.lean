@@ -1,6 +1,8 @@
-import CoreFi.Metatheory.DeadlockFree
-import Cslib.Foundations.Semantics.LTS.HasTau
-import CoreFi.Microkit.Notify
+module
+
+public import CoreFi.Metatheory.DeadlockFree
+public import Cslib.Foundations.Semantics.LTS.HasTau
+public import CoreFi.Microkit.Notify
 
 /-!
 # MK-Park and MK-Wake: the glts with MicroKit's notifications
@@ -31,6 +33,8 @@ rule waits for it.
 That no wake-up is lost is in `ParkSound.lean`, under the hypothesis of
 `ParkWf.lean`.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

@@ -1,4 +1,6 @@
-import CoreFi.Llts
+module
+
+public import CoreFi.Llts
 
 /-!
 # Communicating control-flow graph (Ccfg)
@@ -47,6 +49,8 @@ guard `¬(b_P ∨ b_Q)`, as the paper's Table and the UPPAAL backend do.
 Sync channels: as in the llts, Send/Loss/Recv require `c ∈ dom γ` and γ
 ranges over async channels only; rendezvous is the global level's.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

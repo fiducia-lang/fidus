@@ -1,9 +1,11 @@
-import CoreFi.Glts
-import CoreFi.WellFormed
-import CoreFi.Invariants
-import CoreFi.Metatheory.Preservation
-import CoreFi.Metatheory.CallInv
-import Mathlib.Data.Fintype.Pigeonhole
+module
+
+public import CoreFi.Glts
+public import CoreFi.WellFormed
+public import CoreFi.Invariants
+public import CoreFi.Metatheory.Preservation
+public import CoreFi.Metatheory.CallInv
+public import Mathlib.Data.Fintype.Pigeonhole
 
 /-!
 # Deadlock freedom (thm:deadlock-freedom)
@@ -48,6 +50,8 @@ PDs.
    finite edge-total set has a cycle, against Wf2. `deadlock_freedom`
    discharges the hypothesis by lifting a local step to an `Ileave` step.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

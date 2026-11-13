@@ -1,4 +1,6 @@
-import CoreFi.Microkit.Park
+module
+
+public import CoreFi.Microkit.Park
 
 /-!
 # What the park asks
@@ -17,6 +19,8 @@ when a head receive has a value, and what it waits on is fixed
 (`parkStable_of_skip`). Neither the store nor another buffer has a say: a
 run that is over is not tested again.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 

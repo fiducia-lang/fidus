@@ -1,4 +1,6 @@
-import CoreFi.Llts
+module
+
+public import CoreFi.Llts
 
 /-!
 # G-Sync readiness offers — the low layer
@@ -25,6 +27,8 @@ blocked by construction (`Llts.lean` header). Readiness is therefore a
 *separate pair of structural relations* that mirror the llts's structural
 descent (Guard-T, Ext*, Seq, Seq-Term, Rec) minus the buffer premises.
 -/
+
+@[expose] public section
 
 namespace CoreFi
 
