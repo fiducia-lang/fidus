@@ -20,10 +20,15 @@ observes (`liftLabel`).
 
 ## Hypotheses
 
-`FlattenWf ρ`: the grammar fact of `WellFormed` (`Proc.grammatical`) and
-event-headed choices (`headedChoices`, or `headedBranch` under a choice;
-`Ccfg/Headed.lean`). The data-state fact used is that every buffer in γ is
-within capacity.
+`FlattenWf ρ`: the grammar fact of `WellFormed` (`Proc.grammatical`) and the
+guard rule's syntactic half (`Proc.choicesLead`): every side of a choice
+begins with an event or a guard, so where the branches of a choice share
+their start location, each of their first edges carries an event or a
+pending guard. Where a term starts at a location of its own, the graph's
+out-edges there are exactly the term's (`Ccfg.Owns`); at a shared one, the
+term leads (`Proc.leads`) or a guard is pending — what the simulation needs
+before it unfolds a loop. The data-state fact used is that every buffer in
+γ is within capacity.
 
 ## Head forms
 
@@ -122,11 +127,11 @@ theorem Located.to_head {G : Ccfg} {env ρ ℓᵢ ℓₒ g E L} {σ : LocalStore
 -- The well-formedness bundle carried by the simulation
 -- ───────────────────────────────────────────────────────────────────
 
-/-- What the simulation assumes of a term: the grammar fact, and event-headed
-    choices. -/
+/-- What the simulation assumes of a term: the grammar fact, and every side
+    of a choice leading. -/
 structure FlattenWf (ρ : Proc) : Prop where
   grammatical : ρ.grammatical
-  choices     : headedChoices ρ ∨ headedBranch ρ
+  choices     : ρ.choicesLead
 
 namespace FlattenWf
 
@@ -163,32 +168,32 @@ theorem Proc.tailRec_subst {y : Var} {ρ₀ : Proc} (hA : (Proc.mu y ρ₀).tail
 /-- The bundle survives unfolding a loop. -/
 theorem FlattenWf.unfold {y : Var} {ρ : Proc}
     (h : FlattenWf (.mu y ρ)) : FlattenWf (substProc y (.mu y ρ) ρ) := by
-  have hc : headedChoices (Proc.mu y ρ) := h.choices.elim id (fun h => h.elim)
+  have hc : (Proc.mu y ρ).choicesLead := h.choices
   have hcl : (Proc.mu y ρ).closed := h.closed
   have hg : (Proc.mu y ρ).allMuGuarded := h.guarded
   have hm : (Proc.mu y ρ).musClosed := h.mus
   exact {
     grammatical := ⟨Proc.closed_substProc hcl hcl, allMuGuarded_subst hg ρ hm.2 hg.2,
       musClosed_subst hm ρ hm.2, Proc.tailRec_subst h.tail ρ h.tail⟩
-    choices := Or.inl (headedChoices_subst hc hm ρ hm.2 hc) }
+    choices := choicesLead_subst hc ρ hm.2 hc }
 
 -- The bundle of a sub-term, per constructor.
 namespace FlattenWf
 
 theorem guard {b : BExpr} {ρ : Proc} (h : FlattenWf (.guard b ρ)) : FlattenWf ρ :=
-  ⟨⟨h.closed, h.guarded, h.mus, h.tail⟩, Or.inr (h.choices.elim (fun h => h.elim) id)⟩
+  ⟨⟨h.closed, h.guarded, h.mus, h.tail⟩, h.choices⟩
 
 theorem choice_left {ρ₁ ρ₂ : Proc} (h : FlattenWf (.extChoice ρ₁ ρ₂)) : FlattenWf ρ₁ :=
-  ⟨⟨h.closed.1, h.guarded.1, h.mus.1, h.tail.1⟩, Or.inr (h.choices.elim (·.1) (·.1))⟩
+  ⟨⟨h.closed.1, h.guarded.1, h.mus.1, h.tail.1⟩, h.choices.2.2.1⟩
 
 theorem choice_right {ρ₁ ρ₂ : Proc} (h : FlattenWf (.extChoice ρ₁ ρ₂)) : FlattenWf ρ₂ :=
-  ⟨⟨h.closed.2, h.guarded.2, h.mus.2, h.tail.2⟩, Or.inr (h.choices.elim (·.2.1) (·.2))⟩
+  ⟨⟨h.closed.2, h.guarded.2, h.mus.2, h.tail.2⟩, h.choices.2.2.2⟩
 
 theorem seq_left {ρ₁ ρ₂ : Proc} (h : FlattenWf (.seq ρ₁ ρ₂)) : FlattenWf ρ₁ :=
-  ⟨⟨h.closed.1, h.guarded.1, h.mus.1, h.tail.2.1⟩, Or.inl (h.choices.elim (·.1) (fun h => h.elim))⟩
+  ⟨⟨h.closed.1, h.guarded.1, h.mus.1, h.tail.2.1⟩, h.choices.1⟩
 
 theorem seq_right {ρ₁ ρ₂ : Proc} (h : FlattenWf (.seq ρ₁ ρ₂)) : FlattenWf ρ₂ :=
-  ⟨⟨h.closed.2, h.guarded.2, h.mus.2, h.tail.2.2⟩, Or.inl (h.choices.elim (·.2) (fun h => h.elim))⟩
+  ⟨⟨h.closed.2, h.guarded.2, h.mus.2, h.tail.2.2⟩, h.choices.2⟩
 
 end FlattenWf
 
@@ -196,11 +201,12 @@ end FlattenWf
 -- Termination is a silent path to the exit
 -- ───────────────────────────────────────────────────────────────────
 
+/-- A terminated term reaches its exit silently: a choice through the branch
+    that has terminated. -/
 theorem Located.terminated_silent {G : Ccfg} {env : LoopEnv} {N : ChanId → ℕ} {ρ : Proc}
     {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {E : List Edge} {L : ℕ → Prop}
     {σ : LocalStore} {γ : ChanView}
     (h : Located G env ρ ℓᵢ ℓₒ g E L)
-    (hwf : headedChoices ρ ∨ headedBranch ρ)
     (hg : guardHolds σ γ g) (ht : terminated N σ γ ρ) : Ccfg.Silent G ℓᵢ ℓₒ σ γ := by
   induction h with
   | skip _ he _ => exact .eps he rfl hg .refl
@@ -210,44 +216,40 @@ theorem Located.terminated_silent {G : Ccfg} {env : LoopEnv} {N : ChanId → ℕ
   | evtPfx_skip => rw [terminated] at ht; exact ht.elim
   | evtPfx_rvar => rw [terminated] at ht; exact ht.elim
   | evtPfx => rw [terminated] at ht; exact ht.elim
-  | eps _ he _ _ _ ih => exact .eps he rfl hg (ih hwf trivial ht)
+  | eps _ he _ _ _ ih => exact .eps he rfl hg (ih trivial ht)
   | @guard _ b ρ _ _ g _ _ _ ih =>
     rw [terminated] at ht
-    have hwf' : headedChoices ρ ∨ headedBranch ρ := hwf.elim (fun h => h.elim) Or.inr
-    exact ih hwf' ((guardHolds_pendGuard g b).mpr ⟨hg, ht.1⟩) ht.2
-  | extChoice => exact (headedChoices_extChoice_not_terminated hwf ht).elim
-  | @seq _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih₁ ih₂ =>
+    exact ih ((guardHolds_pendGuard g b).mpr ⟨hg, ht.1⟩) ht.2
+  | extChoice _ _ _ ih₁ ih₂ =>
     rw [terminated] at ht
-    have hwf' : headedChoices (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
-    exact (ih₁ (Or.inl hwf'.1) hg ht.1).trans
-      (ih₂ (Or.inl hwf'.2) trivial ht.2)
-  | @seq_skipL _ ρ₁ ρ₂ _ _ _ _ _ _ _ ih₂ =>
+    exact ht.elim (ih₁ hg) (ih₂ hg)
+  | seq _ _ _ _ _ _ _ ih₁ ih₂ =>
     rw [terminated] at ht
-    have hwf' : headedChoices (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
-    exact ih₂ (Or.inl hwf'.2) hg ht.2
-  | @seq_skipR _ ρ₁ ρ₂ _ _ _ _ _ _ _ ih₁ =>
+    exact (ih₁ hg ht.1).trans (ih₂ trivial ht.2)
+  | seq_skipL _ _ ih₂ =>
     rw [terminated] at ht
-    have hwf' : headedChoices (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
-    exact ih₁ (Or.inl hwf'.1) hg ht.1
+    exact ih₂ hg ht.2
+  | seq_skipR _ _ ih₁ =>
+    rw [terminated] at ht
+    exact ih₁ hg ht.1
   | seq_rvar => rw [terminated] at ht; exact ht.2.elim
-  | @mu _ y ρ _ _ _ _ _ _ ih =>
+  | mu _ _ ih =>
     rw [terminated] at ht
-    have hwf' : headedChoices ρ := hwf.elim id (fun h => h.elim)
-    exact ih (Or.inl hwf') hg ht
+    exact ih hg ht
 
 -- ───────────────────────────────────────────────────────────────────
 -- Forward simulation
 -- ───────────────────────────────────────────────────────────────────
 
 /-- Exactness for the head form: its own, or the term's when nothing was
-    peeled and the term is no branch. -/
+    peeled, for a sub-term `ρ'` that leads when `ρ` does. -/
 theorem exact_of_head {G : Ccfg} {ℓᵢ ℓs : ℕ} {E Es : List Edge} {g g' : Option BExpr}
     {ρ ρ' : Proc} (hex : G.Owns ℓs Es ∨ (ℓs = ℓᵢ ∧ Es = E ∧ g' = g))
-    (hexact : G.Owns ℓᵢ E ∨ headedBranch ρ ∨ g ≠ none) (hnb : ¬ headedBranch ρ) :
-    G.Owns ℓs Es ∨ headedBranch ρ' ∨ g' ≠ none := by
+    (hexact : G.Owns ℓᵢ E ∨ ρ.leads ∨ g ≠ none) (hl : ρ.leads → ρ'.leads) :
+    G.Owns ℓs Es ∨ ρ'.leads ∨ g' ≠ none := by
   rcases hex with h | ⟨rfl, rfl, rfl⟩
   · exact Or.inl h
-  · exact hexact.elim Or.inl (fun h => h.elim (fun h => (hnb h).elim) (fun h => Or.inr (Or.inr h)))
+  · exact hexact.imp id (Or.imp hl id)
 
 /-- The event cases of the simulation: the head form is the prefix, whose
     edge fires (`hfire`), and the continuation is the residual. -/
@@ -270,7 +272,7 @@ theorem Located.fwd_evt {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
   | evtPfx_rvar hne hy he hL => exact (show False from hwf.closed).elim
   | evtPfx hne he hk hown hL =>
     obtain ⟨l', hst, hb⟩ := hfire _ he rfl hg'
-    rcases hk.start_mem (Or.inl (hwf.choices.elim id id)) with hst' | ⟨hsk, rfl, -, rfl⟩
+    rcases hk.start_mem hwf.choices with hst' | ⟨hsk, rfl, -, rfl⟩
     · exact ⟨_, l', _, _, Ccfg.Step.of_silent hsil hst, hb, hk,
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr hℓ)), Or.inl ⟨hown, hst'⟩⟩
     · exact ⟨_, l', _, _, Ccfg.Step.of_silent hsil hst, hb, hk,
@@ -284,7 +286,7 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     {s s' : LocalState} {l : LocalLabel} (hstep : LocalTr envF N s l s') :
     ∀ {env : LoopEnv} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {E : List Edge} {L : ℕ → Prop},
       Located G env s.proc ℓᵢ ℓₒ g E L →
-      (G.Owns ℓᵢ E ∨ headedBranch s.proc ∨ g ≠ none) →
+      (G.Owns ℓᵢ E ∨ s.proc.leads ∨ g ≠ none) →
       FlattenWf s.proc →
       (∀ c q, s.view.lookup c = some q → q.length ≤ N c) →
       guardHolds s.store s.view g →
@@ -320,7 +322,7 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
     cases hH with
     | guard h' =>
-      have hexact' : G.Owns ℓs Es ∨ headedBranch ρ' ∨ pendGuard g' b ≠ none :=
+      have hexact' : G.Owns ℓs Es ∨ ρ'.leads ∨ pendGuard g' b ≠ none :=
         Or.inr (Or.inr (by cases g' <;> simp [pendGuard]))
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
         ih h' hexact' hwf.guard hcap ((guardHolds_pendGuard g' b).mpr ⟨hg', hb⟩)
@@ -331,9 +333,8 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
     cases hH with
     | extChoice h₁ h₂ hL =>
-      have hb : headedBranch ρ₁ ∧ headedBranch ρ₂ := hwf.choices.elim (fun h => ⟨h.1, h.2.1⟩) id
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
-        ih h₁ (Or.inr (Or.inl hb.1)) hwf.choice_left hcap hg'
+        ih h₁ (Or.inr (Or.inl hwf.choices.1)) hwf.choice_left hcap hg'
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inl (hsub ℓ hℓ))), hres⟩
   | @extR ρ₁ ρ₂ ρ₂' σ σ' γ γ' l _ ih =>
@@ -341,19 +342,17 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
     cases hH with
     | extChoice h₁ h₂ hL =>
-      have hb : headedBranch ρ₁ ∧ headedBranch ρ₂ := hwf.choices.elim (fun h => ⟨h.1, h.2.1⟩) id
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
-        ih h₂ (Or.inr (Or.inl hb.2)) hwf.choice_right hcap hg'
+        ih h₂ (Or.inr (Or.inl hwf.choices.2.1)) hwf.choice_right hcap hg'
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr (hsub ℓ hℓ))), hres⟩
   | @seqStep ρ₁ ρ₁' ρ₂ σ σ' γ γ' l hstep' ih =>
     intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
-    have hwf' : headedChoices (.seq ρ₁ ρ₂) := hwf.choices.elim id (fun h => h.elim)
     cases hH with
     | seq hne hne' h₁ h₂ hown hexit hL =>
       rename_i ℓₘ E₂ L₁ L₂
-      have hexact₁ : G.Owns ℓs Es ∨ headedBranch ρ₁ ∨ g' ≠ none := exact_of_head hex hexact (fun h => h)
+      have hexact₁ : G.Owns ℓs Es ∨ ρ₁.leads ∨ g' ≠ none := exact_of_head hex hexact id
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₁ hexact₁ hwf.seq_left hcap hg'
       rcases hres with ⟨hown', hL'⟩ | ⟨rfl, hsk, rfl⟩
       · have hne₁ : ℓ' ≠ ℓₘ := fun h => h₁.exit_not_mem (h ▸ hsub ℓ' hL')
@@ -366,12 +365,12 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
         · exact hLs _ ((hL _).mpr (Or.inr hℓ))
       · refine ⟨_, l', E₂, L₂, Ccfg.Step.of_silent hsil hst, hb', .seq_skipL hsk h₂,
           fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr hℓ)), Or.inl ⟨hown, ?_⟩⟩
-        rcases h₂.start_mem (Or.inl hwf'.2) with h | ⟨-, h, -⟩
+        rcases h₂.start_mem hwf.choices.2 with h | ⟨-, h, -⟩
         · exact h
         · exact absurd h hne'
     | seq_skipL hs h₂ => exact absurd hstep' (Proc.isSkip_not_step hs)
     | seq_skipR hs h₁ =>
-      have hexact₁ : G.Owns ℓs Es ∨ headedBranch ρ₁ ∨ g' ≠ none := exact_of_head hex hexact (fun h => h)
+      have hexact₁ : G.Owns ℓs Es ∨ ρ₁.leads ∨ g' ≠ none := exact_of_head hex hexact id
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₁ hexact₁ hwf.seq_left hcap hg'
       refine ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', .seq_skipR hs hloc',
         fun ℓ hℓ => hLs _ (hsub ℓ hℓ), ?_⟩
@@ -382,16 +381,16 @@ theorem Located.fwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ}
   | @seqTerm ρ₁ ρ₂ ρ₂' σ σ' γ γ' l hterm hstep' ih =>
     intro env ℓᵢ ℓₒ g E L hloc hexact hwf hcap hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
-    have hwf' : headedChoices (.seq ρ₁ ρ₂) := hwf.choices.elim id (fun h => h.elim)
     cases hH with
     | seq hne hne' h₁ h₂ hown hexit hL =>
-      have hsil₁ := h₁.terminated_silent (Or.inl hwf'.1) hg' hterm
+      have hsil₁ := h₁.terminated_silent hg' hterm
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ :=
         ih h₂ (Or.inl hown) hwf.seq_right hcap trivial
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent (hsil.trans hsil₁) hst, hb', hloc',
         fun ℓ hℓ => hLs _ ((hL _).mpr (Or.inr (hsub ℓ hℓ))), hres⟩
     | seq_skipL hs h₂ =>
-      have hexact₂ : G.Owns ℓs Es ∨ headedBranch ρ₂ ∨ g' ≠ none := exact_of_head hex hexact (fun h => h)
+      have hexact₂ : G.Owns ℓs Es ∨ ρ₂.leads ∨ g' ≠ none :=
+        exact_of_head hex hexact (fun h => (Proc.isSkip_not_leads _ hs h).elim)
       obtain ⟨ℓ', l', E', L', hst, hb', hloc', hsub, hres⟩ := ih h₂ hexact₂ hwf.seq_right hcap hg'
       exact ⟨ℓ', l', E', L', Ccfg.Step.of_silent hsil hst, hb', hloc',
         fun ℓ hℓ => hLs _ (hsub ℓ hℓ), hres⟩

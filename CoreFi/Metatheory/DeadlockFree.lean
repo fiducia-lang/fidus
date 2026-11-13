@@ -204,7 +204,7 @@ theorem WellFormed.bodyWf {prog : Program} (hwf : WellFormed prog) {p : PDId}
     {pd : Orchestration} (hpd : prog.orchestrations.lookup p = some pd) :
     LocalWf pd.notifiedBody :=
   ⟨hwf.notifiedClosed p pd hpd, hwf.notifiedGuarded p pd hpd,
-   hwf.notifiedMusClosed p pd hpd, hwf.wf3 p pd hpd⟩
+   hwf.notifiedMusClosed p pd hpd, (hwf.wf3 p pd hpd).1⟩
 
 theorem bodyOf_eq {prog : Program} {p : PDId} {pd : Orchestration}
     (hpd : prog.orchestrations.lookup p = some pd) :
@@ -224,7 +224,7 @@ theorem WellFormed.protectedLocalWf {prog : Program} (hwf : WellFormed prog) {p 
     {pd : Orchestration} (hpd : prog.orchestrations.lookup p = some pd) :
     LocalWf pd.protectedBody :=
   ⟨(hwf.protectedWf.grammatical p pd hpd).1, (hwf.protectedWf.grammatical p pd hpd).2.1,
-   (hwf.protectedWf.grammatical p pd hpd).2.2.1, hwf.protectedWf.wf3 p pd hpd⟩
+   (hwf.protectedWf.grammatical p pd hpd).2.2.1, (hwf.protectedWf.wf3 p pd hpd).1⟩
 
 /-- A process uses only its PD's channels: it sends only on channels the PD
     is the sender of, and receives only on channels it is the receiver of. -/
