@@ -12,8 +12,8 @@ reachable state (`localWf_preserved`):
 * `closed` — no free recursion variables;
 * `allMuGuarded` — every μ-binder's body is guarded;
 * `musClosed` — every μ-subterm is closed under its own binder;
-* `choicesWf` — Wf3's per-node choice discipline (event-headed branches,
-  disjointness, exhaustiveness for plain choices).
+* `choicesWf` — Wf3, the guard rule, at every choice (branches apart and
+  exhaustive).
 
 The bundle is what the Deadlock-Freedom trichotomy consumes at every
 reachable local state. Shallow `recGuarded` — which is *not* preserved by
@@ -21,18 +21,19 @@ steps on its own (`recGuarded (evt → k) = ⊤` says nothing about `k`) — is
 *derived* at each state from `closed ∧ allMuGuarded`
 (`recGuarded_of_closed_allMuGuarded`).
 
-Steps enter choice **branches**, whose grammar (`branchWf`) differs from
-plain `choicesWf` (a branch may be guard-headed; a standalone guard is
-otherwise ill-formed), so the induction threads `choicesWf ρ ∨ branchWf ρ`
-and always *produces* `choicesWf` (targets are continuations).
+Steps enter choice **branches**, where the rule is checked at the top of the
+tree and not again below it (`branchWf`), so the induction threads
+`choicesWf ρ ∨ branchWf ρ` and always *produces* `choicesWf` (targets are
+continuations).
 
 The μ-unfold case needs each bundle component to survive substitution of the
 μ-term for its variable; under `musClosed`, μ-subterms are closed and hence
 untouched by substitution (`substProc_closed_id`), which makes all four
 substitution lemmas structural. `choicesWf_subst` additionally uses
-`branchesOf_subst`: substitution rewrites branch leaves only *under* their
-head event, so collected guards and head events — everything disjointness
-and exhaustiveness inspect — are unchanged.
+`branchesOf_subst`: the μ-term substituted for a loop variable is a single
+branch, so substitution rewrites branch leaves only, and collected guards
+and receive heads — everything apartness and exhaustiveness inspect — are
+unchanged.
 -/
 
 @[expose] public section
@@ -145,73 +146,41 @@ theorem allMuGuarded_subst {x : Var} {A : Proc} (hA : A.allMuGuarded) :
 
 -- ── choicesWf under substitution ─────────────────────────────────────
 
-/-- Under `branchWf`, substitution maps the collected branches pointwise:
-    guards are untouched, leaves are substituted. -/
-theorem branchesOf_subst {x : Var} {A : Proc} :
-    ∀ ρ : Proc, branchWf ρ →
-      branchesOf (substProc x A ρ) =
-        (branchesOf ρ).map (fun p => (p.1, substProc x A p.2))
-  | .evtPfx _ _, _ => rfl
-  | .div, _ => rfl
-  | .guard b ρ, h => by
-      show branchesOf (.guard b (substProc x A ρ)) = _
-      rw [branchesOf, branchesOf_subst ρ h, branchesOf]
+/-- Substituting a μ-term, a single branch, maps the collected branches
+    pointwise: guards are untouched, leaves are substituted (a loop variable
+    becomes the loop). -/
+theorem branchesOf_subst {x z : Var} {ρ₀ : Proc} :
+    ∀ ρ : Proc, branchesOf (substProc x (.mu z ρ₀) ρ) =
+      (branchesOf ρ).map (fun p => (p.1, substProc x (.mu z ρ₀) p.2))
+  | .guard b ρ => by
+      show branchesOf (.guard b (substProc x (.mu z ρ₀) ρ)) = _
+      rw [branchesOf, branchesOf_subst ρ, branchesOf]
       simp [List.map_map, Function.comp_def]
-  | .extChoice ρ₁ ρ₂, h => by
-      show branchesOf (.extChoice (substProc x A ρ₁) (substProc x A ρ₂)) = _
-      rw [branchesOf, branchesOf_subst ρ₁ h.1, branchesOf_subst ρ₂ h.2, branchesOf]
+  | .extChoice ρ₁ ρ₂ => by
+      show branchesOf (.extChoice (substProc x (.mu z ρ₀) ρ₁) (substProc x (.mu z ρ₀) ρ₂)) = _
+      rw [branchesOf, branchesOf_subst ρ₁, branchesOf_subst ρ₂, branchesOf]
       simp
-  | .skip, h => h.elim
-  | .seq _ _, h => h.elim
-  | .mu _ _, h => h.elim
-  | .rvar _, h => h.elim
+  | .rvar y => by by_cases h : x == y <;> simp [substProc, branchesOf, h]
+  | .mu y ρ => by by_cases h : x == y <;> simp [substProc, branchesOf, h]
+  | .skip | .div | .evtPfx _ _ | .seq _ _ => rfl
 
-/-- Under `branchWf`, every collected leaf is an event prefix or `Ω`. -/
-theorem branchesOf_shape :
-    ∀ ρ : Proc, branchWf ρ → ∀ p ∈ branchesOf ρ,
-      (∃ e k, p.2 = Proc.evtPfx e k) ∨ p.2 = Proc.div
-  | .evtPfx e k, _, p, hp => by
-      simp only [branchesOf, List.mem_singleton] at hp
-      exact Or.inl ⟨e, k, by rw [hp]⟩
-  | .div, _, p, hp => by
-      simp only [branchesOf, List.mem_singleton] at hp
-      exact Or.inr (by rw [hp])
-  | .guard b ρ, h, p, hp => by
-      simp only [branchesOf, List.mem_map] at hp
-      obtain ⟨q, hq, hqe⟩ := hp
-      have hshape := branchesOf_shape ρ h q hq
-      have : p.2 = q.2 := by rw [← hqe]
-      rw [this]
-      exact hshape
-  | .extChoice ρ₁ ρ₂, h, p, hp => by
-      simp only [branchesOf, List.mem_append] at hp
-      rcases hp with hp | hp
-      · exact branchesOf_shape ρ₁ h.1 p hp
-      · exact branchesOf_shape ρ₂ h.2 p hp
-  | .skip, h, _, _ => h.elim
-  | .seq _ _, h, _, _ => h.elim
-  | .mu _ _, h, _, _ => h.elim
-  | .rvar _, h, _, _ => h.elim
+/-- Substitution keeps a head event a term has. -/
+theorem evtHead_subst {x : Var} {A : Proc} :
+    ∀ {ρ : Proc} {h : EvtHead}, evtHead ρ = some h → evtHead (substProc x A ρ) = some h
+  | .evtPfx e _, _, hh => by rw [evtHead_evtPfx] at hh; rw [substProc, evtHead_evtPfx, hh]
+  | .div, _, hh => hh
+  | .skip, _, hh | .rvar _, _, hh | .guard _ _, _, hh | .extChoice _ _, _, hh
+  | .seq _ _, _, hh | .mu _ _, _, hh => by simp [evtHead] at hh
 
-/-- Substitution rewrites a branch leaf only under its head event. -/
-theorem evtHead_subst_leaf {x : Var} {A : Proc} {ρ : Proc}
-    (h : (∃ e k, ρ = Proc.evtPfx e k) ∨ ρ = Proc.div) :
-    evtHead (substProc x A ρ) = evtHead ρ := by
-  rcases h with ⟨e, k, rfl⟩ | rfl
-  · cases e <;> rfl
-  · rfl
-
-/-- Disjointness of substituted branches, from disjointness of the originals
-    (guards and head events are unchanged). -/
-theorem branchesDisjoint_subst {x : Var} {A : Proc} {bs : List (BExpr × Proc)}
-    (hshape : ∀ p ∈ bs, (∃ e k, p.2 = Proc.evtPfx e k) ∨ p.2 = Proc.div)
-    (h : branchesDisjoint bs) :
-    branchesDisjoint (bs.map (fun p => (p.1, substProc x A p.2))) := by
-  rw [branchesDisjoint, List.pairwise_map]
-  refine List.Pairwise.imp_of_mem ?_ h
-  intro p q hp hq himp hheads
-  refine himp ?_
-  rwa [evtHead_subst_leaf (hshape p hp), evtHead_subst_leaf (hshape q hq)] at hheads
+/-- Apartness of substituted branches (guards and receive heads unchanged). -/
+theorem branchesApart_subst {x : Var} {A : Proc} {bs : List (BExpr × Proc)}
+    (h : branchesApart bs) :
+    branchesApart (bs.map (fun p => (p.1, substProc x A p.2))) := by
+  intro σ γ
+  rw [List.pairwise_map]
+  refine (h σ γ).imp fun hpq => hpq.imp id ?_
+  rintro ⟨c, d, hcd, hp, hq⟩
+  exact ⟨c, d, hcd, evtHead_subst hp, evtHead_subst hq⟩
 
 /-- Exhaustiveness of substituted branches (guards unchanged). -/
 theorem branchesExhaustive_subst {x : Var} {A : Proc} {bs : List (BExpr × Proc)}
@@ -223,10 +192,11 @@ theorem branchesExhaustive_subst {x : Var} {A : Proc} {bs : List (BExpr × Proc)
 
 mutual
 
-/-- Wf3's choice discipline survives substitution of a `choicesWf`,
-    `musClosed` term. -/
-theorem choicesWf_subst {x : Var} {A : Proc} (hA : choicesWf A) (hmA : A.musClosed) :
-    ∀ ρ : Proc, ρ.musClosed → choicesWf ρ → choicesWf (substProc x A ρ)
+/-- Wf3 survives unfolding: substituting a μ-term that meets it, `musClosed`,
+    for its variable. -/
+theorem choicesWf_subst {x z : Var} {ρ₀ : Proc} (hA : choicesWf (.mu z ρ₀))
+    (hmA : (Proc.mu z ρ₀).musClosed) :
+    ∀ ρ : Proc, ρ.musClosed → choicesWf ρ → choicesWf (substProc x (.mu z ρ₀) ρ)
   | .skip, _, _ | .div, _, _ => trivial
   | .rvar y, _, _ => by
       by_cases hxy : x == y
@@ -235,35 +205,45 @@ theorem choicesWf_subst {x : Var} {A : Proc} (hA : choicesWf A) (hmA : A.musClos
   | .seq ρ₁ ρ₂, hm, hw =>
       ⟨choicesWf_subst hA hmA ρ₁ hm.1 hw.1, choicesWf_subst hA hmA ρ₂ hm.2 hw.2⟩
   | .evtPfx _ k, hm, hw => choicesWf_subst hA hmA k hm hw
-  | .guard _ _, _, hw => hw.elim
+  | .guard b ρ, hm, hw => by
+      obtain ⟨hb, hap, hexh⟩ := hw
+      have e := branchesOf_subst (x := x) (z := z) (ρ₀ := ρ₀) (.guard b ρ)
+      refine ⟨branchWf_subst hA hmA ρ hm hb, ?_, ?_⟩
+      · show branchesApart (branchesOf (substProc x _ (.guard b ρ)))
+        rw [e]; exact branchesApart_subst hap
+      · show branchesExhaustive (branchesOf (substProc x _ (.guard b ρ)))
+        rw [e]; exact branchesExhaustive_subst hexh
   | .extChoice ρ₁ ρ₂, hm, hw => by
-      obtain ⟨hb₁, hb₂, hdisj, hexh⟩ := hw
+      obtain ⟨hb₁, hb₂, hap, hexh⟩ := hw
       refine ⟨branchWf_subst hA hmA ρ₁ hm.1 hb₁, branchWf_subst hA hmA ρ₂ hm.2 hb₂, ?_, ?_⟩
-      · show branchesDisjoint (branchesOf (substProc x A ρ₁) ++ branchesOf (substProc x A ρ₂))
-        rw [branchesOf_subst ρ₁ hb₁, branchesOf_subst ρ₂ hb₂, ← List.map_append]
-        exact branchesDisjoint_subst
-          (fun p hp => (List.mem_append.mp hp).elim
-            (branchesOf_shape ρ₁ hb₁ p) (branchesOf_shape ρ₂ hb₂ p)) hdisj
-      · show branchesExhaustive (branchesOf (substProc x A ρ₁) ++ branchesOf (substProc x A ρ₂))
-        rw [branchesOf_subst ρ₁ hb₁, branchesOf_subst ρ₂ hb₂, ← List.map_append]
+      · show branchesApart (branchesOf (substProc x _ ρ₁) ++ branchesOf (substProc x _ ρ₂))
+        rw [branchesOf_subst ρ₁, branchesOf_subst ρ₂, ← List.map_append]
+        exact branchesApart_subst hap
+      · show branchesExhaustive (branchesOf (substProc x _ ρ₁) ++ branchesOf (substProc x _ ρ₂))
+        rw [branchesOf_subst ρ₁, branchesOf_subst ρ₂, ← List.map_append]
         exact branchesExhaustive_subst hexh
   | .mu y ρ, hm, hw => by
       rw [substProc_closed_id (show (Proc.mu y ρ).closed from hm.1)]
       exact hw
 
-/-- Branch grammar survives substitution (leaves rewritten only under their
-    head events; continuations by `choicesWf_subst`). -/
-theorem branchWf_subst {x : Var} {A : Proc} (hA : choicesWf A) (hmA : A.musClosed) :
-    ∀ ρ : Proc, ρ.musClosed → branchWf ρ → branchWf (substProc x A ρ)
-  | .evtPfx _ k, hm, hb => choicesWf_subst hA hmA k hm hb
-  | .div, _, _ => trivial
+/-- Below a choice, likewise. -/
+theorem branchWf_subst {x z : Var} {ρ₀ : Proc} (hA : choicesWf (.mu z ρ₀))
+    (hmA : (Proc.mu z ρ₀).musClosed) :
+    ∀ ρ : Proc, ρ.musClosed → branchWf ρ → branchWf (substProc x (.mu z ρ₀) ρ)
   | .guard _ ρ, hm, hb => branchWf_subst hA hmA ρ hm hb
   | .extChoice ρ₁ ρ₂, hm, hb =>
       ⟨branchWf_subst hA hmA ρ₁ hm.1 hb.1, branchWf_subst hA hmA ρ₂ hm.2 hb.2⟩
-  | .skip, _, hb => hb.elim
-  | .seq _ _, _, hb => hb.elim
-  | .mu _ _, _, hb => hb.elim
-  | .rvar _, _, hb => hb.elim
+  | .skip, _, _ | .div, _, _ => trivial
+  | .rvar y, _, _ => by
+      by_cases hxy : x == y
+      · simp only [substProc, ite_eq_left hxy]; exact hA
+      · simp only [substProc, ite_eq_right hxy]; trivial
+  | .seq ρ₁ ρ₂, hm, hw =>
+      ⟨choicesWf_subst hA hmA ρ₁ hm.1 hw.1, choicesWf_subst hA hmA ρ₂ hm.2 hw.2⟩
+  | .evtPfx _ k, hm, hw => choicesWf_subst hA hmA k hm hw
+  | .mu y ρ, hm, hw => by
+      rw [substProc_closed_id (show (Proc.mu y ρ).closed from hm.1)]
+      exact hw
 
 end
 
@@ -271,15 +251,38 @@ end
 -- Subject reduction: the bundle is preserved by every local step
 -- ───────────────────────────────────────────────────────────────────
 
+/-- The structural part of the bundle — closed, μ-guarded, μ-closed — is
+    preserved by every local step, whatever the choices. -/
+theorem localTr_structure {env : FnEnv} {N : ChanId → ℕ}
+    {s : LocalState} {l : LocalLabel} {s' : LocalState}
+    (h : LocalTr env N s l s') :
+    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
+    s'.proc.closed ∧ s'.proc.allMuGuarded ∧ s'.proc.musClosed := by
+  induction h with
+  | divStep => intro _ _ _; exact ⟨trivial, trivial, trivial⟩
+  | evtComp | evtSend _ _ | evtLoss _ _ | evtRecv _ => intro hc hg hm; exact ⟨hc, hg, hm⟩
+  | guardT _ _ ih => intro hc hg hm; exact ih hc hg hm
+  | extL _ ih => intro hc hg hm; exact ih hc.1 hg.1 hm.1
+  | extR _ ih => intro hc hg hm; exact ih hc.2 hg.2 hm.2
+  | seqStep _ ih =>
+      intro hc hg hm
+      obtain ⟨hc', hg', hm'⟩ := ih hc.1 hg.1 hm.1
+      exact ⟨⟨hc', hc.2⟩, ⟨hg', hg.2⟩, ⟨hm', hm.2⟩⟩
+  | seqTerm _ _ ih => intro hc hg hm; exact ih hc.2 hg.2 hm.2
+  | @muUnfold y ρ _ _ _ _ _ _ _ ih =>
+      intro hc hg hm
+      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
+        (musClosed_subst hm ρ hm.2)
+
 /-- The local well-formedness bundle at a state: closed, μ-guarded, μ-closed,
-    with Wf3's choice discipline. Established at the body by well-formedness
+    with Wf3 at every choice. Established at the body by well-formedness
     and preserved by every step (`localWf_preserved`). -/
 def LocalWf (ρ : Proc) : Prop :=
   ρ.closed ∧ ρ.allMuGuarded ∧ ρ.musClosed ∧ choicesWf ρ
 
 /-- **Subject reduction.** A step from a closed, μ-guarded, μ-closed source
-    with well-formed choices (or from a well-formed choice *branch*) yields a
-    target satisfying the full bundle. -/
+    whose choices meet Wf3 (or from a branch below a choice that does)
+    yields a target satisfying the full bundle. -/
 theorem localWf_preserved {env : FnEnv} {N : ChanId → ℕ}
     {s : LocalState} {l : LocalLabel} {s' : LocalState}
     (h : LocalTr env N s l s') :
@@ -288,21 +291,12 @@ theorem localWf_preserved {env : FnEnv} {N : ChanId → ℕ}
     LocalWf s'.proc := by
   induction h with
   | divStep => intro _ _ _ _; exact ⟨trivial, trivial, trivial, trivial⟩
-  | evtComp =>
-      intro hc hg hm hw
-      exact ⟨hc, hg, hm, hw.elim id id⟩
-  | evtSend _ _ =>
-      intro hc hg hm hw
-      exact ⟨hc, hg, hm, hw.elim id id⟩
-  | evtLoss _ _ =>
-      intro hc hg hm hw
-      exact ⟨hc, hg, hm, hw.elim id id⟩
-  | evtRecv _ =>
+  | evtComp | evtSend _ _ | evtLoss _ _ | evtRecv _ =>
       intro hc hg hm hw
       exact ⟨hc, hg, hm, hw.elim id id⟩
   | guardT _ _ ih =>
       intro hc hg hm hw
-      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.elim) id))
+      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.1) id))
   | extL _ ih =>
       intro hc hg hm hw
       exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1)))
@@ -311,16 +305,15 @@ theorem localWf_preserved {env : FnEnv} {N : ChanId → ℕ}
       exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2)))
   | seqStep _ ih =>
       intro hc hg hm hw
-      have hw' := hw.elim id (fun h => h.elim)
+      have hw' := hw.elim id id
       obtain ⟨hc', hg', hm', hcw'⟩ := ih hc.1 hg.1 hm.1 (Or.inl hw'.1)
       exact ⟨⟨hc', hc.2⟩, ⟨hg', hg.2⟩, ⟨hm', hm.2⟩, ⟨hcw', hw'.2⟩⟩
   | seqTerm _ _ ih =>
       intro hc hg hm hw
-      have hw' := hw.elim id (fun h => h.elim)
-      exact ih hc.2 hg.2 hm.2 (Or.inl hw'.2)
+      exact ih hc.2 hg.2 hm.2 (Or.inl (hw.elim id id).2)
   | @muUnfold y ρ _ _ _ _ _ _ _ ih =>
       intro hc hg hm hw
-      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id (fun h => h.elim)
+      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id id
       exact ih
         (Proc.closed_substProc hc hc)
         (allMuGuarded_subst hg ρ hm.2 hg.2)

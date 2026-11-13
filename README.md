@@ -25,7 +25,10 @@ standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
   *Ileave* lifts a step of what a PD runs; computation events are labels,
   qualified by their PD, and there is no τ. *G-Sync* is a rendezvous: the
   sender's offer meets the body the receiver answers with, and both go on.
-- **Well-formedness** (`WellFormed`): Wf1–Wf3, the grammar, and the shapes MicroKit's entry points must have.
+- **Well-formedness** (`WellFormed`): Wf1–Wf3, the grammar, and the shapes
+  MicroKit's entry points must have. Wf3 is fic's guard rule: at every
+  choice some branch is enabled, and two branches are never enabled together
+  unless both receive, on different channels.
 - **Theorems over the global LTS on MicroKit**, from well-formedness and
   reachability: preservation, deadlock freedom (every reachable
   configuration has a step, or a PD waits on the environment) and
@@ -61,7 +64,9 @@ own notions; `GlobalTr MicroKit` is the global LTS on MicroKit.
 
 A `notified` body is flattened to a control-flow graph. The body's local LTS
 and the graph's interpretation are bisimilar, per invocation (`Correct`),
-and the graph of a body that meets Wf3 is deterministic per event (`Det`).
+and the graph is deterministic per event (`Det`). Both are proved for a body
+whose branches begin with an event (`Headed`, Wf3 before the guard rule),
+until the flattening is re-proved under the guard rule.
 
 ### The runtime ring (`CoreFi/Ring/`)
 

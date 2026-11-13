@@ -3,7 +3,7 @@ module
 public import CoreFi.Metatheory.DeterminismWf
 
 /-!
-# Offer determinism from well-formedness, and the sync clause along runs
+# Offer determinism from well-formedness, and the bundle along runs
 
 `G-Sync` fires a rendezvous from a `SendOffer` of the sender and a
 `RecvOffer` of the receiver. Per-label determinism of rendezvous labels
@@ -11,12 +11,12 @@ therefore needs offer determinism: two send offers on the same sync channel
 from one local state agree on the value and the continuation, and two
 receive offers of the same value agree on the continuation.
 
-Offer determinism is proved here from `LocalWf`. The sync clause of Wf3
-(`defaultSyncFree`, `WellFormed.lean`) is about branches under a `default`,
-which the calculus no longer has, so it holds of every term; it is still
-carried along runs (`DetInv`, with the `LocalWf` bundle, for every declared
-PD's residual; a PD's invocation then has both, `DetInv.invocation`), and it
-goes with Wf3 when fic's guard rule replaces it (#64).
+Offer determinism is proved here from `LocalWf`, as local determinism is
+(`Metatheory/DeterminismWf.lean`): an offer of a choice is an offer of one
+of its branches, and two enabled branches on the two sides of a choice both
+receive, on different channels. `LocalWf` is carried along
+runs (`DetInv`, for every declared PD's residual; a PD's invocation then has
+it, `DetInv.invocation`).
 -/
 
 @[expose] public section
@@ -25,491 +25,334 @@ namespace CoreFi
 
 variable {env : FnEnv} {N : ChanId → ℕ}
 
--- ───────────────────────────────────────────────────────────────────
--- The sync clause under substitution, steps and offers
--- ───────────────────────────────────────────────────────────────────
-
-section SyncFree
-variable {isSync : ChanId → Prop}
-
-/-- `defaultHeads P` survives substitution into a `choicesWf`/`branchWf`
-    term. -/
-theorem defaultHeads_subst {P : Option EvtHead → Prop} {x : Var} {A : Proc}
-    (hA : defaultHeads P A) :
-    ∀ ρ : Proc, (choicesWf ρ ∨ branchWf ρ) → defaultHeads P ρ → defaultHeads P (substProc x A ρ)
-  | .skip, _, _ => trivial
-  | .div, _, _ => trivial
-  | .rvar y, _, _ => by
-      by_cases hxy : x = y
-      · subst hxy; simpa [substProc] using hA
-      · have hbeq : ¬ (x == y) := by simpa [beq_iff_eq] using hxy
-        show defaultHeads P (if x == y then A else .rvar y)
-        rw [ite_eq_right hbeq]; trivial
-  | .seq ρ₁ ρ₂, hw, hd => by
-      have hw' : choicesWf (.seq ρ₁ ρ₂) := hw.elim id (fun h => h.elim)
-      exact ⟨defaultHeads_subst hA ρ₁ (Or.inl hw'.1) hd.1,
-             defaultHeads_subst hA ρ₂ (Or.inl hw'.2) hd.2⟩
-  | .evtPfx _ k, hw, hd => by
-      have hw' : choicesWf k := hw.elim id id
-      exact defaultHeads_subst hA k (Or.inl hw') hd
-  | .guard _ ρ, hw, hd => by
-      have hw' : branchWf ρ := hw.elim (fun h => h.elim) id
-      exact defaultHeads_subst hA ρ (Or.inr hw') hd
-  | .extChoice ρ₁ ρ₂, hw, hd => by
-      have hb : branchWf ρ₁ ∧ branchWf ρ₂ := hw.elim (fun h => ⟨h.1, h.2.1⟩) id
-      exact ⟨defaultHeads_subst hA ρ₁ (Or.inr hb.1) hd.1,
-             defaultHeads_subst hA ρ₂ (Or.inr hb.2) hd.2⟩
-  | .mu y ρ, hw, hd => by
-      have hw' : choicesWf ρ := hw.elim id (fun h => h.elim)
-      by_cases hxy : x = y
-      · subst hxy; simpa [substProc] using hd
-      · have hbeq : ¬ (x == y) := by simpa [beq_iff_eq] using hxy
-        show defaultHeads P (if x == y then .mu y ρ else .mu y (substProc x A ρ))
-        rw [ite_eq_right hbeq]
-        exact defaultHeads_subst hA ρ (Or.inl hw') hd
-
-/-- The sync clause survives substitution of a sync-free term. -/
-theorem defaultSyncFree_subst {x : Var} {A : Proc} (hA : defaultSyncFree isSync A) :
-    ∀ ρ : Proc, (choicesWf ρ ∨ branchWf ρ) → defaultSyncFree isSync ρ →
-      defaultSyncFree isSync (substProc x A ρ) :=
-  defaultHeads_subst hA
-
-/-- `defaultHeads P` is preserved by every local step (side conditions as in
-    `localWf_preserved`, which supplies the bundle for the μ-unfold case). -/
-theorem defaultHeads_localTr {P : Option EvtHead → Prop} {s : LocalState} {l : LocalLabel}
-    {s' : LocalState} (h : LocalTr env N s l s') :
-    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    (choicesWf s.proc ∨ branchWf s.proc) →
-    defaultHeads P s.proc → defaultHeads P s'.proc := by
-  induction h with
-  | divStep => intro _ _ _ _ hd; exact hd
-  | evtComp => intro _ _ _ _ hd; exact hd
-  | evtSend _ _ => intro _ _ _ _ hd; exact hd
-  | evtLoss _ _ => intro _ _ _ _ hd; exact hd
-  | evtRecv _ => intro _ _ _ _ hd; exact hd
-  | guardT _ _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.elim) id)) hd
-  | extL _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1))) hd.1
-  | extR _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2))) hd.2
-  | seqStep _ ih =>
-      intro hc hg hm hw hd
-      have hw' := hw.elim id (fun h => h.elim)
-      exact ⟨ih hc.1 hg.1 hm.1 (Or.inl hw'.1) hd.1, hd.2⟩
-  | seqTerm _ _ ih =>
-      intro hc hg hm hw hd
-      have hw' := hw.elim id (fun h => h.elim)
-      exact ih hc.2 hg.2 hm.2 (Or.inl hw'.2) hd.2
-  | @muUnfold y ρ _ _ _ _ _ _ _ ih =>
-      intro hc hg hm hw hd
-      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id (fun h => h.elim)
-      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw' hm ρ hm.2 hw'))
-        (defaultHeads_subst hd ρ (Or.inl hw') hd)
-
-/-- The sync clause is preserved by every local step. -/
-theorem defaultSyncFree_localTr {s : LocalState} {l : LocalLabel} {s' : LocalState}
-    (h : LocalTr env N s l s') :
-    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    (choicesWf s.proc ∨ branchWf s.proc) →
-    defaultSyncFree isSync s.proc → defaultSyncFree isSync s'.proc :=
-  defaultHeads_localTr h
-
-/-- `defaultSyncFree` is preserved by firing a send offer. -/
-theorem defaultSyncFree_sendOffer {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (h : SendOffer env N s c v s') :
-    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    (choicesWf s.proc ∨ branchWf s.proc) →
-    defaultSyncFree isSync s.proc → defaultSyncFree isSync s'.proc := by
-  induction h with
-  | here => intro _ _ _ _ hd; exact hd
-  | guardT _ _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.elim) id)) hd
-  | extL _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1))) hd.1
-  | extR _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2))) hd.2
-  | seqStep _ ih =>
-      intro hc hg hm hw hd
-      have hw' := hw.elim id (fun h => h.elim)
-      exact ⟨ih hc.1 hg.1 hm.1 (Or.inl hw'.1) hd.1, hd.2⟩
-  | seqTerm _ _ ih =>
-      intro hc hg hm hw hd
-      have hw' := hw.elim id (fun h => h.elim)
-      exact ih hc.2 hg.2 hm.2 (Or.inl hw'.2) hd.2
-  | @muUnfold y ρ _ _ _ _ _ _ ih =>
-      intro hc hg hm hw hd
-      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id (fun h => h.elim)
-      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw' hm ρ hm.2 hw'))
-        (defaultSyncFree_subst hd ρ (Or.inl hw') hd)
-
-/-- `defaultSyncFree` is preserved by firing a receive offer. -/
-theorem defaultSyncFree_recvOffer {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (h : RecvOffer env N s c v s') :
-    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    (choicesWf s.proc ∨ branchWf s.proc) →
-    defaultSyncFree isSync s.proc → defaultSyncFree isSync s'.proc := by
-  induction h with
-  | here => intro _ _ _ _ hd; exact hd
-  | guardT _ _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.elim) id)) hd
-  | extL _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1))) hd.1
-  | extR _ ih =>
-      intro hc hg hm hw hd
-      exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2))) hd.2
-  | seqStep _ ih =>
-      intro hc hg hm hw hd
-      have hw' := hw.elim id (fun h => h.elim)
-      exact ⟨ih hc.1 hg.1 hm.1 (Or.inl hw'.1) hd.1, hd.2⟩
-  | seqTerm _ _ ih =>
-      intro hc hg hm hw hd
-      have hw' := hw.elim id (fun h => h.elim)
-      exact ih hc.2 hg.2 hm.2 (Or.inl hw'.2) hd.2
-  | @muUnfold y ρ _ _ _ _ _ _ ih =>
-      intro hc hg hm hw hd
-      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id (fun h => h.elim)
-      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw' hm ρ hm.2 hw'))
-        (defaultSyncFree_subst hd ρ (Or.inl hw') hd)
+section Offers
 
 -- ───────────────────────────────────────────────────────────────────
--- Offers from branch trees
+-- An offer of a choice is an offer of one of its branches
 -- ───────────────────────────────────────────────────────────────────
 
-/-- A send offer from an event-headed branch tree comes from exactly one
-    collected branch: merged guard true, head `c!`, and the offer is the
-    leaf's own. -/
-theorem branchWf_sendOffer :
-    ∀ {ρ : Proc}, branchWf ρ →
-      ∀ {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val} {s' : LocalState},
-        SendOffer env N ⟨ρ, σ, γ⟩ c v s' →
-        ∃ i, ∃ hi : i < (branchesOf ρ).length,
-          ((branchesOf ρ)[i]).1.eval σ γ = true ∧
-          evtHead ((branchesOf ρ)[i]).2 = some (.send c) ∧
-          SendOffer env N ⟨((branchesOf ρ)[i]).2, σ, γ⟩ c v s'
-  | .evtPfx e k, _, σ, γ, c, v, s', h => by
-      refine ⟨0, by simp [branchesOf], rfl, ?_, h⟩
-      cases h; rfl
-  | .div, _, _, _, _, _, _, h => by cases h
-  | .guard b ρ, hb, σ, γ, c, v, s', h => by
+/-- A send offer of a term is a send offer of one of its collected branches
+    whose guard holds. -/
+theorem sendOffer_branch :
+    ∀ {ρ : Proc} {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val} {s' : LocalState},
+      SendOffer env N ⟨ρ, σ, γ⟩ c v s' →
+      ∃ pr ∈ branchesOf ρ, pr.1.eval σ γ = true ∧ SendOffer env N ⟨pr.2, σ, γ⟩ c v s'
+  | .guard b ρ, _, _, _, _, _, h => by
       cases h with
       | guardT hbt hoff =>
-          obtain ⟨i, hi, hg, hh, hoff'⟩ := branchWf_sendOffer (ρ := ρ) hb hoff
-          refine ⟨i, by simpa [branchesOf] using hi, ?_, ?_, ?_⟩
-          · simp only [branchesOf, List.getElem_map, BExpr.eval]
-            rw [hbt, hg]; rfl
-          · simpa only [branchesOf, List.getElem_map] using hh
-          · simpa only [branchesOf, List.getElem_map] using hoff'
-  | .extChoice ρ₁ ρ₂, hb, σ, γ, c, v, s', h => by
+          obtain ⟨pr, hpr, hg, hoff'⟩ := sendOffer_branch hoff
+          exact ⟨(.and b pr.1, pr.2), List.mem_map.mpr ⟨pr, hpr, rfl⟩,
+            by simp [BExpr.eval, hbt, hg], hoff'⟩
+  | .extChoice ρ₁ ρ₂, _, _, _, _, _, h => by
       cases h with
       | extL hoff =>
-          obtain ⟨i, hi, hg, hh, hoff'⟩ := branchWf_sendOffer hb.1 hoff
-          refine ⟨i, ?_, ?_, ?_, ?_⟩
-          · simp only [branchesOf, List.length_append]; omega
-          · simpa only [branchesOf, List.getElem_append_left hi] using hg
-          · simpa only [branchesOf, List.getElem_append_left hi] using hh
-          · simpa only [branchesOf, List.getElem_append_left hi] using hoff'
+          obtain ⟨pr, hpr, hrest⟩ := sendOffer_branch hoff
+          exact ⟨pr, List.mem_append_left _ hpr, hrest⟩
       | extR hoff =>
-          obtain ⟨i, hi, hg, hh, hoff'⟩ := branchWf_sendOffer hb.2 hoff
-          refine ⟨i + (branchesOf ρ₁).length, ?_, ?_, ?_, ?_⟩
-          · simp only [branchesOf, List.length_append]; omega
-          · simpa only [branchesOf, List.getElem_append_right' (branchesOf ρ₁) hi] using hg
-          · simpa only [branchesOf, List.getElem_append_right' (branchesOf ρ₁) hi] using hh
-          · simpa only [branchesOf, List.getElem_append_right' (branchesOf ρ₁) hi] using hoff'
-  | .skip, h, _, _, _, _, _, _ => h.elim
-  | .seq _ _, h, _, _, _, _, _, _ => h.elim
-  | .mu _ _, h, _, _, _, _, _, _ => h.elim
-  | .rvar _, h, _, _, _, _, _, _ => h.elim
+          obtain ⟨pr, hpr, hrest⟩ := sendOffer_branch hoff
+          exact ⟨pr, List.mem_append_right _ hpr, hrest⟩
+  | .skip, _, _, _, _, _, h | .div, _, _, _, _, _, h | .rvar _, _, _, _, _, _, h
+  | .evtPfx _ _, _, _, _, _, _, h | .seq _ _, _, _, _, _, _, h | .mu _ _, _, _, _, _, _, h =>
+      ⟨_, List.mem_singleton_self _, rfl, h⟩
 
-/-- Receive-offer analogue of `branchWf_sendOffer`. -/
-theorem branchWf_recvOffer :
-    ∀ {ρ : Proc}, branchWf ρ →
-      ∀ {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val} {s' : LocalState},
-        RecvOffer env N ⟨ρ, σ, γ⟩ c v s' →
-        ∃ i, ∃ hi : i < (branchesOf ρ).length,
-          ((branchesOf ρ)[i]).1.eval σ γ = true ∧
-          evtHead ((branchesOf ρ)[i]).2 = some (.recv c) ∧
-          RecvOffer env N ⟨((branchesOf ρ)[i]).2, σ, γ⟩ c v s'
-  | .evtPfx e k, _, σ, γ, c, v, s', h => by
-      refine ⟨0, by simp [branchesOf], rfl, ?_, h⟩
-      cases h; rfl
-  | .div, _, _, _, _, _, _, h => by cases h
-  | .guard b ρ, hb, σ, γ, c, v, s', h => by
+/-- Receive-offer analogue of `sendOffer_branch`. -/
+theorem recvOffer_branch :
+    ∀ {ρ : Proc} {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val} {s' : LocalState},
+      RecvOffer env N ⟨ρ, σ, γ⟩ c v s' →
+      ∃ pr ∈ branchesOf ρ, pr.1.eval σ γ = true ∧ RecvOffer env N ⟨pr.2, σ, γ⟩ c v s'
+  | .guard b ρ, _, _, _, _, _, h => by
       cases h with
       | guardT hbt hoff =>
-          obtain ⟨i, hi, hg, hh, hoff'⟩ := branchWf_recvOffer (ρ := ρ) hb hoff
-          refine ⟨i, by simpa [branchesOf] using hi, ?_, ?_, ?_⟩
-          · simp only [branchesOf, List.getElem_map, BExpr.eval]
-            rw [hbt, hg]; rfl
-          · simpa only [branchesOf, List.getElem_map] using hh
-          · simpa only [branchesOf, List.getElem_map] using hoff'
-  | .extChoice ρ₁ ρ₂, hb, σ, γ, c, v, s', h => by
+          obtain ⟨pr, hpr, hg, hoff'⟩ := recvOffer_branch hoff
+          exact ⟨(.and b pr.1, pr.2), List.mem_map.mpr ⟨pr, hpr, rfl⟩,
+            by simp [BExpr.eval, hbt, hg], hoff'⟩
+  | .extChoice ρ₁ ρ₂, _, _, _, _, _, h => by
       cases h with
       | extL hoff =>
-          obtain ⟨i, hi, hg, hh, hoff'⟩ := branchWf_recvOffer hb.1 hoff
-          refine ⟨i, ?_, ?_, ?_, ?_⟩
-          · simp only [branchesOf, List.length_append]; omega
-          · simpa only [branchesOf, List.getElem_append_left hi] using hg
-          · simpa only [branchesOf, List.getElem_append_left hi] using hh
-          · simpa only [branchesOf, List.getElem_append_left hi] using hoff'
+          obtain ⟨pr, hpr, hrest⟩ := recvOffer_branch hoff
+          exact ⟨pr, List.mem_append_left _ hpr, hrest⟩
       | extR hoff =>
-          obtain ⟨i, hi, hg, hh, hoff'⟩ := branchWf_recvOffer hb.2 hoff
-          refine ⟨i + (branchesOf ρ₁).length, ?_, ?_, ?_, ?_⟩
-          · simp only [branchesOf, List.length_append]; omega
-          · simpa only [branchesOf, List.getElem_append_right' (branchesOf ρ₁) hi] using hg
-          · simpa only [branchesOf, List.getElem_append_right' (branchesOf ρ₁) hi] using hh
-          · simpa only [branchesOf, List.getElem_append_right' (branchesOf ρ₁) hi] using hoff'
-  | .skip, h, _, _, _, _, _, _ => h.elim
-  | .seq _ _, h, _, _, _, _, _, _ => h.elim
-  | .mu _ _, h, _, _, _, _, _, _ => h.elim
-  | .rvar _, h, _, _, _, _, _, _ => h.elim
+          obtain ⟨pr, hpr, hrest⟩ := recvOffer_branch hoff
+          exact ⟨pr, List.mem_append_right _ hpr, hrest⟩
+  | .skip, _, _, _, _, _, h | .div, _, _, _, _, _, h | .rvar _, _, _, _, _, _, h
+  | .evtPfx _ _, _, _, _, _, _, h | .seq _ _, _, _, _, _, _, h | .mu _ _, _, _, _, _, _, h =>
+      ⟨_, List.mem_singleton_self _, rfl, h⟩
 
-/-- Two send offers on one channel from a Wf3-disjoint branch tree agree on
-    value and continuation: same leaf (a `here`), or two branches with head
-    `c!` and both guards true, against `branchesDisjoint`. -/
-theorem branchTree_sendOffer_det {ρ : Proc} (hb : branchWf ρ)
-    (hd : branchesDisjoint (branchesOf ρ))
-    {σ : LocalStore} {γ : ChanView} {c : ChanId} {v₁ v₂ : Val} {s₁ s₂ : LocalState}
-    (h₁ : SendOffer env N ⟨ρ, σ, γ⟩ c v₁ s₁) (h₂ : SendOffer env N ⟨ρ, σ, γ⟩ c v₂ s₂) :
-    v₁ = v₂ ∧ s₁ = s₂ := by
-  obtain ⟨i, hi, hg₁, hh₁, ho₁⟩ := branchWf_sendOffer hb h₁
-  obtain ⟨j, hj, hg₂, hh₂, ho₂⟩ := branchWf_sendOffer hb h₂
-  by_cases hij : i = j
-  · subst hij
-    rcases branchesOf_shape ρ hb _ (List.getElem_mem hi) with ⟨e, k, hleaf⟩ | hleaf
-    · rw [hleaf] at ho₁ ho₂
-      cases ho₁ with
-      | here => cases ho₂ with | here => exact ⟨rfl, rfl⟩
-    · rw [hleaf] at ho₁; cases ho₁
-  · exfalso
-    have hR := List.pairwise_iff_getElem.mp hd
-    have hheads : evtHead ((branchesOf ρ)[i]).2 = evtHead ((branchesOf ρ)[j]).2 := by
-      rw [hh₁, hh₂]
-    rcases Nat.lt_or_gt_of_ne hij with hlt | hgt
-    · exact hR i j hi hj hlt hheads σ γ ⟨hg₁, hg₂⟩
-    · exact hR j i hj hi hgt hheads.symm σ γ ⟨hg₂, hg₁⟩
+/-- A term that begins with a receive offers no send. -/
+theorem sendOffer_of_recv_head :
+    ∀ {ρ : Proc} {c' : ChanId} {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val}
+      {s' : LocalState}, evtHead ρ = some (.recv c') → ¬ SendOffer env N ⟨ρ, σ, γ⟩ c v s'
+  | .evtPfx (.recv _ _) _, _, _, _, _, _, _, _, h => by cases h
+  | .evtPfx (.comp _ _) _, _, _, _, _, _, _, hh, _ | .evtPfx (.send _ _) _, _, _, _, _, _, _, hh, _
+  | .skip, _, _, _, _, _, _, hh, _ | .div, _, _, _, _, _, _, hh, _
+  | .rvar _, _, _, _, _, _, _, hh, _ | .guard _ _, _, _, _, _, _, _, hh, _
+  | .extChoice _ _, _, _, _, _, _, _, hh, _ | .seq _ _, _, _, _, _, _, _, hh, _
+  | .mu _ _, _, _, _, _, _, _, hh, _ => by simp [evtHead, hangName] at hh
 
-/-- Receive-offer analogue: same value in, same continuation out. -/
-theorem branchTree_recvOffer_det {ρ : Proc} (hb : branchWf ρ)
-    (hd : branchesDisjoint (branchesOf ρ))
-    {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val} {s₁ s₂ : LocalState}
-    (h₁ : RecvOffer env N ⟨ρ, σ, γ⟩ c v s₁) (h₂ : RecvOffer env N ⟨ρ, σ, γ⟩ c v s₂) :
-    s₁ = s₂ := by
-  obtain ⟨i, hi, hg₁, hh₁, ho₁⟩ := branchWf_recvOffer hb h₁
-  obtain ⟨j, hj, hg₂, hh₂, ho₂⟩ := branchWf_recvOffer hb h₂
-  by_cases hij : i = j
-  · subst hij
-    rcases branchesOf_shape ρ hb _ (List.getElem_mem hi) with ⟨e, k, hleaf⟩ | hleaf
-    · rw [hleaf] at ho₁ ho₂
-      cases ho₁ with
-      | here => cases ho₂ with | here => rfl
-    · rw [hleaf] at ho₁; cases ho₁
-  · exfalso
-    have hR := List.pairwise_iff_getElem.mp hd
-    have hheads : evtHead ((branchesOf ρ)[i]).2 = evtHead ((branchesOf ρ)[j]).2 := by
-      rw [hh₁, hh₂]
-    rcases Nat.lt_or_gt_of_ne hij with hlt | hgt
-    · exact hR i j hi hj hlt hheads σ γ ⟨hg₁, hg₂⟩
-    · exact hR j i hj hi hgt hheads.symm σ γ ⟨hg₂, hg₁⟩
+/-- A term that begins with a receive on `c'` offers a receive on `c'` only. -/
+theorem recvOffer_of_recv_head :
+    ∀ {ρ : Proc} {c' : ChanId} {σ : LocalStore} {γ : ChanView} {c : ChanId} {v : Val}
+      {s' : LocalState}, evtHead ρ = some (.recv c') → RecvOffer env N ⟨ρ, σ, γ⟩ c v s' → c' = c
+  | .evtPfx (.recv _ _) _, _, _, _, _, _, _, hh, h => by
+      simp only [evtHead, Option.some.injEq, EvtHead.recv.injEq] at hh
+      subst hh
+      cases h; rfl
+  | .evtPfx (.comp _ _) _, _, _, _, _, _, _, hh, _ | .evtPfx (.send _ _) _, _, _, _, _, _, _, hh, _
+  | .skip, _, _, _, _, _, _, hh, _ | .div, _, _, _, _, _, _, hh, _
+  | .rvar _, _, _, _, _, _, _, hh, _ | .guard _ _, _, _, _, _, _, _, hh, _
+  | .extChoice _ _, _, _, _, _, _, _, hh, _ | .seq _ _, _, _, _, _, _, _, hh, _
+  | .mu _ _, _, _, _, _, _, _, hh, _ => by simp [evtHead, hangName] at hh
 
 -- ───────────────────────────────────────────────────────────────────
--- Terminated terms offer nothing on sync channels
+-- Terminated terms offer nothing
 -- ───────────────────────────────────────────────────────────────────
 
-/-- A terminated `LocalWf`, sync-free term makes no send offer on a sync
-    channel (offer analogue of `terminated_no_localTr`, from Wf3 alone). -/
-theorem terminated_no_sendOffer_wf {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+/-- A terminated well-formed term makes no send offer (offer analogue of
+    `terminated_no_localTr`). -/
+theorem terminated_no_sendOffer {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
     (h : SendOffer env N s c v s') :
-    LocalWf s.proc → defaultSyncFree isSync s.proc → isSync c →
-    terminated N s.store s.view s.proc → False := by
+    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
+    ApartAt s.store s.view s.proc → terminated N s.store s.view s.proc → False := by
   induction h with
-  | here => intro _ _ _ ht; exact ht
-  | guardT _ _ _ => intro hw _ _ _; exact (hw.2.2.2 : choicesWf (.guard _ _)).elim
-  | extL _ _ => intro _ _ _ ht; exact ht
-  | extR _ _ => intro _ _ _ ht; exact ht
-  | seqStep _ ih => intro hw hd hc ht; exact ih (LocalWf.seq_left hw) hd.1 hc ht.1
-  | seqTerm _ _ ih => intro hw hd hc ht; exact ih (LocalWf.seq_right hw) hd.2 hc ht.2
+  | here => intro _ _ _ _ ht; exact ht
+  | guardT hb _ ih => intro hc hg hm hw ht; exact ih hc hg hm (hw.guard hb) ht.2
+  | extL hoff ih =>
+      intro hc hg hm hw ht
+      rcases ht with ht | ht
+      · exact ih hc.1 hg.1 hm.1 hw.left ht
+      · obtain ⟨p, hp, hgp, hop⟩ := sendOffer_branch hoff
+        obtain ⟨q, hq, hgq, htq⟩ := terminated_branch ht
+        obtain ⟨-, d, -, -, hd⟩ := (hw.cross hp hq).recv_of_eval hgp hgq
+        exact not_terminated_of_recv_head hd htq
+  | extR hoff ih =>
+      intro hc hg hm hw ht
+      rcases ht with ht | ht
+      · obtain ⟨p, hp, hgp, hop⟩ := sendOffer_branch hoff
+        obtain ⟨q, hq, hgq, htq⟩ := terminated_branch ht
+        obtain ⟨-, d, -, -, hd⟩ := (hw.cross hq hp).symm.recv_of_eval hgp hgq
+        exact not_terminated_of_recv_head hd htq
+      · exact ih hc.2 hg.2 hm.2 hw.right ht
+  | seqStep _ ih => intro hc hg hm hw ht; exact ih hc.1 hg.1 hm.1 (Or.inl hw.seq.1) ht.1
+  | seqTerm _ _ ih => intro hc hg hm hw ht; exact ih hc.2 hg.2 hm.2 (Or.inl hw.seq.2) ht.2
   | @muUnfold x ρ _ _ _ _ _ _ ih =>
-      intro hw hd hc ht
-      exact ih (LocalWf.unfold hw) (defaultSyncFree_subst hd ρ (Or.inl hw.2.2.2) hd) hc
-        (by rw [terminated_subst hw.2.1.1]; exact ht)
+      intro hc hg hm hw ht
+      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
+        (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw.mu hm ρ hm.2 hw.mu))
+        (by rw [terminated_subst hg.1]; exact ht)
 
-/-- Receive-offer analogue of `terminated_no_sendOffer_wf`. -/
-theorem terminated_no_recvOffer_wf {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+/-- Receive-offer analogue of `terminated_no_sendOffer`. -/
+theorem terminated_no_recvOffer {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
     (h : RecvOffer env N s c v s') :
-    LocalWf s.proc → defaultSyncFree isSync s.proc → isSync c →
-    terminated N s.store s.view s.proc → False := by
+    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
+    ApartAt s.store s.view s.proc → terminated N s.store s.view s.proc → False := by
   induction h with
-  | here => intro _ _ _ ht; exact ht
-  | guardT _ _ _ => intro hw _ _ _; exact (hw.2.2.2 : choicesWf (.guard _ _)).elim
-  | extL _ _ => intro _ _ _ ht; exact ht
-  | extR _ _ => intro _ _ _ ht; exact ht
-  | seqStep _ ih => intro hw hd hc ht; exact ih (LocalWf.seq_left hw) hd.1 hc ht.1
-  | seqTerm _ _ ih => intro hw hd hc ht; exact ih (LocalWf.seq_right hw) hd.2 hc ht.2
+  | here => intro _ _ _ _ ht; exact ht
+  | guardT hb _ ih => intro hc hg hm hw ht; exact ih hc hg hm (hw.guard hb) ht.2
+  | extL hoff ih =>
+      intro hc hg hm hw ht
+      rcases ht with ht | ht
+      · exact ih hc.1 hg.1 hm.1 hw.left ht
+      · obtain ⟨p, hp, hgp, hop⟩ := recvOffer_branch hoff
+        obtain ⟨q, hq, hgq, htq⟩ := terminated_branch ht
+        obtain ⟨-, d, -, -, hd⟩ := (hw.cross hp hq).recv_of_eval hgp hgq
+        exact not_terminated_of_recv_head hd htq
+  | extR hoff ih =>
+      intro hc hg hm hw ht
+      rcases ht with ht | ht
+      · obtain ⟨p, hp, hgp, hop⟩ := recvOffer_branch hoff
+        obtain ⟨q, hq, hgq, htq⟩ := terminated_branch ht
+        obtain ⟨-, d, -, -, hd⟩ := (hw.cross hq hp).symm.recv_of_eval hgp hgq
+        exact not_terminated_of_recv_head hd htq
+      · exact ih hc.2 hg.2 hm.2 hw.right ht
+  | seqStep _ ih => intro hc hg hm hw ht; exact ih hc.1 hg.1 hm.1 (Or.inl hw.seq.1) ht.1
+  | seqTerm _ _ ih => intro hc hg hm hw ht; exact ih hc.2 hg.2 hm.2 (Or.inl hw.seq.2) ht.2
   | @muUnfold x ρ _ _ _ _ _ _ ih =>
-      intro hw hd hc ht
-      exact ih (LocalWf.unfold hw) (defaultSyncFree_subst hd ρ (Or.inl hw.2.2.2) hd) hc
-        (by rw [terminated_subst hw.2.1.1]; exact ht)
+      intro hc hg hm hw ht
+      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
+        (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw.mu hm ρ hm.2 hw.mu))
+        (by rw [terminated_subst hg.1]; exact ht)
 
 -- ───────────────────────────────────────────────────────────────────
--- Offer determinism from `LocalWf` and the sync clause
+-- Offer determinism
 -- ───────────────────────────────────────────────────────────────────
 
-/-- **Send-offer determinism from well-formedness**: on a sync channel, two
-    send offers from a `LocalWf`, sync-free state agree on the value and the
-    continuation. -/
-theorem sendOffer_det_wf {s s₁ s₂ : LocalState} {c : ChanId} {v₁ v₂ : Val}
-    (hw : LocalWf s.proc) (hd : defaultSyncFree isSync s.proc) (hc : isSync c)
-    (h₁ : SendOffer env N s c v₁ s₁) (h₂ : SendOffer env N s c v₂ s₂) :
-    v₁ = v₂ ∧ s₁ = s₂ := by
+/-- Send-offer determinism below a choice, as `localTr_det_apart`: across
+    the sides of a choice two enabled branches both receive, and a receive
+    offers no send. -/
+theorem sendOffer_det_apart {s s₁ s₂ : LocalState} {c : ChanId} {v₁ v₂ : Val}
+    (h₁ : SendOffer env N s c v₁ s₁) :
+    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
+    ApartAt s.store s.view s.proc → SendOffer env N s c v₂ s₂ → v₁ = v₂ ∧ s₁ = s₂ := by
   induction h₁ generalizing v₂ s₂ with
-  | here => cases h₂ with | here => exact ⟨rfl, rfl⟩
-  | guardT _ _ _ => exact (hw.2.2.2 : choicesWf (.guard _ _)).elim
-  | @extL ρ₁ ρ₂ _ _ _ _ _ hoff _ =>
-      obtain ⟨hb₁, hb₂, hdis, -⟩ : choicesWf (.extChoice ρ₁ ρ₂) := hw.2.2.2
-      exact branchTree_sendOffer_det (ρ := .extChoice ρ₁ ρ₂) ⟨hb₁, hb₂⟩ hdis (.extL hoff) h₂
-  | @extR ρ₁ ρ₂ _ _ _ _ _ hoff _ =>
-      obtain ⟨hb₁, hb₂, hdis, -⟩ : choicesWf (.extChoice ρ₁ ρ₂) := hw.2.2.2
-      exact branchTree_sendOffer_det (ρ := .extChoice ρ₁ ρ₂) ⟨hb₁, hb₂⟩ hdis (.extR hoff) h₂
-  | seqStep hoff ih =>
+  | here => intro _ _ _ _ h₂; cases h₂ with | here => exact ⟨rfl, rfl⟩
+  | guardT hb _ ih =>
+      intro hc hg hm hw h₂
+      cases h₂ with | guardT _ h₂ => exact ih hc hg hm (hw.guard hb) h₂
+  | extL hoff ih =>
+      intro hc hg hm hw h₂
       cases h₂ with
-      | seqStep hoff₂ =>
-          obtain ⟨hv, hs⟩ := ih (LocalWf.seq_left hw) hd.1 hc hoff₂
+      | extL h₂ => exact ih hc.1 hg.1 hm.1 hw.left h₂
+      | extR h₂ =>
+          obtain ⟨p, hp, hgp, hop⟩ := sendOffer_branch hoff
+          obtain ⟨q, hq, hgq, -⟩ := sendOffer_branch h₂
+          obtain ⟨_, _, _, hc', -⟩ := (hw.cross hp hq).recv_of_eval hgp hgq
+          exact (sendOffer_of_recv_head hc' hop).elim
+  | extR hoff ih =>
+      intro hc hg hm hw h₂
+      cases h₂ with
+      | extR h₂ => exact ih hc.2 hg.2 hm.2 hw.right h₂
+      | extL h₂ =>
+          obtain ⟨p, hp, hgp, hop⟩ := sendOffer_branch hoff
+          obtain ⟨q, hq, hgq, -⟩ := sendOffer_branch h₂
+          obtain ⟨_, _, _, hc', -⟩ := (hw.cross hq hp).symm.recv_of_eval hgp hgq
+          exact (sendOffer_of_recv_head hc' hop).elim
+  | seqStep hoff ih =>
+      intro hc hg hm hw h₂
+      cases h₂ with
+      | seqStep h₂ =>
+          obtain ⟨hv, hs⟩ := ih hc.1 hg.1 hm.1 (Or.inl hw.seq.1) h₂
           injection hs with e₁ e₂ e₃
           subst e₁; subst e₂; subst e₃
           exact ⟨hv, rfl⟩
       | seqTerm hterm₂ _ =>
-          exact (terminated_no_sendOffer_wf hoff (LocalWf.seq_left hw) hd.1 hc hterm₂).elim
-  | seqTerm hterm hoff ih =>
+          exact (terminated_no_sendOffer hoff hc.1 hg.1 hm.1 (Or.inl hw.seq.1) hterm₂).elim
+  | seqTerm hterm _ ih =>
+      intro hc hg hm hw h₂
       cases h₂ with
-      | seqStep hoff₂ =>
-          exact (terminated_no_sendOffer_wf hoff₂ (LocalWf.seq_left hw) hd.1 hc hterm).elim
-      | seqTerm _ hoff₂ => exact ih (LocalWf.seq_right hw) hd.2 hc hoff₂
+      | seqStep h₂ =>
+          exact (terminated_no_sendOffer h₂ hc.1 hg.1 hm.1 (Or.inl hw.seq.1) hterm).elim
+      | seqTerm _ h₂ => exact ih hc.2 hg.2 hm.2 (Or.inl hw.seq.2) h₂
   | @muUnfold x ρ _ _ _ _ _ _ ih =>
+      intro hc hg hm hw h₂
       cases h₂ with
-      | muUnfold hoff₂ =>
-          exact ih (LocalWf.unfold hw) (defaultSyncFree_subst hd ρ (Or.inl hw.2.2.2) hd) hc hoff₂
+      | muUnfold h₂ =>
+          exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
+            (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw.mu hm ρ hm.2 hw.mu)) h₂
 
-/-- **Receive-offer determinism from well-formedness**: on a sync channel,
-    two receive offers of the same value from a `LocalWf`, sync-free state
-    agree on the continuation. -/
-theorem recvOffer_det_wf {s s₁ s₂ : LocalState} {c : ChanId} {v : Val}
-    (hw : LocalWf s.proc) (hd : defaultSyncFree isSync s.proc) (hc : isSync c)
-    (h₁ : RecvOffer env N s c v s₁) (h₂ : RecvOffer env N s c v s₂) : s₁ = s₂ := by
+/-- Receive-offer determinism below a choice: across the sides of a choice
+    two enabled branches receive on different channels, so not both on `c`. -/
+theorem recvOffer_det_apart {s s₁ s₂ : LocalState} {c : ChanId} {v : Val}
+    (h₁ : RecvOffer env N s c v s₁) :
+    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
+    ApartAt s.store s.view s.proc → RecvOffer env N s c v s₂ → s₁ = s₂ := by
   induction h₁ generalizing s₂ with
-  | here => cases h₂ with | here => rfl
-  | guardT _ _ _ => exact (hw.2.2.2 : choicesWf (.guard _ _)).elim
-  | @extL ρ₁ ρ₂ _ _ _ _ _ hoff _ =>
-      obtain ⟨hb₁, hb₂, hdis, -⟩ : choicesWf (.extChoice ρ₁ ρ₂) := hw.2.2.2
-      exact branchTree_recvOffer_det (ρ := .extChoice ρ₁ ρ₂) ⟨hb₁, hb₂⟩ hdis (.extL hoff) h₂
-  | @extR ρ₁ ρ₂ _ _ _ _ _ hoff _ =>
-      obtain ⟨hb₁, hb₂, hdis, -⟩ : choicesWf (.extChoice ρ₁ ρ₂) := hw.2.2.2
-      exact branchTree_recvOffer_det (ρ := .extChoice ρ₁ ρ₂) ⟨hb₁, hb₂⟩ hdis (.extR hoff) h₂
-  | seqStep hoff ih =>
+  | here => intro _ _ _ _ h₂; cases h₂ with | here => rfl
+  | guardT hb _ ih =>
+      intro hc hg hm hw h₂
+      cases h₂ with | guardT _ h₂ => exact ih hc hg hm (hw.guard hb) h₂
+  | extL hoff ih =>
+      intro hc hg hm hw h₂
       cases h₂ with
-      | seqStep hoff₂ =>
-          have hs := ih (LocalWf.seq_left hw) hd.1 hc hoff₂
+      | extL h₂ => exact ih hc.1 hg.1 hm.1 hw.left h₂
+      | extR h₂ =>
+          obtain ⟨p, hp, hgp, hop⟩ := recvOffer_branch hoff
+          obtain ⟨q, hq, hgq, hoq⟩ := recvOffer_branch h₂
+          obtain ⟨c₁, c₂, hne, h₁', h₂'⟩ := (hw.cross hp hq).recv_of_eval hgp hgq
+          exact (hne ((recvOffer_of_recv_head h₁' hop).trans
+            (recvOffer_of_recv_head h₂' hoq).symm)).elim
+  | extR hoff ih =>
+      intro hc hg hm hw h₂
+      cases h₂ with
+      | extR h₂ => exact ih hc.2 hg.2 hm.2 hw.right h₂
+      | extL h₂ =>
+          obtain ⟨p, hp, hgp, hop⟩ := recvOffer_branch hoff
+          obtain ⟨q, hq, hgq, hoq⟩ := recvOffer_branch h₂
+          obtain ⟨c₁, c₂, hne, h₁', h₂'⟩ := (hw.cross hq hp).symm.recv_of_eval hgp hgq
+          exact (hne ((recvOffer_of_recv_head h₁' hop).trans
+            (recvOffer_of_recv_head h₂' hoq).symm)).elim
+  | seqStep hoff ih =>
+      intro hc hg hm hw h₂
+      cases h₂ with
+      | seqStep h₂ =>
+          have hs := ih hc.1 hg.1 hm.1 (Or.inl hw.seq.1) h₂
           injection hs with e₁ e₂ e₃
           subst e₁; subst e₂; subst e₃
           rfl
       | seqTerm hterm₂ _ =>
-          exact (terminated_no_recvOffer_wf hoff (LocalWf.seq_left hw) hd.1 hc hterm₂).elim
-  | seqTerm hterm hoff ih =>
+          exact (terminated_no_recvOffer hoff hc.1 hg.1 hm.1 (Or.inl hw.seq.1) hterm₂).elim
+  | seqTerm hterm _ ih =>
+      intro hc hg hm hw h₂
       cases h₂ with
-      | seqStep hoff₂ =>
-          exact (terminated_no_recvOffer_wf hoff₂ (LocalWf.seq_left hw) hd.1 hc hterm).elim
-      | seqTerm _ hoff₂ => exact ih (LocalWf.seq_right hw) hd.2 hc hoff₂
+      | seqStep h₂ =>
+          exact (terminated_no_recvOffer h₂ hc.1 hg.1 hm.1 (Or.inl hw.seq.1) hterm).elim
+      | seqTerm _ h₂ => exact ih hc.2 hg.2 hm.2 (Or.inl hw.seq.2) h₂
   | @muUnfold x ρ _ _ _ _ _ _ ih =>
+      intro hc hg hm hw h₂
       cases h₂ with
-      | muUnfold hoff₂ =>
-          exact ih (LocalWf.unfold hw) (defaultSyncFree_subst hd ρ (Or.inl hw.2.2.2) hd) hc hoff₂
+      | muUnfold h₂ =>
+          exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
+            (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw.mu hm ρ hm.2 hw.mu)) h₂
 
-end SyncFree
+/-- **Send-offer determinism from well-formedness**: two send offers on one
+    channel from a `LocalWf` state agree on the value and the continuation. -/
+theorem sendOffer_det_wf {s s₁ s₂ : LocalState} {c : ChanId} {v₁ v₂ : Val}
+    (hw : LocalWf s.proc)
+    (h₁ : SendOffer env N s c v₁ s₁) (h₂ : SendOffer env N s c v₂ s₂) :
+    v₁ = v₂ ∧ s₁ = s₂ :=
+  sendOffer_det_apart h₁ hw.1 hw.2.1 hw.2.2.1 (Or.inl hw.2.2.2) h₂
+
+/-- **Receive-offer determinism from well-formedness**: two receive offers
+    of one value on one channel from a `LocalWf` state agree on the
+    continuation. -/
+theorem recvOffer_det_wf {s s₁ s₂ : LocalState} {c : ChanId} {v : Val}
+    (hw : LocalWf s.proc)
+    (h₁ : RecvOffer env N s c v s₁) (h₂ : RecvOffer env N s c v s₂) : s₁ = s₂ :=
+  recvOffer_det_apart h₁ hw.1 hw.2.1 hw.2.2.1 (Or.inl hw.2.2.2) h₂
+
+end Offers
 
 -- ───────────────────────────────────────────────────────────────────
 -- The determinism invariant along global runs
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The sync clause of Wf3 at a term, relative to the declared sync channels. -/
-abbrev SyncFree (prog : Program) (ρ : Proc) : Prop :=
-  defaultSyncFree (fun c => c ∈ prog.syncChans) ρ
-
-/-- The body's sync clause, from `WellFormed`. -/
-theorem WellFormed.bodySyncFree {prog : Program} (hwf : WellFormed prog) {p : PDId}
-    {pd : Orchestration} (hpd : prog.orchestrations.lookup p = some pd) :
-    SyncFree prog pd.notifiedBody :=
-  hwf.defaultsSyncFree p pd hpd
-
-/-- The protected body's sync clause, from `WellFormed`. -/
-theorem WellFormed.protectedSyncFree {prog : Program} (hwf : WellFormed prog) {p : PDId}
-    {pd : Orchestration} (hpd : prog.orchestrations.lookup p = some pd) :
-    SyncFree prog pd.protectedBody :=
-  defaultHeads_mono (fun _ hl => localHead_syncFree hl) _ (hwf.protectedWf.defaultsLocal p pd hpd)
-
 /-- Every declared PD's residual — of a `notified` run, or of a `protected`
-    run after a rendezvous — satisfies the bundle and the sync clause. -/
+    run after a rendezvous — satisfies the bundle. -/
 structure DetInv (prog : Program) (gs : GlobalState) : Prop where
-  procs : ∀ p ∈ prog.pds, LocalWf (gs.proc p) ∧ SyncFree prog (gs.proc p)
+  procs : ∀ p ∈ prog.pds, LocalWf (gs.proc p)
 
-/-- The bundle and the sync clause of a declared PD's invocation: the
-    residual's, or the body's. -/
+/-- The bundle of a declared PD's invocation: the residual's, or the body's. -/
 theorem DetInv.invocation {prog : Program} {gs : GlobalState}
     (hwf : WellFormed prog) (hdet : DetInv prog gs) {p : PDId} (hp : p ∈ prog.pds) :
-    LocalWf (gs.invocation prog p) ∧ SyncFree prog (gs.invocation prog p) := by
+    LocalWf (gs.invocation prog p) := by
   obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
   rcases gs.invocation_cases prog p with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [h]
-  · rw [bodyOf_eq hpd]; exact ⟨hwf.bodyWf hpd, hwf.bodySyncFree hpd⟩
+  · rw [bodyOf_eq hpd]; exact hwf.bodyWf hpd
   · exact hdet.procs p hp
 
-/-- The bundle and the sync clause of a declared PD's protected body. -/
+/-- The bundle of a declared PD's protected body. -/
 theorem WellFormed.protected_det {prog : Program} (hwf : WellFormed prog) {p : PDId}
-    (hp : p ∈ prog.pds) :
-    LocalWf (protectedOf prog p) ∧ SyncFree prog (protectedOf prog p) := by
+    (hp : p ∈ prog.pds) : LocalWf (protectedOf prog p) := by
   obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
   rw [protectedOf_eq hpd]
-  exact ⟨hwf.protectedLocalWf hpd, hwf.protectedSyncFree hpd⟩
+  exact hwf.protectedLocalWf hpd
 
 /-- `DetInv` holds at the initial configuration: every PD is in its event
     loop, at `Skip`. -/
 theorem detInv_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) :
     DetInv prog (initGlobalState initStore Γ₀) :=
-  ⟨fun _ _ => ⟨localWf_skip, trivial⟩⟩
+  ⟨fun _ _ => localWf_skip⟩
 
 /-- `DetInv` is preserved by every step of the glts on MicroKit: a residual
     that moves is the target of a step, or of an offer, of a term that has
-    the bundle and the sync clause — the PD's invocation, or, for the
+    the bundle — the PD's invocation, or, for the
     receiver of a rendezvous, its `protected` body. -/
 theorem detInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} (hwf : WellFormed prog)
     (h : GlobalTr MicroKit prog env gs α gs') (hinv : DetInv prog gs) : DetInv prog gs' := by
   -- Settling leaves a residual as it is or resets it to `Skip`.
   have hsettle : ∀ (gs₁ : GlobalState) (q : PDId),
-      LocalWf (gs₁.proc q) ∧ SyncFree prog (gs₁.proc q) →
-      LocalWf ((gs₁.settle prog).proc q) ∧ SyncFree prog ((gs₁.settle prog).proc q) := by
+      LocalWf (gs₁.proc q) → LocalWf ((gs₁.settle prog).proc q) := by
     intro gs₁ q hq
     rcases GlobalState.settle_proc_cases prog gs₁ q with h | h <;> rw [h]
-    · exact ⟨localWf_skip, trivial⟩
+    · exact localWf_skip
     · exact hq
   cases h with
   | @ileave p₀ l sp' gs hloc =>
     refine ⟨fun q hq => hsettle _ q ?_⟩
     by_cases hqp : q = p₀
     · subst hqp
-      obtain ⟨hk, hsf⟩ := hinv.invocation hwf hq
       rw [GlobalState.setLocalFrom_proc_self]
-      exact ⟨localWf_step hloc hk,
-        defaultSyncFree_localTr hloc hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
+      exact localWf_step hloc (hinv.invocation hwf hq)
     · rw [gs.setLocalFrom_proc_ne sp' hqp]
       exact hinv.procs q hq
   | @gSync c ch v ss' sr' gs hch hkind hΓ hne hready hs hr =>
@@ -517,16 +360,12 @@ theorem detInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     by_cases hqr : q = ch.receiver
     · subst hqr
       rw [GlobalState.setLocalFrom_proc_self]
-      obtain ⟨hk, hsf⟩ := hwf.protected_det hq
-      exact ⟨localWf_recvOffer' hr hk,
-        defaultSyncFree_recvOffer hr hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
+      exact localWf_recvOffer' hr (hwf.protected_det hq)
     · rw [GlobalState.setLocalFrom_proc_ne _ sr' hqr]
       by_cases hqs : q = ch.sender
       · subst hqs
-        obtain ⟨hk, hsf⟩ := hinv.invocation hwf hq
         rw [GlobalState.setLocalFrom_proc_self]
-        exact ⟨localWf_sendOffer' hs hk,
-          defaultSyncFree_sendOffer hs hk.1 hk.2.1 hk.2.2.1 (Or.inl hk.2.2.2) hsf⟩
+        exact localWf_sendOffer' hs (hinv.invocation hwf hq)
       · rw [gs.setLocalFrom_proc_ne ss' hqs]
         exact hinv.procs q hq
 

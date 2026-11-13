@@ -31,8 +31,9 @@ label `[b]·ℓ`; nested guards flatten by conjunction (`gmerge`).
 ## Quiet states
 
 A local state is exactly one of: it *can step* (`canStep`); it is
-*terminated* (`terminated`, successful completion; `terminated → ¬canStep`);
-or it is *blocked* (a receive on an empty buffer, a send on a sync channel
+*terminated* (`terminated`, successful completion; never both, for a term
+whose choices are well-formed, `Metatheory/DeterminismWf.lean`); or it is
+*blocked* (a receive on an empty buffer, a send on a sync channel
 awaiting its partner), which the global level resolves or, for well-formed
 programs, rules out (thm:deadlock-freedom).
 
@@ -55,9 +56,10 @@ is the buffer bound (`Program.capacity`).
 ## Enabledness and termination
 
 Enabledness (`canStep`) and termination (`terminated`) are computed by
-structural descent on the term, sound under guarded recursion; termination
-never passes through a choice. `canStep_of_localTr` and `localTr_of_canStep`
-relate `canStep` to `LocalTr`.
+structural descent on the term, sound under guarded recursion. A choice has
+terminated when one of its branches has: a branch need not begin with an
+event, and `[b] Skip` is the branch fic makes of a `default Skip`.
+`canStep_of_localTr` and `localTr_of_canStep` relate `canStep` to `LocalTr`.
 -/
 
 @[expose] public section
@@ -223,49 +225,19 @@ def canStep (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Pr
   | .mu _ ρ => canStep N σ γ ρ
 
 /-- `terminated N σ γ ρ`: ρ has *successfully finished* in `(σ, γ)`. It
-    depends on the state: `[b] Skip` is terminated when `b` holds. A choice
-    never terminates. -/
+    depends on the state: `[b] Skip` is terminated when `b` holds, and a
+    choice when one of its branches is. -/
 def terminated (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Prop
   | .skip     => True
   | .div      => False
   | .rvar _   => False
   | .evtPfx _ _ => False
   | .guard b ρ => b.eval σ γ = true ∧ terminated N σ γ ρ
-  | .extChoice _ _ => False
+  | .extChoice ρ₁ ρ₂ => terminated N σ γ ρ₁ ∨ terminated N σ γ ρ₂
   | .seq ρ₁ ρ₂ => terminated N σ γ ρ₁ ∧ terminated N σ γ ρ₂
   | .mu _ ρ => terminated N σ γ ρ
 
 end
-
-/-- Termination and enabledness are disjoint: a successfully finished process
-    has no transitions. (With the agreement lemma, this says terminated states
-    are quiet by *success*, not by deadlock.) -/
-theorem terminated_not_canStep {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
-    ∀ ρ : Proc, terminated N σ γ ρ → ¬ canStep N σ γ ρ := by
-  intro ρ
-  induction ρ with
-  | skip => intro _ h; exact h
-  | div => intro h; exact absurd h (by simp [terminated])
-  | rvar _ => intro h; exact absurd h (by simp [terminated])
-  | evtPfx _ _ _ => intro h; exact absurd h (by simp [terminated])
-  | guard b ρ ih =>
-    intro ht hc
-    rw [terminated] at ht
-    rw [canStep] at hc
-    exact ih ht.2 hc.2
-  | extChoice ρ₁ ρ₂ ih₁ ih₂ => intro h; exact absurd h (by simp [terminated])
-  | seq ρ₁ ρ₂ ih₁ ih₂ =>
-    intro ht hc
-    rw [terminated] at ht
-    rw [canStep] at hc
-    rcases hc with h₁ | ⟨_, h₂⟩
-    · exact ih₁ ht.1 h₁
-    · exact ih₂ ht.2 h₂
-  | mu _ ρ ih =>
-    intro ht hc
-    rw [terminated] at ht
-    rw [canStep] at hc
-    exact ih ht hc
 
 -- ───────────────────────────────────────────────────────────────────
 -- §5.3.6  Local transition relation (paper Table 2)
@@ -339,8 +311,8 @@ inductive LocalTr (env : FnEnv) (N : ChanId → ℕ) :
 
   /-- Seq-Term: when the left process has successfully finished (`terminated`,
       not a syntactic `Skip` match), fire the first event of ρ₂ directly —
-      structural reduction, no intermediate step. Disjoint from Seq by
-      `terminated_not_canStep`. -/
+      structural reduction, no intermediate step. Disjoint from Seq for a
+      term whose choices are well-formed (`terminated_no_localTr`). -/
   | seqTerm {ρ₁ ρ₂ ρ₂' σ σ' γ γ'} {l}
       (hterm : terminated N σ γ ρ₁)
       (hstep : LocalTr env N ⟨ρ₂, σ, γ⟩ l ⟨ρ₂', σ', γ'⟩) :
@@ -423,12 +395,15 @@ theorem canStep_terminated_subst {N : ChanId → ℕ} {σ : LocalStore} {γ : Ch
         rw [ht1, ht2]
   | extChoice ρ1 ρ2 ih1 ih2 =>
       intro hg
-      obtain ⟨hc1, _⟩ := ih1 hg.1
-      obtain ⟨hc2, _⟩ := ih2 hg.2
-      refine ⟨?_, rfl⟩
-      show (canStep N σ γ (substProc x ρsub ρ1) ∨ canStep N σ γ (substProc x ρsub ρ2))
-        = (canStep N σ γ ρ1 ∨ canStep N σ γ ρ2)
-      rw [hc1, hc2]
+      obtain ⟨hc1, ht1⟩ := ih1 hg.1
+      obtain ⟨hc2, ht2⟩ := ih2 hg.2
+      refine ⟨?_, ?_⟩
+      · show (canStep N σ γ (substProc x ρsub ρ1) ∨ canStep N σ γ (substProc x ρsub ρ2))
+          = (canStep N σ γ ρ1 ∨ canStep N σ γ ρ2)
+        rw [hc1, hc2]
+      · show (terminated N σ γ (substProc x ρsub ρ1) ∨ terminated N σ γ (substProc x ρsub ρ2))
+          = (terminated N σ γ ρ1 ∨ terminated N σ γ ρ2)
+        rw [ht1, ht2]
   | mu y ρ' ih =>
       intro hg
       by_cases hxy : x = y
@@ -471,14 +446,6 @@ theorem canStep_of_localTr {env : FnEnv} {N : ChanId → ℕ} {s : LocalState} {
       have hg' : ρ.recGuarded := hg
       have := ih (recGuarded_subst ρ hg')
       rwa [canStep_subst hg'] at this
-
-/-- A terminated (successfully finished) process has no actual transition —
-    the direct, derivation-level form of `terminated_not_canStep`, via
-    `canStep_of_localTr`. -/
-theorem terminated_no_localTr {env : FnEnv} {N : ChanId → ℕ} {s : LocalState} {l s'}
-    (hterm : terminated N s.store s.view s.proc) (hg : s.proc.recGuarded)
-    (h : LocalTr env N s l s') : False :=
-  terminated_not_canStep s.proc hterm (canStep_of_localTr h hg)
 
 /-- **Forward substitution**: a step of ρ is matched, with the same label, by
     a step of the substituted term. μ-subterms are closed (`musClosed`), so

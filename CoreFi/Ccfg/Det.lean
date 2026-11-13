@@ -10,12 +10,11 @@ enabled in the same data state are event edges with different heads
 (`Ccfg.Det`). Under it the interpretation is deterministic per event: two
 steps from one state with the same event are the same step (`Ccfg.det`).
 
-The flattening of a body whose choices are well-formed (Wf3, `choicesWf`)
-satisfies `Ccfg.Det` (`toCcfg_det`): the head edges of a choice correspond one
-to one to its collected branches (`flatten_heads`), so `branchesDisjoint`
-transfers. This is what the paper
-calls Wf3 on the Ccfg, one traversal per location, and it is what the checker
-tests.
+The flattening of a body whose choices are event-headed (`headedChoices`,
+`Ccfg/Headed.lean`) satisfies `Ccfg.Det` (`toCcfg_det`): the head edges of a
+choice correspond one to one to its collected branches (`flatten_heads`), so
+`branchesDisjoint` transfers. This is what the paper calls Wf3 on the Ccfg,
+one traversal per location, and it is what the checker tests.
 -/
 
 @[expose] public section
@@ -177,7 +176,7 @@ def HeadOf (g : Option BExpr) (e : Edge) (p : BExpr × Proc) : Prop :=
 /-- The head edges of a branch tree, in order, stand for its collected
     branches. -/
 theorem Proc.flatten_heads (env : LoopEnv) :
-    ∀ ρ : Proc, branchWf ρ → ∀ (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ℓᵢ < n →
+    ∀ ρ : Proc, headedBranch ρ → ∀ (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ℓᵢ < n →
       List.Forall₂ (HeadOf g) ((ρ.flatten env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓᵢ))
         (branchesOf ρ)
   | .evtPfx e k, _, ℓᵢ, ℓₒ, g, n, hi => by
@@ -218,7 +217,8 @@ theorem Proc.flatten_heads (env : LoopEnv) :
   | .skip, h, _, _, _, _, _ | .rvar _, h, _, _, _, _, _ | .seq _ _, h, _, _, _, _, _
   | .mu _ _, h, _, _, _, _, _ => h.elim
 
-/-- Wf3's disjointness makes the head edges of a choice pairwise exclusive. -/
+/-- Disjointness (`branchesDisjoint`) makes the head edges of a choice pairwise
+    exclusive. -/
 theorem heads_excl {g : Option BExpr} {heads : List Edge} {bs : List (BExpr × Proc)}
     (hf : List.Forall₂ (HeadOf g) heads bs) (hd : branchesDisjoint bs) : heads.Pairwise edgeExcl := by
   refine pairwise_of_forall₂ (fun e p e' p' ⟨⟨evt, hevt, hh⟩, hg⟩ ⟨⟨evt', hevt', hh'⟩, hg'⟩ hs => ?_) hf hd
@@ -239,16 +239,17 @@ theorem filter_src_eq_nil_of_range {es : List Edge} {ℓᵢ a b ℓ : ℕ}
   · simp; omega
 
 -- ───────────────────────────────────────────────────────────────────
--- The flattening of a Wf3 body is deterministic
+-- The flattening of an event-headed body is deterministic
 -- ───────────────────────────────────────────────────────────────────
 
 /-- At every location, the edges of a flattening are pairwise exclusive,
-    given Wf3 of the term (needed at the start location of a choice node only). -/
+    given event-headed choices of the term (needed at the start location of a
+    choice node only). -/
 theorem Proc.flatten_det (ρ : Proc) :
     ∀ (env : LoopEnv) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ℓᵢ < n → ℓₒ < n →
       (∀ y ℓ, env y = some ℓ → ℓ < n) →
-      (choicesWf ρ ∨ branchWf ρ) →
-      ∀ ℓ, (ℓ = ℓᵢ → choicesWf ρ) →
+      (headedChoices ρ ∨ headedBranch ρ) →
+      ∀ ℓ, (ℓ = ℓᵢ → headedChoices ρ) →
         ((ρ.flatten env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓ)).Pairwise edgeExcl := by
   induction ρ with
   | skip => intros; exact (List.pairwise_singleton _ _).filter _
@@ -274,7 +275,7 @@ theorem Proc.flatten_det (ρ : Proc) :
     · rw [Proc.flatten_evtPfx_rvar_none env hy]; exact (List.pairwise_singleton _ _).filter _
     rw [Proc.flatten_evtPfx_gen env hs hr]
     simp only [List.filter_cons]
-    have hwfk : choicesWf k := hwf.elim id id
+    have hwfk : headedChoices k := hwf.elim id id
     by_cases hℓi : ℓ = ℓᵢ
     · subst hℓi
       simp only [decide_eq_true_eq, ite_true]
@@ -285,11 +286,11 @@ theorem Proc.flatten_det (ρ : Proc) :
       exact ih env n ℓₒ none (n + 1) (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwfk) ℓ (fun _ => hwfk)
   | guard b ρ ih =>
     intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
-    have hb : branchWf ρ := hwf.elim (fun h => h.elim) id
+    have hb : headedBranch ρ := hwf.elim (fun h => h.elim) id
     exact ih env ℓᵢ ℓₒ (pendGuard g b) n hi ho henv (Or.inr hb) ℓ (fun h => (hℓ h).elim)
   | extChoice ρ₁ ρ₂ ih₁ ih₂ =>
     intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
-    have hb : branchWf ρ₁ ∧ branchWf ρ₂ := hwf.elim (fun h => ⟨h.1, h.2.1⟩) id
+    have hb : headedBranch ρ₁ ∧ headedBranch ρ₂ := hwf.elim (fun h => ⟨h.1, h.2.1⟩) id
     have h12 := Proc.flatten_le env ρ₁ ℓᵢ ℓₒ g n
     have h23 := Proc.flatten_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2
     simp only [Proc.flatten, List.filter_append]
@@ -307,7 +308,7 @@ theorem Proc.flatten_det (ρ : Proc) :
         exact ih₂ env ℓᵢ ℓₒ g _ (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inr hb.2) ℓ (fun h => (hℓi h).elim)
   | seq ρ₁ ρ₂ ih₁ ih₂ =>
     intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
-    have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
+    have hwf' : headedChoices (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
     rcases Proc.seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
       | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
     · rw [Proc.flatten_seq_skipL env hs₁]
@@ -342,7 +343,7 @@ theorem Proc.flatten_det (ρ : Proc) :
             (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwf'.2) ℓ (fun h => (hℓn h).elim)
   | mu y ρ ih =>
     intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
-    have hwf' : choicesWf ρ := hwf.elim id (fun h => h.elim)
+    have hwf' : headedChoices ρ := hwf.elim id (fun h => h.elim)
     cases g with
     | none =>
       refine ih (env.bind y ℓᵢ) ℓᵢ ℓₒ none n hi ho ?_ (Or.inl hwf') ℓ (fun _ => hwf')
@@ -368,28 +369,19 @@ theorem Proc.flatten_det (ρ : Proc) :
         · cases hz; omega
         · have := henv z ℓ hz; omega
 
-/-- **The graph of a Wf3 body is deterministic.** -/
-theorem Proc.toCcfg_det (body : Proc) (hwf : choicesWf body) : body.toCcfg.Det where
+/-- **The graph of a body with event-headed choices is deterministic.** -/
+theorem Proc.toCcfg_det (body : Proc) (hwf : headedChoices body) : body.toCcfg.Det where
   excl := fun ℓ => Proc.flatten_det body (fun _ => none) 0 1 none 2 (by decide) (by decide)
     (fun _ _ h => absurd h (by simp)) (Or.inl hwf) ℓ (fun _ => hwf)
 
 /-- **Determinism of the notified graph** (paper thm:determinism on the Ccfg):
-    under Wf3, two steps from one state with the same event are the same
-    step. -/
-theorem Orchestration.notifiedCcfg_det (d : Orchestration) (hwf : choicesWf d.notifiedBody)
+    for event-headed choices, two steps from one state with the same event
+    are the same step. -/
+theorem Orchestration.notifiedCcfg_det (d : Orchestration) (hwf : headedChoices d.notifiedBody)
     {envF : FnEnv} {N : ChanId → ℕ} {c c₁ c₂ : CcfgState} {l₁ l₂ : LocalLabel}
     (h₁ : Ccfg.Step d.notifiedCcfg envF N c l₁ c₁)
     (h₂ : Ccfg.Step d.notifiedCcfg envF N c l₂ c₂) (hb : l₁.base = l₂.base) :
     l₁ = l₂ ∧ c₁ = c₂ :=
   Ccfg.det (Proc.toCcfg_det _ hwf) h₁ h₂ hb
-
-/-- The same from a well-formed program. -/
-theorem notifiedCcfg_det_of_wf3 {prog : Program} (hwf3 : Wf3 prog) {p : PDId} {d : Orchestration}
-    (hd : prog.orchestrations.lookup p = some d)
-    {envF : FnEnv} {N : ChanId → ℕ} {c c₁ c₂ : CcfgState} {l₁ l₂ : LocalLabel}
-    (h₁ : Ccfg.Step d.notifiedCcfg envF N c l₁ c₁)
-    (h₂ : Ccfg.Step d.notifiedCcfg envF N c l₂ c₂) (hb : l₁.base = l₂.base) :
-    l₁ = l₂ ∧ c₁ = c₂ :=
-  d.notifiedCcfg_det (hwf3 p d hd) h₁ h₂ hb
 
 end CoreFi

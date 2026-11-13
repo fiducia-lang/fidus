@@ -2,6 +2,7 @@ module
 
 public import CoreFi.Ccfg
 public import CoreFi.WellFormed
+public import CoreFi.Ccfg.Headed
 
 /-!
 # Flattening process terms to the Ccfg
@@ -84,7 +85,7 @@ theorem Proc.isSkip_not_step {env : FnEnv} {N : ChanId → ℕ} :
   | .guard _ _, h, _, _, _, _, _ | .extChoice _ _, h, _, _, _, _, _
   | .mu _ _, h, _, _, _, _, _ => by simp [isSkip] at h
 
-theorem Proc.isSkip_not_branchWf : ∀ ρ : Proc, ρ.isSkip = true → ¬ branchWf ρ
+theorem Proc.isSkip_not_headedBranch : ∀ ρ : Proc, ρ.isSkip = true → ¬ headedBranch ρ
   | .skip, _, h => h
   | .seq _ _, _, h => h
   | .div, h, _ | .rvar _, h, _ | .evtPfx _ _, h, _ | .guard _ _, h, _ | .extChoice _ _, h, _
