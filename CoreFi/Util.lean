@@ -17,7 +17,4 @@ abbrev Val := String
 /-- Variable / event-label names. -/
 abbrev Var := String
 
-/-- Memory region identifier. -/
-abbrev RegionId := ℕ
-
 end CoreFi
