@@ -37,7 +37,7 @@ So the model of a system may take each of them as one atomic step.
   then those still in the ring.
 * `ringLTS`, `Stands`, `stands_simulation`: the same in cslib's terms. On the
   two systems side by side, a state and the queue it stands for are related
-  by a `Cslib.Simulation` of the saturated system: the queue simulates the
+  by a `Cslib.LTS.IsHomSimulation` of the saturated system: the queue simulates the
   ends, internal steps apart.
 -/
 
@@ -288,7 +288,24 @@ private theorem stands_step {N : ℕ} (hN : 0 < N) {s s' : Ends α} {μ : Op α}
   rcases hcase with ⟨rfl, heq⟩ | hq
   · rw [heq]
     exact .refl
-  · exact LTS.STr.single _ hq
+  · exact LTS.STr.single hq
+
+/-- Internal steps of the ends are internal steps of the queue. -/
+private theorem stands_τSTr {N : ℕ} (hN : 0 < N) {x x' : Ends α ⊕ List α}
+    (h : (ringLTS α N).τSTr x x') :
+    ∀ s, x = .inl s → Linked N s →
+      ∃ s', x' = .inl s' ∧ Linked N s' ∧
+        (ringLTS α N).STr (.inr (contents N s)) HasTau.τ (.inr (contents N s')) := by
+  induction h with
+  | refl => exact fun s hx inv => ⟨s, hx, inv, .refl⟩
+  | @tail x₂ x₃ _ hstep ih =>
+    intro s hx inv
+    obtain ⟨s₂, rfl, inv₂, h₁⟩ := ih s hx inv
+    have hstep : (ringLTS α N).Tr (.inl s₂) HasTau.τ x₃ := hstep
+    match x₃, hstep with
+    | .inl s₃, hstep =>
+      obtain ⟨inv₃, h₂⟩ := stands_step hN hstep inv₂
+      exact ⟨s₃, rfl, inv₃, LTS.STr.trans_τ h₁ h₂⟩
 
 /-- A saturated step of the ends is a saturated step of the queue. -/
 private theorem stands_sTr {N : ℕ} (hN : 0 < N) {x x' : Ends α ⊕ List α} {μ : Op α}
@@ -296,22 +313,22 @@ private theorem stands_sTr {N : ℕ} (hN : 0 < N) {x x' : Ends α ⊕ List α} {
     ∀ s, x = .inl s → Linked N s →
       ∃ s', x' = .inl s' ∧ Linked N s' ∧
         (ringLTS α N).STr (.inr (contents N s)) μ (.inr (contents N s')) := by
-  induction h with
-  | refl => exact fun s hx inv => ⟨s, hx, inv, .refl⟩
-  | @tr x₁ x₂ μ x₃ x₄ _ hstep _ ih₁ ih₃ =>
+  cases h
+  case refl => exact fun s hx inv => ⟨s, hx, inv, .refl⟩
+  case tr x₂ x₃ h₁ hstep h₃ =>
     intro s hx inv
-    obtain ⟨s₂, rfl, inv₂, h₁⟩ := ih₁ s hx inv
-    match x₃, hstep with
-    | .inl s₃, hstep =>
-      obtain ⟨inv₃, h₂⟩ := stands_step hN hstep inv₂
-      obtain ⟨s₄, rfl, inv₄, h₃⟩ := ih₃ s₃ rfl inv₃
-      exact ⟨s₄, rfl, inv₄, LTS.STr.comp _ h₁ h₂ h₃⟩
+    obtain ⟨s₂, rfl, inv₂, k₁⟩ := stands_τSTr hN h₁ s hx inv
+    match x₃, hstep, h₃ with
+    | .inl s₃, hstep, h₃ =>
+      obtain ⟨inv₃, k₂⟩ := stands_step hN hstep inv₂
+      obtain ⟨s₄, rfl, inv₄, k₃⟩ := stands_τSTr hN h₃ s₃ rfl inv₃
+      exact ⟨s₄, rfl, inv₄, LTS.STr.comp k₁ k₂ k₃⟩
 
 /-- **Linearizability, as a simulation.** The queue simulates the ends,
-    internal steps apart: `Stands` is a `Cslib.Simulation` of the saturated
+    internal steps apart: `Stands` is a `Cslib.LTS.IsHomSimulation` of the saturated
     system. -/
 theorem stands_simulation {N : ℕ} (hN : 0 < N) :
-    Simulation (ringLTS α N).saturate (Stands (α := α) N) := by
+    LTS.IsHomSimulation (ringLTS α N).saturate (Stands (α := α) N) := by
   intro x y hr μ x' htr
   rcases x with s | q₁ <;> rcases y with s₂ | q
   · exact hr.elim

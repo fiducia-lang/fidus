@@ -50,7 +50,7 @@ theorem defaultHeads_subst {P : Option EvtHead → Prop} {x : Var} {A : Proc}
       · subst hxy; simpa [substProc] using hA
       · have hbeq : ¬ (x == y) := by simpa [beq_iff_eq] using hxy
         show defaultHeads P (if x == y then A else .rvar y)
-        rw [if_neg hbeq]; trivial
+        rw [ite_eq_right hbeq]; trivial
   | .seq ρ₁ ρ₂, hw, hd => by
       have hw' : choicesWf (.seq ρ₁ ρ₂) := hw.elim id (fun h => h.elim)
       exact ⟨defaultHeads_subst hA ρ₁ (Or.inl hw'.1) hd.1,
@@ -91,7 +91,7 @@ theorem defaultHeads_subst {P : Option EvtHead → Prop} {x : Var} {A : Proc}
       · subst hxy; simpa [substProc] using hd
       · have hbeq : ¬ (x == y) := by simpa [beq_iff_eq] using hxy
         show defaultHeads P (if x == y then .mu y ρ else .mu y (substProc x A ρ))
-        rw [if_neg hbeq]
+        rw [ite_eq_right hbeq]
         exact defaultHeads_subst hA ρ (Or.inl hw') hd
 
 /-- The sync clause survives substitution of a sync-free term. -/

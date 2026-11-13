@@ -12,7 +12,7 @@ the head `⟨0, σ, γ⟩`. `IRel` relates a residual to the location it is loca
 at, exactly (`Located`, owning the location's edges — none at the exit), over
 the same store and view; `IRel.fwd` and `IRel.bwd` are the two clauses
 (`Located.fwd`, `Located.bwd`), and `invocation_isBisimulation` states them
-as a `Cslib.LTS.IsBisimulation` on the sum of the two systems labelled by
+as a `Cslib.LTS.IsHomBisimulation` on the sum of the two systems labelled by
 event.
 
 The re-invocation is not the graph's: MK-Restart is a rule of the global
@@ -152,7 +152,7 @@ def irelSum (body : Proc) (N : ChanId → ℕ) :
     between a body's llts and its graph's interpretation, labels compared by
     event. -/
 theorem invocation_isBisimulation (body : Proc) (envF : FnEnv) (N : ChanId → ℕ) :
-    (invocationLTS body envF N).IsBisimulation (irelSum body N) := by
+    LTS.IsHomBisimulation (invocationLTS body envF N) (irelSum body N) := by
   intro a b hr μ
   rcases a with s | c <;> rcases b with s' | c'
   · exact hr.elim
@@ -186,7 +186,8 @@ theorem Orchestration.notifiedCcfg_correct (d : Orchestration) (envF : FnEnv) (N
     {σ : LocalStore} {γ : ChanView}
     (hwf : FlattenWf (fun c => γ.lookup c = none) d.notifiedBody)
     (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c) :
-    (invocationLTS d.notifiedBody envF N).IsBisimulation (irelSum d.notifiedBody N) ∧
+    LTS.IsHomBisimulation (invocationLTS d.notifiedBody envF N)
+        (irelSum d.notifiedBody N) ∧
       irelSum d.notifiedBody N (.inl ⟨d.notifiedBody, σ, γ⟩)
         (.inr ⟨d.notifiedCcfg.init, σ, γ⟩) :=
   ⟨invocation_isBisimulation _ _ _, IRel.init hwf hcap⟩
@@ -307,7 +308,7 @@ theorem parked_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ gs : Gl
     (hinv₀ : Invariants prog prog.capacity gs₀) (hreach : Reachable prog envF gs₀ gs)
     (hd : prog.orchestrations.lookup p = some pd)
     (hparked : gs.proc p = .skip) :
-    (invocationLTS pd.notifiedBody envF prog.capacity).IsBisimulation
+    LTS.IsHomBisimulation (invocationLTS pd.notifiedBody envF prog.capacity)
         (irelSum pd.notifiedBody prog.capacity) ∧
       irelSum pd.notifiedBody prog.capacity (.inl (gs.invocationState prog p))
         (.inr ⟨pd.notifiedCcfg.init, gs.store p, gs.chan⟩) := by
@@ -323,7 +324,7 @@ theorem parked_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ gs : Gl
 theorem boot_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ : GlobalState}
     {p : PDId} {pd : Orchestration} (hwf : WellFormed prog) (hboot : Boot prog envF gs₀)
     (hd : prog.orchestrations.lookup p = some pd) :
-    (invocationLTS pd.notifiedBody envF prog.capacity).IsBisimulation
+    LTS.IsHomBisimulation (invocationLTS pd.notifiedBody envF prog.capacity)
         (irelSum pd.notifiedBody prog.capacity) ∧
       irelSum pd.notifiedBody prog.capacity (.inl (gs₀.invocationState prog p))
         (.inr ⟨pd.notifiedCcfg.init, gs₀.store p, gs₀.chan⟩) := by

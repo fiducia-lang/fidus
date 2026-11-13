@@ -403,13 +403,13 @@ theorem flatten_located (G : Ccfg) (ρ : Proc) :
   | skip =>
     intro env ℓᵢ ℓₒ g n _ _ hne _ _ _ hsub _
     simp only [flatten]
-    simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
+    simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, ite_true]
     exact .skip hne (hsub (List.mem_singleton_self _)) (by intro ℓ; simp only [rangeL]; omega)
   | div =>
     intro env ℓᵢ ℓₒ g n hi ho hne _ _ _ hsub hstray
     simp only [flatten] at hsub hstray ⊢
     have hneg : ¬ (n = ℓᵢ) := by omega
-    simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, hneg, if_true, if_false]
+    simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, hneg, ite_true, ite_false]
     refine .div hne (by omega) (hsub (by simp)) (hsub (by simp)) ?_
       (by intro ℓ; simp only [rangeL]; omega)
     intro e he hsrc
@@ -423,24 +423,24 @@ theorem flatten_located (G : Ccfg) (ρ : Proc) :
     simp only [Proc.closedIn] at hcl
     obtain ⟨ℓ_h, hy⟩ := Option.isSome_iff_exists.mp hcl
     simp only [flatten, hy] at hsub ⊢
-    simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
+    simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, ite_true]
     exact .rvar hne hy (hsub (List.mem_singleton_self _)) (by intro ℓ; simp only [rangeL]; omega)
   | evtPfx e k ih =>
     intro env ℓᵢ ℓₒ g n hi ho hne henv hfr hcl hsub hstray
     rcases evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr'⟩
     · rw [flatten_evtPfx_skip env hs] at hsub ⊢
-      simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
+      simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, ite_true]
       exact .evtPfx_skip hs hne (hsub (List.mem_singleton_self _))
         (by intro ℓ; simp only [rangeL]; omega)
     · rw [flatten_evtPfx_rvar env hy] at hsub ⊢
-      simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, if_true]
+      simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, ite_true]
       exact .evtPfx_rvar hne hy (hsub (List.mem_singleton_self _))
         (by intro ℓ; simp only [rangeL]; omega)
     · simp [Proc.closedIn, hy] at hcl
     rw [flatten_evtPfx_gen env hs hr'] at hsub hstray ⊢
     simp only at hsub hstray
     have hle := flatten_le env k n ℓₒ none (n + 1)
-    simp only [List.filter_cons, decide_eq_true_eq, if_true]
+    simp only [List.filter_cons, decide_eq_true_eq, ite_true]
     rw [flatten_filter_src_eq_nil env k (by omega) (by omega)]
     have hsub' : (k.flatten env n ℓₒ none (n + 1)).1 ⊆ G.edges :=
       fun e' he' => hsub (List.mem_cons_of_mem _ he')
@@ -608,7 +608,7 @@ theorem flatten_located (G : Ccfg) (ρ : Proc) :
     | some g =>
       simp only [flatten] at hsub hstray ⊢
       have hle := flatten_le (env.bind y n) ρ n ℓₒ none (n + 1)
-      simp only [List.filter_cons, decide_eq_true_eq, if_true]
+      simp only [List.filter_cons, decide_eq_true_eq, ite_true]
       rw [flatten_filter_src_eq_nil _ ρ (by omega) (by omega)]
       have hsub' : (ρ.flatten (env.bind y n) n ℓₒ none (n + 1)).1 ⊆ G.edges :=
         fun e he => hsub (List.mem_cons_of_mem _ he)
@@ -773,9 +773,9 @@ theorem Located.subst {G : Ccfg} {y : Var} {ρ₀ : Proc} {ℓ_h ℓₒ : ℕ} {
     subst henv
     by_cases hz : y = z
     · subst hz
-      simp only [LoopEnv.bind, if_true, Option.some.injEq] at hy
+      simp only [LoopEnv.bind, ite_true, Option.some.injEq] at hy
       subst hy
-      simp only [substProc, beq_self_eq_true, if_true]
+      simp only [substProc, beq_self_eq_true, ite_true]
       refine ⟨fun ℓ => ℓ = ℓᵢ ∨ L_h ℓ, .eps hne he (hmu env) hown_h (fun _ => Iff.rfl), ?_, ?_⟩
       · intro ℓ h; exact Or.inl ((hL ℓ).mp h)
       · intro ℓ h; rcases h with h | h
@@ -783,7 +783,7 @@ theorem Located.subst {G : Ccfg} {y : Var} {ρ₀ : Proc} {ℓ_h ℓₒ : ℕ} {
         · exact Or.inr h
     · have hz' : ¬ (y == z) := by simpa [beq_iff_eq] using hz
       simp only [substProc, hz']
-      simp only [LoopEnv.bind, if_neg (Ne.symm hz)] at hy
+      simp only [LoopEnv.bind, ite_eq_right (Ne.symm hz)] at hy
       exact ⟨_, .rvar hne hy he hL, fun _ h => h, fun _ h => Or.inl h⟩
   | evtPfx_skip hs hne he hL =>
     rw [substProc, substProc_closed_id (Proc.isSkip_closed _ hs)]
@@ -792,9 +792,9 @@ theorem Located.subst {G : Ccfg} {y : Var} {ρ₀ : Proc} {ℓ_h ℓₒ : ℕ} {
     subst henv
     by_cases hz : y = z
     · subst hz
-      simp only [LoopEnv.bind, if_true, Option.some.injEq] at hy
+      simp only [LoopEnv.bind, ite_true, Option.some.injEq] at hy
       subst hy
-      simp only [substProc, beq_self_eq_true, if_true]
+      simp only [substProc, beq_self_eq_true, ite_true]
       refine ⟨fun ℓ => ℓ = ℓᵢ ∨ L_h ℓ, .evtPfx hne he (hmu env) hown_h (fun _ => Iff.rfl), ?_, ?_⟩
       · intro ℓ h; exact Or.inl ((hL ℓ).mp h)
       · intro ℓ h; rcases h with h | h
@@ -802,7 +802,7 @@ theorem Located.subst {G : Ccfg} {y : Var} {ρ₀ : Proc} {ℓ_h ℓₒ : ℕ} {
         · exact Or.inr h
     · have hz' : ¬ (y == z) := by simpa [beq_iff_eq] using hz
       simp only [substProc, hz']
-      simp only [LoopEnv.bind, if_neg (Ne.symm hz)] at hy
+      simp only [LoopEnv.bind, ite_eq_right (Ne.symm hz)] at hy
       exact ⟨_, .evtPfx_rvar hne hy he hL, fun _ h => h, fun _ h => Or.inl h⟩
   | @evtPfx _ e k ℓᵢ ℓₒ g ℓ' E' L L' hne he _ hown hL ih =>
     obtain ⟨Lk, hk, hup, hdown⟩ := ih hmu htail henv
@@ -893,9 +893,9 @@ theorem Located.subst {G : Ccfg} {y : Var} {ρ₀ : Proc} {ℓ_h ℓₒ : ℕ} {
     rw [substProc, substProc_closed_id hcl]
     by_cases hz : y = z
     · subst hz
-      simp only [LoopEnv.bind, if_true, Option.some.injEq] at hy
+      simp only [LoopEnv.bind, ite_true, Option.some.injEq] at hy
       subst hy
-      simp only [substProc, beq_self_eq_true, if_true]
+      simp only [substProc, beq_self_eq_true, ite_true]
       have hne' : ℓ_h ≠ ℓₒ := by
         cases hmu env with
         | mu hne _ => exact hne
@@ -904,13 +904,13 @@ theorem Located.subst {G : Ccfg} {y : Var} {ρ₀ : Proc} {ℓ_h ℓₒ : ℕ} {
         (fun _ => Iff.rfl), fun _ h => Or.inl h, fun _ h => h⟩
     · have hz' : ¬ (y == z) := by simpa [beq_iff_eq] using hz
       simp only [substProc, hz']
-      simp only [LoopEnv.bind, if_neg (Ne.symm hz)] at hy
+      simp only [LoopEnv.bind, ite_eq_right (Ne.symm hz)] at hy
       exact ⟨_, .seq_rvar hne hy (h₁.env_any hcl) hexit, fun _ h => h, fun _ h => Or.inl h⟩
   | @mu env₁ z ρ ℓᵢ ℓₒ E L hne hbody ih =>
     subst henv
     by_cases hz : y = z
     · subst hz
-      simp only [substProc, beq_self_eq_true, if_true]
+      simp only [substProc, beq_self_eq_true, ite_true]
       rw [LoopEnv.bind_bind_same] at hbody
       exact ⟨_, .mu hne hbody, fun _ h => h, fun _ h => Or.inl h⟩
     · have hz' : ¬ (y == z) := by simpa [beq_iff_eq] using hz

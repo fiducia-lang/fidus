@@ -1,4 +1,5 @@
 import CoreFi.Metatheory.DeadlockFree
+import Cslib.Foundations.Semantics.LTS.HasTau
 import CoreFi.Microkit.Notify
 
 /-!

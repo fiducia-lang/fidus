@@ -55,12 +55,12 @@ theorem lookup_foldr_insert_nil (l : List ChanId) (c : ChanId) :
 theorem lookup_emptyBuffers_of_mem {prog : Program} {c : ChanId} (hc : c ∈ prog.asyncChans) :
     (emptyBuffers prog).lookup c = some [] := by
   classical
-  rw [emptyBuffers, lookup_foldr_insert_nil, if_pos (Finset.mem_toList.mpr hc)]
+  rw [emptyBuffers, lookup_foldr_insert_nil, ite_eq_left (Finset.mem_toList.mpr hc)]
 
 theorem lookup_emptyBuffers_of_not_mem {prog : Program} {c : ChanId}
     (hc : c ∉ prog.asyncChans) : (emptyBuffers prog).lookup c = none := by
   classical
-  rw [emptyBuffers, lookup_foldr_insert_nil, if_neg (fun h => hc (Finset.mem_toList.mp h))]
+  rw [emptyBuffers, lookup_foldr_insert_nil, ite_eq_right (fun h => hc (Finset.mem_toList.mp h))]
 
 /-- Empty buffers satisfy the buffer invariant. -/
 theorem gammaBufWf_emptyBuffers (prog : Program) (N : ChanId → ℕ) :
