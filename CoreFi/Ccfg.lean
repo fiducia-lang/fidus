@@ -47,7 +47,9 @@ edge. No rule has a negative premise: the calculus has no `default` choice
 (fic desugars it into a guard).
 
 Sync channels: as in the llts, Send/Loss/Recv require `c ∈ dom γ` and γ
-ranges over async channels only; rendezvous is the global level's.
+ranges over async channels only; rendezvous is the global level's. What a
+graph offers it (`EvtOffer`), as the llts's offers do: from a location,
+through event-less edges whose guards hold, an edge whose event is offered.
 -/
 
 @[expose] public section
@@ -173,6 +175,21 @@ inductive Ccfg.AtExit (G : Ccfg) : ℕ → LocalStore → ChanView → Prop wher
       (hg : guardHolds σ γ e.guard)
       (hnext : Ccfg.AtExit G e.target σ γ) :
       Ccfg.AtExit G e.src σ γ
+
+/-- An offer of a graph, of an event the global level takes (generic in
+    `fire`, as the llts's `EvtOffer`): from `⟨ℓ, σ, γ⟩`, through event-less
+    edges whose guards hold, an edge whose guard holds and whose event `fire`
+    accepts, to its target with `fire`'s store; the view untouched. -/
+inductive Ccfg.EvtOffer (G : Ccfg) (fire : Evt → LocalStore → ChanView → LocalStore → Prop) :
+    CcfgState → CcfgState → Prop where
+  | here {e : Edge} {evt : Evt} {σ σ' : LocalStore} {γ : ChanView}
+      (he : e ∈ G.edges) (hevt : e.evt = some evt) (hg : guardHolds σ γ e.guard)
+      (hf : fire evt σ γ σ') :
+      Ccfg.EvtOffer G fire ⟨e.src, σ, γ⟩ ⟨e.target, σ', γ⟩
+  | eps {e : Edge} {σ γ s'}
+      (he : e ∈ G.edges) (hevt : e.evt = none) (hg : guardHolds σ γ e.guard)
+      (hnext : Ccfg.EvtOffer G fire ⟨e.target, σ, γ⟩ s') :
+      Ccfg.EvtOffer G fire ⟨e.src, σ, γ⟩ s'
 
 namespace Ccfg
 
