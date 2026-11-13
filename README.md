@@ -29,6 +29,9 @@ standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
   MicroKit's entry points must have. Wf3 is fic's guard rule: at every
   choice some branch is enabled, and two branches are never enabled together
   unless both receive, on different channels.
+  Wf2, the acyclic wait relation, has the receiver of an async channel wait
+  on its sender and the sender of a sync channel on its receiver.
+  `Examples/Call` is a well-formed program with a sync channel.
 - **Theorems over the global LTS on MicroKit**, from well-formedness and
   reachability: preservation, deadlock freedom (every reachable
   configuration has a step, or a PD waits on the environment) and
