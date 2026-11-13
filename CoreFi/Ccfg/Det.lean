@@ -1,6 +1,6 @@
 module
 
-public import CoreFi.Ccfg.FlattenBwd
+public import CoreFi.Microkit.Graphs
 
 /-!
 # Determinism of the graph

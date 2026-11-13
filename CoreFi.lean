@@ -20,6 +20,7 @@ public import CoreFi.Ccfg.FlattenFwd
 public import CoreFi.Ccfg.FlattenBwd
 public import CoreFi.Ccfg.Det
 public import CoreFi.Ccfg.Correct
+public import CoreFi.Ccfg.Offers
 public import CoreFi.WellFormed
 public import CoreFi.Invariants
 public import CoreFi.Metatheory.Preservation
