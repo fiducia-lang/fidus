@@ -4,7 +4,7 @@ public import CoreFi.Llts
 public import CoreFi.WellFormed
 
 /-!
-# §6 Subject Reduction — the local well-formedness bundle is preserved
+# Subject reduction: the local well-formedness bundle is preserved
 
 Every local step preserves the structural facts the metatheory needs at each
 reachable state (`localWf_preserved`):

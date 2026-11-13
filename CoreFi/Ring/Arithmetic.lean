@@ -82,17 +82,8 @@ theorem advance_mod {N : ℕ} (hN : 0 < N) (X : ℕ) :
   unfold advance
   split <;> split <;> omega
 
-/-- An advanced index is an index. -/
-theorem advance_lt {N i : ℕ} (hN : 0 < N) (hi : i < 2 * N) : advance N i < 2 * N := by
-  unfold advance
-  split <;> omega
-
 /-- `slotIdx` on an index is the counter mod `N`. -/
 theorem slotIdx_mod (N X : ℕ) : slotIdx N (X % (2 * N)) = X % N :=
   Nat.mod_mod_of_dvd X (Nat.dvd_mul_left N 2)
-
-/-- A slot is in the ring. -/
-theorem slotIdx_lt {N : ℕ} (hN : 0 < N) (i : ℕ) : slotIdx N i < N :=
-  Nat.mod_lt i hN
 
 end CoreFi.Ring

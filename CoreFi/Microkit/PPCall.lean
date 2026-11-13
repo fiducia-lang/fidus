@@ -42,10 +42,4 @@ instance : Rendezvous MicroKit where
   body := protectedOf
   ready prog gs r := gs.ready prog r
 
-@[simp] theorem Rendezvous.body_microkit (prog : Program) (r : PDId) :
-    Rendezvous.body (π := MicroKit) prog r = protectedOf prog r := rfl
-
-@[simp] theorem Rendezvous.ready_microkit (prog : Program) (gs : GlobalState) (r : PDId) :
-    Rendezvous.ready (π := MicroKit) prog gs r = gs.ready prog r := rfl
-
 end CoreFi

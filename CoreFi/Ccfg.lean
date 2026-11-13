@@ -85,24 +85,11 @@ def guardHolds (σ : LocalStore) (γ : ChanView) : Option BExpr → Prop
   | none   => True
   | some b => b.eval σ γ = true
 
-@[simp] theorem guardHolds_none {σ : LocalStore} {γ : ChanView} :
-    guardHolds σ γ none := trivial
-
-@[simp] theorem guardHolds_some {σ : LocalStore} {γ : ChanView} {b : BExpr} :
-    guardHolds σ γ (some b) ↔ b.eval σ γ = true := Iff.rfl
-
 /-- The llts label of an edge firing event `ℓ`: plain when unguarded, `[g]ℓ`
     when guarded — `gmerge g (.evt ℓ)`. -/
 def edgeLabel : Option BExpr → PrimEvent → LocalLabel
   | none,   ℓ => .evt ℓ
   | some g, ℓ => .gevt g ℓ
-
-@[simp] theorem edgeLabel_none (ℓ : PrimEvent) : edgeLabel none ℓ = .evt ℓ := rfl
-@[simp] theorem edgeLabel_some (g : BExpr) (ℓ : PrimEvent) :
-    edgeLabel (some g) ℓ = .gevt g ℓ := rfl
-
-theorem edgeLabel_some_eq_gmerge (g : BExpr) (ℓ : PrimEvent) :
-    edgeLabel (some g) ℓ = gmerge g (.evt ℓ) := rfl
 
 @[simp] theorem edgeLabel_base (g : Option BExpr) (ℓ : PrimEvent) :
     (edgeLabel g ℓ).base = ℓ := by
@@ -157,10 +144,6 @@ inductive Ccfg.Step (G : Ccfg) (env : FnEnv) (N : ChanId → ℕ) :
       Ccfg.Step G env N ⟨e.src, σ, γ⟩ l s'
 
 open Cslib in
-/-- The interpretation as a CSLib `LTS`. No `HasTau` instance, as for the llts. -/
-def ccfgLTS (G : Ccfg) (env : FnEnv) (N : ChanId → ℕ) :
-    LTS CcfgState LocalLabel :=
-  ⟨Ccfg.Step G env N⟩
 
 -- ───────────────────────────────────────────────────────────────────
 -- Exits, and the shape of a step
@@ -194,18 +177,6 @@ inductive Ccfg.EvtOffer (G : Ccfg) (fire : Evt → LocalStore → ChanView → L
 namespace Ccfg
 
 variable {G : Ccfg} {env : FnEnv} {N : ChanId → ℕ}
-
-/-- Every step fires one event edge: the label is that edge's, the target
-    location is the edge's target. -/
-theorem Step.fires {s l s'} (h : Step G env N s l s') :
-    ∃ e ∈ G.edges, ∃ ℓ : PrimEvent, e.evt.isSome ∧
-      l = edgeLabel e.guard ℓ ∧ s'.loc = e.target := by
-  induction h with
-  | comp he hevt _ => exact ⟨_, he, _, by simp [hevt], rfl, rfl⟩
-  | send he hevt _ _ _ => exact ⟨_, he, _, by simp [hevt], rfl, rfl⟩
-  | loss he hevt _ _ _ => exact ⟨_, he, _, by simp [hevt], rfl, rfl⟩
-  | recv he hevt _ _ => exact ⟨_, he, _, by simp [hevt], rfl, rfl⟩
-  | eps _ _ _ _ ih => exact ih
 
 end Ccfg
 

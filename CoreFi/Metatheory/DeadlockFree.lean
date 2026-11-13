@@ -56,7 +56,7 @@ namespace CoreFi
 open Cslib
 
 -- ───────────────────────────────────────────────────────────────────
--- Receive-headed bodies: never terminated, always offering
+-- Receive-headed bodies: never terminated
 -- ───────────────────────────────────────────────────────────────────
 
 /-- A receive-headed process is never `terminated`: its head positions are
@@ -78,28 +78,8 @@ theorem recvHeaded_not_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : C
   | .evtPfx (.send _ _) _, hr, _ => hr.elim
   | .guard _ _, hr, _ => hr.elim
 
-/-- A receive-headed process always has a ready receive-offer — its head
-    receives are unguarded, so they sit at the enabled frontier regardless of
-    the state. -/
-theorem recvHeaded_waits {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
-    ∀ ρ : Proc, recvHeaded ρ → ∃ c, waitsOn N σ γ ρ c
-  | .evtPfx (.recv c _) k, _ => ⟨c, by rw [waitsOn]⟩
-  | .extChoice ρ₁ ρ₂, hr => by
-      obtain ⟨c, hw⟩ := recvHeaded_waits ρ₁ hr.1
-      exact ⟨c, by rw [waitsOn]; exact Or.inl hw⟩
-  | .seq ρ₁ ρ₂, hr => by
-      obtain ⟨c, hw⟩ := recvHeaded_waits ρ₁ hr
-      exact ⟨c, by rw [waitsOn]; exact Or.inl hw⟩
-  | .mu x ρ, hr => by
-      obtain ⟨c, hw⟩ := recvHeaded_waits ρ hr
-      exact ⟨c, by rw [waitsOn]; exact hw⟩
-  | .skip, hr | .div, hr | .rvar _, hr => hr.elim
-  | .evtPfx (.comp _ _) _, hr => hr.elim
-  | .evtPfx (.send _ _) _, hr => hr.elim
-  | .guard _ _, hr => hr.elim
-
 -- ───────────────────────────────────────────────────────────────────
--- Blocked trichotomy (now four dispositions):
+-- Blocked trichotomy (four dispositions):
 -- canStep ∨ terminated ∨ waitsOn ∨ bufferless waitsOnSend
 -- ───────────────────────────────────────────────────────────────────
 
@@ -178,7 +158,7 @@ theorem branch_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
       · exact Or.inr (Or.inr (Or.inl ⟨c, hw₁⟩))
       · exact Or.inr (Or.inr (Or.inr ⟨c, hw₁, hn⟩))
 
-/-- **Blocked trichotomy** — now *four* dispositions. A shallowly-guarded
+/-- **Blocked trichotomy**, with four dispositions. A shallowly-guarded
     process whose choices meet Wf3, each of whose mentioned send channels
     is either buffered within capacity (async) or entry-less (declared sync),
     either steps, has successfully finished, waits on a receive, or holds a

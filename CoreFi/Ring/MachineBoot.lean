@@ -45,8 +45,6 @@ def ringAfter (S : ℕ → α) (k : ℕ) : Ends α :=
     pend := decide (0 < k)
     ghost := { deqs := 0, enqs := k, requested := true } }
 
-theorem ringAfter_zero (S : ℕ → α) : ringAfter S 0 = Ends.init S := rfl
-
 /-- **One send goes in**: `fi_send` of the next value, writing the slot that
     already holds it. -/
 theorem ringAfter_send {N : ℕ} (S : ℕ → α) {k : ℕ} (hk : k < N) :

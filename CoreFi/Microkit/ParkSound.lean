@@ -11,8 +11,8 @@ waits on.
 
 * `NoLostWakeup.boot`: it holds after the boot (`ParkState.boot`), where a
   value a constructor sent has notified its receiver.
-* `ParkTr.noLostWakeup`, `noLostWakeup_run`: every step keeps it, and so a
-  run, given `ParkWf`.
+* `ParkTr.noLostWakeup`: every step keeps it, given `ParkWf` (along a run:
+  `park_run`, `ParkInv.lean`).
 * `NoLostWakeup.wake`: so a parked PD that can step can be woken.
 -/
 
@@ -172,17 +172,5 @@ theorem ParkTr.noLostWakeup {prog : Program} {env : FnEnv} {m m' : ParkState} {�
       exact .inl ⟨c, ch, by simpa [Function.update_of_ne hcc] using hpc, hchc, hrc⟩
     · exact .inr hright
   | reply => exact inv
-
-/-- **No lost wake-up along a run**, on which `ParkWf` holds: `P` is any
-    property the steps keep that gives it. -/
-theorem noLostWakeup_run {prog : Program} {env : FnEnv} {P : ParkState → Prop}
-    (hstep : ∀ m μ m', P m → ParkTr prog env m μ m' → P m')
-    (hwf : ∀ m, P m → ParkWf prog m) {m₀ m : ParkState} {μs : List ParkLabel}
-    (hrun : (parkLTS prog env).MTr m₀ μs m) (h₀ : P m₀) (inv₀ : NoLostWakeup prog m₀) :
-    NoLostWakeup prog m := by
-  induction hrun with
-  | refl => exact inv₀
-  | stepL htr _ ih =>
-    exact ih (hstep _ _ _ h₀ htr) (ParkTr.noLostWakeup htr (hwf _ h₀) inv₀)
 
 end CoreFi

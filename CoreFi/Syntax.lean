@@ -19,9 +19,9 @@ guarded by the negation of the other branches' guards.
 ## Design notes
 
 * **Expressions are deep-embedded** (`Expr`, `BExpr`) so that guards can
-  appear on labels (`[b]ℓ`) and Wf3 can inspect them. Evaluation is over
-  `(σ, γ)`: an expression may read a value held in a channel buffer in place,
-  never the communication state of a channel.
+  appear on labels (`[b]ℓ`) and Wf3 can inspect them. Evaluation keeps the
+  paper's signature `eval σ γ` but reads the store only: no expression reads
+  a channel's buffer (`Expr.eval_view`, `BExpr.eval_view`).
 * **No ✓ label, no `Stop` term.** Termination is the predicate `terminated`
   (`Llts.lean`); `Skip` is a terminal term; Seq needs no side-condition.
 * **`Ω` (`Proc.div`) is primitive**, standing for `μX. X`, the sole unguarded
@@ -292,16 +292,6 @@ def Program.asyncChans (prog : Program) : Finset ChanId :=
 def Program.syncChans (prog : Program) : Finset ChanId :=
   prog.channels.keys.filter fun c => syncFilter prog.channels c = true
 
-/-- A channel cannot be both async and sync. -/
-theorem Program.not_async_and_sync {prog : Program} {c : ChanId}
-    (ha : c ∈ prog.asyncChans) (hs : c ∈ prog.syncChans) : False := by
-  simp only [asyncChans, syncChans, Finset.mem_filter] at ha hs
-  obtain ⟨_, ha'⟩ := ha
-  obtain ⟨_, hs'⟩ := hs
-  simp only [asyncFilter, syncFilter] at ha' hs'
-  split at ha' <;> simp_all
-  split at hs' <;> simp_all
-
 /-- If a channel is declared as async, it's in asyncChans. -/
 theorem Program.mem_asyncChans_of_lookup {prog : Program} {c : ChanId}
     {ch : Chan} (hlook : prog.channels.lookup c = some ch)
@@ -464,20 +454,6 @@ theorem Proc.closed_iff_closedIn (ρ : Proc) :
     · intro h
       exact (Proc.closedUnder_iff_closedIn _ _).mpr
         (Proc.closedIn_mono (fun z hz => hz.elim (fun h => absurd h id) id) _ h)
-
-/-- `closed` implies `closedUnder x` for any `x` (vacuously — closed terms have no rvars). -/
-theorem Proc.closed_implies_closedUnder {x : Var} {ρ : Proc} (h : ρ.closed) :
-    ρ.closedUnder x := by
-  induction ρ with
-  | skip | div => trivial
-  | rvar _ => exact absurd h id
-  | seq _ _ ih₁ ih₂ => exact ⟨ih₁ h.1, ih₂ h.2⟩
-  | evtPfx _ _ ih => exact ih h
-  | guard _ _ ih => exact ih h
-  | extChoice _ _ ih₁ ih₂ => exact ⟨ih₁ h.1, ih₂ h.2⟩
-  | mu y _ _ =>
-    have h' := (Proc.closedUnder_iff_closedIn y _).mp h
-    exact Proc.closedIn_mono (fun z hz => Or.inr hz) _ h'
 
 -- ───────────────────────────────────────────────────────────────────
 -- Event mentions

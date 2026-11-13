@@ -40,8 +40,9 @@ variable {prog : Program} {env : FnEnv} {gs₀ : GlobalState}
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The machine as MicroKit's machine with notifications sees it: the
-    configuration and the sleep. No PD waits on a reply; the notifications
-    are the rings'. -/
+    configuration and the sleep. No PD waits on a reply. The notification
+    fields are constants: the notifications are the rings', and the park's
+    invariant reads neither field (`ParkInv.of_eq`). -/
 def Machine.toPark (m : Machine) : ParkState where
   gs := m.gs
   awake := m.awake

@@ -9,8 +9,8 @@ The paper states (thm:determinism): in a well-formed system, for every
 reachable global configuration and every label `ℓ ∈ Σ_g`, at most one
 `ℓ`-successor. Its proof has two ingredients: *routing* (a computation-event
 label names its PD; a channel label's channel identifies the unique stepping
-PD or endpoint pair) and *(Wf3) branch disjointness* (at most one branch of
-that PD fires).
+PD or endpoint pair) and *(Wf3) apartness* (two branches of that PD are
+enabled together only as receives on different channels).
 
 * **Routing** — `localTr_send_mentions` / `localTr_recv_mentions`: a
   channel-labelled local step starts from a term mentioning that channel;
@@ -25,10 +25,11 @@ that PD fires).
   a rendezvous, applied to the sender's invocation and to the receiver's
   `protected` body, whose bundle `DFInv`, `DetInv` and
   `WellFormed` provide at every reachable configuration.
-* **`global_det_local` / `global_det_sync`** — the statements for a local
-  step and for a rendezvous, and **`global_det`** for every label.
-  **`determinism`** discharges the runtime invariants from the initial
-  configuration: the theorem's only hypotheses are `WellFormed` and
+* **`global_det_ileave` / `global_det_sync`** — the statements for a local
+  step (through `global_det_local`) and for a rendezvous, and
+  **`global_det`** for every label. **`determinism`** carries the runtime
+  invariants along a run, and **`determinism_init`** discharges them at the
+  initial configuration: its only hypotheses are `WellFormed` and
   reachability.
 
 The theorems are stated for the glts on MicroKit (`GlobalTr MicroKit`).

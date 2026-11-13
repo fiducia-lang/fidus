@@ -6,8 +6,9 @@ public import CoreFi.Llts
 # G-Sync readiness offers — the low layer
 
 **Layering.** This file holds the *bare* sync-readiness relations `SendOffer`
-and `RecvOffer` together with their view-preservation lemmas (`view_eq`) and
-the trivial `Skip` inversions — nothing else. It imports only `CoreFi.Llts`
+and `RecvOffer`, the relation both are instances of (`EvtOffer`, with
+`sendFire` and `recvFire`) and the conversions between them, and the lemmas
+that an offer leaves the view (`view_eq`). It imports only `CoreFi.Llts`
 so that `CoreFi/Glts.lean` (which sits *below* the metatheory modules in the
 import graph) can consume the offers in its `GlobalTr.gSync` rule. Everything
 that needs the metatheory — offer determinism from well-formedness and the
@@ -15,7 +16,7 @@ global sync determinism theorem — lives in `CoreFi/Metatheory/SyncDeterminismW
 and `CoreFi/Metatheory/DeterminismGlobal.lean`, which sit *above* `DeadlockFree`/`Glts`.
 
 The paper's G-Sync rule fires the sync event `c.v` when the sender's term
-offers `c!e` at its enabled frontier and the receiver's `protected` body
+offers `c!e` at its enabled frontier and the body the receiver answers with
 offers `c?x` (on MicroKit, its `protected` body, `Microkit/PPCall.lean`).
 Sync channels have **no buffer entry** — they are `∉ dom(γ)` locally and
 `∉ dom(Γ)` globally — so the llts rules `Send`/`Loss`/`Recv` (whose premises
@@ -113,20 +114,6 @@ inductive RecvOffer (env : FnEnv) (N : ChanId → ℕ) :
 -- §2  View preservation and Skip inversion
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Offers never touch the channel-buffer view: sync rendezvous is bufferless,
-    so the fired continuation's γ is the source's. (With Γ unchanged by
-    G-Sync, this makes preservation's `gSync` case trivial.) -/
-theorem SendOffer.view_eq {s : LocalState} {c : ChanId} {v : Val}
-    {s' : LocalState} (h : SendOffer env N s c v s') : s'.view = s.view := by
-  induction h with
-  | here => rfl
-  | guardT _ _ ih => exact ih
-  | extL _ ih => exact ih
-  | extR _ ih => exact ih
-  | seqStep _ ih => exact ih
-  | seqTerm _ _ ih => exact ih
-  | muUnfold _ ih => exact ih
-
 /-- `RecvOffer` analogue of `SendOffer.view_eq`: the received value goes to
     the store, never the view. -/
 theorem RecvOffer.view_eq {s : LocalState} {c : ChanId} {v : Val}
@@ -146,13 +133,6 @@ theorem skip_no_sendOffer {σ : LocalStore} {γ : ChanView} {c : ChanId}
     {v : Val} {s' : LocalState}
     (h : SendOffer env N ⟨.skip, σ, γ⟩ c v s') : False := by
   cases h
-
-/-- `Skip` makes no recv offer. -/
-theorem skip_no_recvOffer {σ : LocalStore} {γ : ChanView} {c : ChanId}
-    {v : Val} {s' : LocalState}
-    (h : RecvOffer env N ⟨.skip, σ, γ⟩ c v s') : False := by
-  cases h
-
 
 -- ───────────────────────────────────────────────────────────────────
 -- §3  Offers, generically

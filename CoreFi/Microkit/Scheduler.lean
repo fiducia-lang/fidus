@@ -14,8 +14,8 @@ MicroKit's scheduling rules, as definitions: the handler loop, which the
 glts reads through its `HandlerLoop` interface (MicroKit's implementation is
 here), the boot, and the park and wake of the machine with notifications.
 What is proved of them is elsewhere: of the boot in `BootSound.lean`, of the
-machine in `ParkWf.lean`, `ParkSound.lean`, `ParkInv.lean` and
-`ParkBisim.lean`.
+machine in `ParkWf.lean`, `ParkSound.lean`, `ParkInv.lean`,
+`ParkRefines.lean` and `ParkBisim.lean`.
 
 ## HandlerLoop
 
@@ -125,16 +125,6 @@ theorem GlobalState.invocation_cases (prog : Program) (gs : GlobalState) (p : PD
   · exact Or.inl ⟨h, gs.invocation_of_skip h⟩
   · exact Or.inr ⟨h, gs.invocation_of_ne_skip h⟩
 
-/-- The invocation reads the residual only: not the store, not the buffers. -/
-theorem GlobalState.invocation_congr {prog : Program} {gs gs' : GlobalState} {p : PDId}
-    (h : gs'.proc p = gs.proc p) : gs'.invocation prog p = gs.invocation prog p := by
-  unfold GlobalState.invocation
-  rw [h]
-
-@[simp] theorem GlobalState.invocationState_proc (prog : Program) (gs : GlobalState) (p : PDId) :
-    (gs.invocationState prog p).proc = gs.invocation prog p := rfl
-@[simp] theorem GlobalState.invocationState_store (prog : Program) (gs : GlobalState) (p : PDId) :
-    (gs.invocationState prog p).store = gs.store p := rfl
 @[simp] theorem GlobalState.invocationState_view (prog : Program) (gs : GlobalState) (p : PDId) :
     (gs.invocationState prog p).view = gs.chan := rfl
 
@@ -180,8 +170,6 @@ noncomputable instance : HandlerLoop MicroKit where
   invocation prog gs p := gs.invocation prog p
   settle := GlobalState.settle
 
-@[simp] theorem HandlerLoop.invocation_microkit (prog : Program) (gs : GlobalState) (p : PDId) :
-    HandlerLoop.invocation (π := MicroKit) prog gs p = gs.invocation prog p := rfl
 @[simp] theorem HandlerLoop.settle_microkit (prog : Program) (gs : GlobalState) :
     HandlerLoop.settle (π := MicroKit) prog gs = gs.settle prog := rfl
 @[simp] theorem GlobalState.runState_microkit (prog : Program) (gs : GlobalState) (p : PDId) :
@@ -264,7 +252,7 @@ def ParkState.owes (m : ParkState) (r : PDId) : Prop :=
 def ParkState.free (m : ParkState) (p : PDId) : Prop :=
   m.waiting p = none ∧ (m.gs.proc p = .skip → ¬ m.owes p)
 
-/-- A label of the glts, or the internal step of a park or a wake. -/
+/-- A label of the glts, or the internal step of a park, a wake or a reply. -/
 inductive ParkLabel : Type where
   | vis (α : GlobalLabel)
   | τ

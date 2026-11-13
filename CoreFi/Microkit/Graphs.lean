@@ -5,11 +5,12 @@ public import CoreFi.Ccfg.Offers
 /-!
 # The graphs of MicroKit's entry points, and the system they make
 
-fic flattens each entry point of a PD to a graph (`Proc.toCcfg`): `notified`,
-run once per message; `protected`, run to answer a protected procedure call;
-`init`, run once at the boot (`Orchestration.notifiedCcfg`, `protectedCcfg`,
-`initCcfg`). Composed as MicroKit runs them, they make a system of graphs
-(`GraphTr`): the glts on MicroKit, read on the graphs.
+fic flattens each entry point of a PD to a graph (`Proc.toCcfg`). Two of them
+run in the glts: `notified`, run once per message, and `protected`, run to
+answer a protected procedure call (`Orchestration.notifiedCcfg`,
+`protectedCcfg`). Composed as MicroKit runs them, they make a system of
+graphs (`GraphTr`): the glts on MicroKit, read on the graphs. `init` runs
+before it, at the boot, and has no graph here.
 
 * A PD in its event loop is at the head of its `notified` graph; one in a run
   is at a location of its entry point's graph (`GMode`).
@@ -33,13 +34,11 @@ namespace CoreFi
 -- ───────────────────────────────────────────────────────────────────
 
 /-- MicroKit's entry points as graphs, one invocation each. Re-invoking
-    `notified`, answering a call with `protected`, and running `init` once
-    before both are the scheduler's: `GraphTr` composes the graphs. -/
+    `notified` and answering a call with `protected` are the scheduler's:
+    `GraphTr` composes the graphs. -/
 def Orchestration.notifiedCcfg (d : Orchestration) : Ccfg := d.notifiedBody.toCcfg
 
 def Orchestration.protectedCcfg (d : Orchestration) : Ccfg := d.protectedBody.toCcfg
-
-def Orchestration.initCcfg (d : Orchestration) : Ccfg := d.init.toCcfg
 
 /-- An entry point a PD runs on its own thread. -/
 inductive EntryPoint where

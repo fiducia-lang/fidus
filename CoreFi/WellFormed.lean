@@ -288,9 +288,6 @@ theorem notifiedGuarded (hwf : WellFormed prog) : prog.allPDs fun pd => pd.notif
 theorem notifiedMusClosed (hwf : WellFormed prog) : prog.allPDs fun pd => pd.notifiedBody.musClosed :=
   fun p pd h => (hwf.notifiedGrammatical p pd h).2.2.1
 
-theorem notifiedTailRec (hwf : WellFormed prog) : prog.allPDs fun pd => pd.notifiedBody.tailRec :=
-  fun p pd h => (hwf.notifiedGrammatical p pd h).2.2.2
-
 end WellFormed
 
 end CoreFi

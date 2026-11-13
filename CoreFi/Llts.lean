@@ -262,11 +262,10 @@ theorem Proc.recGuarded.right {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanV
 -- §5.3.6  Local transition relation (paper Table 2)
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Local transition relation (paper Table 2, post ✓-removal).
+/-- Local transition relation (paper Table 2).
     `LocalTr env N s λ s'` asserts that local state `s` steps to `s'` under
-    label `λ ∈ Λ^p`. Every label is a meaningful event: no rule produces τ
-    or ✓ — neither exists in `LocalLabel`. `Skip` has no rule (terminal;
-    `terminated` holds of it). -/
+    label `λ ∈ Λ^p`. `Skip` has no rule (terminal; `terminated` holds of
+    it). -/
 inductive LocalTr (env : FnEnv) (N : ChanId → ℕ) :
     LocalState → LocalLabel → LocalState → Prop where
 
@@ -311,8 +310,7 @@ inductive LocalTr (env : FnEnv) (N : ChanId → ℕ) :
       LocalTr env N ⟨.guard b ρ, σ, γ⟩ (gmerge b l) ⟨ρ', σ', γ'⟩
 
   -- ── External choice ──────────────────────────────────────────
-  /-- ExtL: the first event from the left branch resolves the choice.
-      No `ℓ ≠ τ` side-condition — τ does not exist in Λ^p. -/
+  /-- ExtL: the first event from the left branch resolves the choice. -/
   | extL {ρ₁ ρ₁' ρ₂ σ σ' γ γ'} {l} :
       LocalTr env N ⟨ρ₁, σ, γ⟩ l ⟨ρ₁', σ', γ'⟩ →
       LocalTr env N ⟨.extChoice ρ₁ ρ₂, σ, γ⟩ l ⟨ρ₁', σ', γ'⟩
@@ -323,7 +321,7 @@ inductive LocalTr (env : FnEnv) (N : ChanId → ℕ) :
       LocalTr env N ⟨.extChoice ρ₁ ρ₂, σ, γ⟩ l ⟨ρ₂', σ', γ'⟩
 
   -- ── Sequential composition ────────────────────────────────────
-  /-- Seq: run the left process. No side-condition: there is no ✓ to filter. -/
+  /-- Seq: run the left process. -/
   | seqStep {ρ₁ ρ₁' ρ₂ σ σ' γ γ'} {l}
       (hstep : LocalTr env N ⟨ρ₁, σ, γ⟩ l ⟨ρ₁', σ', γ'⟩) :
       LocalTr env N ⟨.seq ρ₁ ρ₂, σ, γ⟩ l ⟨.seq ρ₁' ρ₂, σ', γ'⟩
@@ -476,8 +474,8 @@ theorem terminated_subst {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
   (canStep_terminated_subst ρ hg).2
 
 /-- **Agreement, existence direction**: an actual local step from `ρ` witnesses
-    `canStep`. (The converse — enabledness yields a step — is the completeness
-    direction, not needed by the metatheory results here.) The `mu` case uses
+    `canStep`. (The converse, enabledness yields a step, is
+    `localTr_of_canStep` below.) The `mu` case uses
     `recGuarded` (via `canStep_subst`) to relate the unfolded body's `canStep`
     back to the un-unfolded `mu`-term's. -/
 theorem canStep_of_localTr {env : FnEnv} {N : ChanId → ℕ} {s : LocalState} {l s'}
