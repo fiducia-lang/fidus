@@ -4,7 +4,6 @@ public import CoreFi.WellFormed
 public import CoreFi.Invariants
 public import CoreFi.Metatheory.Preservation
 public import CoreFi.Metatheory.Offers
-public import Mathlib.Data.Fintype.Pigeonhole
 
 /-!
 # Deadlock freedom (thm:deadlock-freedom)
@@ -62,21 +61,8 @@ open Cslib
 /-- A receive-headed process is never `terminated`: its head positions are
     receive prefixes (or choices/seqs of them), none of which terminate. -/
 theorem recvHeaded_not_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
-    ∀ ρ : Proc, recvHeaded ρ → ¬ terminated N σ γ ρ
-  | .evtPfx (.recv _ _) _, _, ht => by rw [terminated] at ht; exact ht
-  | .extChoice ρ₁ ρ₂, hr, ht => by
-      rw [terminated] at ht
-      exact ht.elim (recvHeaded_not_terminated ρ₁ hr.1) (recvHeaded_not_terminated ρ₂ hr.2)
-  | .seq ρ₁ ρ₂, hr, ht => by
-      rw [terminated] at ht
-      exact recvHeaded_not_terminated ρ₁ hr ht.1
-  | .mu x ρ, hr, ht => by
-      rw [terminated] at ht
-      exact recvHeaded_not_terminated ρ hr ht
-  | .skip, hr, _ | .div, hr, _ | .rvar _, hr, _ => hr.elim
-  | .evtPfx (.comp _ _) _, hr, _ => hr.elim
-  | .evtPfx (.send _ _) _, hr, _ => hr.elim
-  | .guard _ _, hr, _ => hr.elim
+    ∀ ρ : Proc, recvHeaded ρ → ¬ terminated N σ γ ρ :=
+  fun ρ h => (recvHeaded_acts ρ h).not_terminated
 
 -- ───────────────────────────────────────────────────────────────────
 -- Blocked trichotomy (four dispositions):
@@ -150,13 +136,7 @@ theorem branch_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
         · exact Or.inr (Or.inr (Or.inr ⟨c, Or.inr ⟨ht, hw₂⟩, hn⟩))
       · exact Or.inr (Or.inr (Or.inl ⟨c, Or.inl hw₁⟩))
       · exact Or.inr (Or.inr (Or.inr ⟨c, Or.inl hw₁, hn⟩))
-  | .mu x ρ, hg, hw, hsb => by
-      have hw' : choicesWf ρ := hw.elim id (·.1)
-      rcases branch_trichotomy ρ hg (Or.inl hw') hsb with hc | ht | ⟨c, hw₁⟩ | ⟨c, hw₁, hn⟩
-      · exact Or.inl hc
-      · exact Or.inr (Or.inl ht)
-      · exact Or.inr (Or.inr (Or.inl ⟨c, hw₁⟩))
-      · exact Or.inr (Or.inr (Or.inr ⟨c, hw₁, hn⟩))
+  | .mu x ρ, hg, hw, hsb => branch_trichotomy ρ hg (Or.inl (hw.elim id (·.1))) hsb
 
 /-- **Blocked trichotomy**, with four dispositions. A shallowly-guarded
     process whose choices meet Wf3, each of whose mentioned send channels
@@ -361,9 +341,7 @@ theorem settled_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanSta
 /-- Every step of the glts on MicroKit ends settled: it settles. -/
 theorem settled_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState} {α : GlobalLabel}
     (h : GlobalTr MicroKit prog env gs α gs') : Settled prog gs' := by
-  cases h with
-  | ileave => exact GlobalState.settle_proc_settled prog _
-  | gSync => exact GlobalState.settle_proc_settled prog _
+  cases h <;> exact GlobalState.settle_proc_settled prog _
 
 /-- No run that is over is left, at every reachable configuration. -/
 theorem settled_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
@@ -377,33 +355,17 @@ theorem settled_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState
 
 /-- In a finite non-empty set with a globally acyclic relation, there exists a
     **sink**: an element with no R-successor within the set. -/
-theorem dag_has_sink {α : Type*} [DecidableEq α] {R : α → α → Prop}
+theorem dag_has_sink {α : Type*} {R : α → α → Prop}
     (S : Finset α) (hne : S.Nonempty)
     (hacyclic : ∀ x, ¬ Relation.TransGen R x x) :
     ∃ p ∈ S, ∀ q ∈ S, ¬ R p q := by
-  by_contra hall
-  push Not at hall
-  choose f hfmem hfR using
-    show ∀ p, p ∈ S → ∃ q, q ∈ S ∧ R p q from
-      fun p hp => let ⟨q, hq, hr⟩ := hall p hp; ⟨q, hq, hr⟩
-  obtain ⟨p₀, hp₀⟩ := hne
-  let g : ℕ → ↑S := fun n => n.rec ⟨p₀, hp₀⟩ fun _ ⟨x, hx⟩ => ⟨f x hx, hfmem x hx⟩
-  have hgR : ∀ n, R (g n).val (g (n + 1)).val := fun n => hfR (g n).val (g n).prop
-  have hchain : ∀ i j, i < j → Relation.TransGen R (g i).val (g j).val := by
-    intro i j hij; induction j with
-    | zero => omega
-    | succ j ih =>
-      rcases Nat.eq_or_lt_of_le (Nat.lt_succ_iff.mp hij) with rfl | hlt
-      · exact .single (hgR i)
-      · exact (ih hlt).tail (hgR j)
-  have hcard : Fintype.card ↑S < Fintype.card (Fin (S.card + 1)) := by
-    simp [Fintype.card_fin, Fintype.card_coe]
-  obtain ⟨⟨i, _⟩, ⟨j, _⟩, hne_ij, heq⟩ :=
-    Fintype.exists_ne_map_eq_of_card_lt (f := fun i : Fin (S.card + 1) => g i.val) hcard
-  have heq' : (g i).val = (g j).val := congr_arg Subtype.val heq
-  rcases Nat.lt_or_gt_of_ne (Fin.val_ne_of_ne hne_ij) with hij | hij
-  · exact hacyclic _ (heq' ▸ hchain i j hij)
-  · exact hacyclic _ (heq'.symm ▸ hchain j i hij)
+  -- A finite transitive irreflexive relation is well-founded: take a minimal element.
+  let r : S → S → Prop := fun a b => Relation.TransGen R b a
+  have : IsTrans S r := ⟨fun _ _ _ hab hbc => hbc.trans hab⟩
+  have : Std.Irrefl r := ⟨fun a => hacyclic a⟩
+  obtain ⟨p, -, hp⟩ := (Finite.wellFounded_of_trans_of_irrefl r).has_min Set.univ
+    ⟨⟨_, hne.choose_spec⟩, trivial⟩
+  exact ⟨p, p.2, fun q hq hR => hp ⟨q, hq⟩ trivial (.single hR)⟩
 
 -- ───────────────────────────────────────────────────────────────────
 -- Deadlock freedom

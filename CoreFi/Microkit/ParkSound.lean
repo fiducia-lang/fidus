@@ -26,38 +26,6 @@ open Cslib
 -- What a PD's enabledness reads
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Another PD's step leaves a PD in its event loop there, with its store;
-    `quiet` then reads the step's buffers. -/
-theorem GlobalState.quiet_step_ne {prog : Program} (gs : GlobalState) {p p₀ : PDId}
-    (sp' : LocalState) (hne : p ≠ p₀) (hskip : gs.proc p = .skip) :
-    ((gs.setLocalFrom p₀ sp').settle prog).quiet prog p ↔
-      (gs.withChan sp'.view).quiet prog p := by
-  have hp : ((gs.setLocalFrom p₀ sp').settle prog).proc p = .skip :=
-    GlobalState.settle_proc_of_skip (by rw [gs.setLocalFrom_proc_ne sp' hne]; exact hskip)
-  have hs : (gs.setLocalFrom p₀ sp').store p = gs.store p := by
-    simp [GlobalState.setLocalFrom, hne]
-  unfold GlobalState.quiet
-  rw [GlobalState.invocation_of_skip hp,
-    GlobalState.invocation_of_skip (gs := gs.withChan sp'.view) hskip]
-  show ¬ canStep _ ((gs.setLocalFrom p₀ sp').store p) sp'.view _ ↔ _
-  rw [hs]
-  rfl
-
-theorem GlobalState.waits_step_ne {prog : Program} (gs : GlobalState) {p p₀ : PDId}
-    (sp' : LocalState) (hne : p ≠ p₀) (hskip : gs.proc p = .skip) (c : ChanId) :
-    ((gs.setLocalFrom p₀ sp').settle prog).waits prog p c ↔
-      (gs.withChan sp'.view).waits prog p c := by
-  have hp : ((gs.setLocalFrom p₀ sp').settle prog).proc p = .skip :=
-    GlobalState.settle_proc_of_skip (by rw [gs.setLocalFrom_proc_ne sp' hne]; exact hskip)
-  have hs : (gs.setLocalFrom p₀ sp').store p = gs.store p := by
-    simp [GlobalState.setLocalFrom, hne]
-  unfold GlobalState.waits
-  rw [GlobalState.invocation_of_skip hp,
-    GlobalState.invocation_of_skip (gs := gs.withChan sp'.view) hskip]
-  show waitsOn _ ((gs.setLocalFrom p₀ sp').store p) sp'.view _ c ↔ _
-  rw [hs]
-  rfl
-
 /-- A PD in its event loop is quiet, and waits on a channel, by its store and
     the buffers alone. -/
 theorem GlobalState.quiet_waits_congr {prog : Program} {gs gs' : GlobalState} {p : PDId}
@@ -67,6 +35,17 @@ theorem GlobalState.quiet_waits_congr {prog : Program} {gs gs' : GlobalState} {p
   unfold GlobalState.quiet GlobalState.waits
   rw [GlobalState.invocation_of_skip h, GlobalState.invocation_of_skip h', hs, hc]
   exact ⟨Iff.rfl, fun _ => Iff.rfl⟩
+
+/-- Another PD's step leaves a PD in its event loop there, with its store;
+    `quiet` and `waits` then read the step's buffers. -/
+theorem GlobalState.step_ne_congr {prog : Program} (gs : GlobalState) {p p₀ : PDId}
+    (sp' : LocalState) (hne : p ≠ p₀) (hskip : gs.proc p = .skip) :
+    (((gs.setLocalFrom p₀ sp').settle prog).quiet prog p ↔ (gs.withChan sp'.view).quiet prog p) ∧
+      ∀ c, ((gs.setLocalFrom p₀ sp').settle prog).waits prog p c ↔
+        (gs.withChan sp'.view).waits prog p c :=
+  GlobalState.quiet_waits_congr (gs := gs.withChan sp'.view) hskip
+    (GlobalState.settle_proc_of_skip (by rw [gs.setLocalFrom_proc_ne sp' hne]; exact hskip))
+    (by simp [GlobalState.setLocalFrom, GlobalState.withChan, hne]) rfl
 
 -- ───────────────────────────────────────────────────────────────────
 -- No lost wake-up
@@ -119,8 +98,9 @@ theorem ParkTr.noLostWakeup {prog : Program} {env : FnEnv} {m m' : ParkState} {�
     · obtain ⟨hen, hkeep⟩ := hwf.stable p hp' sp'.view hquiet
       by_cases hq' : (m.gs.withChan sp'.view).quiet prog p
       · -- Still quiet: it waits on nothing new, and no request of its was taken.
-        refine .inr ⟨(m.gs.quiet_step_ne sp' hne (hwf.ended p hp')).mpr hq', fun c hc => ?_⟩
-        have hc' := (m.gs.waits_step_ne sp' hne (hwf.ended p hp') c).mp hc
+        obtain ⟨hqiff, hwiff⟩ := m.gs.step_ne_congr (prog := prog) sp' hne (hwf.ended p hp')
+        refine .inr ⟨hqiff.mpr hq', fun c hc => ?_⟩
+        have hc' := (hwiff c).mp hc
         have hin : sendsIn prog.capacity m.gs.chan l.base ≠ some c := fun hin =>
           hq' (canStep_of_waitsOn _ c hc' (localTr_sendsIn_hasValue hstep hin))
         simp [signalledAfter, hsig c (hkeep hq' c hc'), hin]

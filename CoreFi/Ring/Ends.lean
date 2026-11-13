@@ -361,10 +361,7 @@ theorem Signalling.owes {s : Ends α} (inv : Signalling s) (hrequested : s.ghost
 /-- **No lost wake-up**, with the sender done: the notification is pending. -/
 theorem no_lost_wakeup {s : Ends α} (inv : Signalling s) (hrequested : s.ghost.requested = true)
     (hvalue : s.ghost.deqs < s.ghost.enqs) (hdone : s.spc = .idle) : s.pend = true := by
-  rcases inv.owes hrequested hvalue with h | h | ⟨h, _⟩
-  · exact h
-  · rw [hdone] at h; cases h
-  · rw [hdone] at h; cases h
+  rcases inv.owes hrequested hvalue with h | h | ⟨h, _⟩ <;> simp_all
 
 -- ───────────────────────────────────────────────────────────────────
 -- From a zeroed ring

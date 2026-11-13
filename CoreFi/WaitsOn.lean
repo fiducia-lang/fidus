@@ -43,54 +43,28 @@ def waitsOn (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Ch
     `recv` leaf the non-empty buffer is exactly Recv's premise. -/
 theorem canStep_of_waitsOn {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
     ∀ ρ : Proc, ∀ c : ChanId, waitsOn N σ γ ρ c →
-      (∃ v q', γ.lookup c = some (v :: q')) → canStep N σ γ ρ
-  | .skip, _, hw, _ | .div, _, hw, _ | .rvar _, _, hw, _ => hw.elim
-  | .evtPfx (.comp _ _) _, _, hw, _ => hw.elim
-  | .evtPfx (.send _ _) _, _, hw, _ => hw.elim
-  | .evtPfx (.recv c' x) k, c, hw, hne => by
-      rw [waitsOn] at hw
-      subst hw
-      exact hne
-  | .guard b ρ, c, hw, hne => by
-      rw [waitsOn] at hw
-      exact ⟨hw.1, canStep_of_waitsOn ρ c hw.2 hne⟩
-  | .extChoice ρ₁ ρ₂, c, hw, hne => by
-      rw [waitsOn] at hw
-      rcases hw with hw | hw
-      · exact Or.inl (canStep_of_waitsOn ρ₁ c hw hne)
-      · exact Or.inr (canStep_of_waitsOn ρ₂ c hw hne)
-  | .seq ρ₁ ρ₂, c, hw, hne => by
-      rw [waitsOn] at hw
-      rcases hw with hw | ⟨ht, hw⟩
-      · exact Or.inl (canStep_of_waitsOn ρ₁ c hw hne)
-      · exact Or.inr ⟨ht, canStep_of_waitsOn ρ₂ c hw hne⟩
-  | .mu x ρ, c, hw, hne => by
-      rw [waitsOn] at hw
-      rw [canStep]
-      exact canStep_of_waitsOn ρ c hw hne
+      (∃ v q', γ.lookup c = some (v :: q')) → canStep N σ γ ρ := by
+  intro ρ c hw hne
+  induction ρ with
+  | evtPfx e k => cases e <;> first | exact hw.elim | (cases hw; exact hne)
+  | guard b ρ ih => exact ⟨hw.1, ih hw.2⟩
+  | extChoice ρ₁ ρ₂ ih₁ ih₂ => exact hw.imp ih₁ ih₂
+  | seq ρ₁ ρ₂ ih₁ ih₂ => exact hw.imp ih₁ (And.imp_right ih₂)
+  | mu x ρ ih => exact ih hw
+  | _ => exact hw.elim
 
 /-- A ready receive-offer is a syntactic receive mention (feeding
     `ChanUsageWf` through the mention invariant). -/
 theorem waitsOn_mentionsRecv {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
-    ∀ ρ : Proc, ∀ c : ChanId, waitsOn N σ γ ρ c → mentionsRecv c ρ
-  | .skip, _, hw | .div, _, hw | .rvar _, _, hw => hw.elim
-  | .evtPfx (.comp _ _) _, _, hw => hw.elim
-  | .evtPfx (.send _ _) _, _, hw => hw.elim
-  | .evtPfx (.recv c' x) k, c, hw => by
-      rw [waitsOn] at hw
-      exact Or.inl hw
-  | .guard b ρ, c, hw => by
-      rw [waitsOn] at hw
-      exact waitsOn_mentionsRecv ρ c hw.2
-  | .extChoice ρ₁ ρ₂, c, hw => by
-      rw [waitsOn] at hw
-      exact hw.imp (waitsOn_mentionsRecv ρ₁ c) (waitsOn_mentionsRecv ρ₂ c)
-  | .seq ρ₁ ρ₂, c, hw => by
-      rw [waitsOn] at hw
-      exact hw.imp (waitsOn_mentionsRecv ρ₁ c) (fun h => waitsOn_mentionsRecv ρ₂ c h.2)
-  | .mu x ρ, c, hw => by
-      rw [waitsOn] at hw
-      exact waitsOn_mentionsRecv ρ c hw
+    ∀ ρ : Proc, ∀ c : ChanId, waitsOn N σ γ ρ c → mentionsRecv c ρ := by
+  intro ρ c hw
+  induction ρ with
+  | evtPfx e k => cases e <;> first | exact hw.elim | exact Or.inl hw
+  | guard b ρ ih => exact ih hw.2
+  | extChoice ρ₁ ρ₂ ih₁ ih₂ => exact hw.imp ih₁ ih₂
+  | seq ρ₁ ρ₂ ih₁ ih₂ => exact hw.imp ih₁ (fun h => ih₂ h.2)
+  | mu x ρ ih => exact ih hw
+  | _ => exact hw.elim
 
 -- ───────────────────────────────────────────────────────────────────
 -- waitsOnSend: the ready send-offers at a process's enabled frontier
@@ -116,25 +90,15 @@ def waitsOnSend (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc �
     through the mention invariant — the send analogue of
     `waitsOn_mentionsRecv`). -/
 theorem waitsOnSend_mentionsSend {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
-    ∀ ρ : Proc, ∀ c : ChanId, waitsOnSend N σ γ ρ c → mentionsSend c ρ
-  | .skip, _, hw | .div, _, hw | .rvar _, _, hw => hw.elim
-  | .evtPfx (.comp _ _) _, _, hw => hw.elim
-  | .evtPfx (.recv _ _) _, _, hw => hw.elim
-  | .evtPfx (.send c' e) k, c, hw => by
-      rw [waitsOnSend] at hw
-      exact Or.inl hw
-  | .guard b ρ, c, hw => by
-      rw [waitsOnSend] at hw
-      exact waitsOnSend_mentionsSend ρ c hw.2
-  | .extChoice ρ₁ ρ₂, c, hw => by
-      rw [waitsOnSend] at hw
-      exact hw.imp (waitsOnSend_mentionsSend ρ₁ c) (waitsOnSend_mentionsSend ρ₂ c)
-  | .seq ρ₁ ρ₂, c, hw => by
-      rw [waitsOnSend] at hw
-      exact hw.imp (waitsOnSend_mentionsSend ρ₁ c) (fun h => waitsOnSend_mentionsSend ρ₂ c h.2)
-  | .mu x ρ, c, hw => by
-      rw [waitsOnSend] at hw
-      exact waitsOnSend_mentionsSend ρ c hw
+    ∀ ρ : Proc, ∀ c : ChanId, waitsOnSend N σ γ ρ c → mentionsSend c ρ := by
+  intro ρ c hw
+  induction ρ with
+  | evtPfx e k => cases e <;> first | exact hw.elim | exact Or.inl hw
+  | guard b ρ ih => exact ih hw.2
+  | extChoice ρ₁ ρ₂ ih₁ ih₂ => exact hw.imp ih₁ ih₂
+  | seq ρ₁ ρ₂ ih₁ ih₂ => exact hw.imp ih₁ (fun h => ih₂ h.2)
+  | mu x ρ ih => exact ih hw
+  | _ => exact hw.elim
 
 -- ───────────────────────────────────────────────────────────────────
 -- What waiting reads, and the step a wait becomes
