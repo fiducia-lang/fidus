@@ -13,8 +13,7 @@ steps from one state with the same event are the same step (`Ccfg.det`).
 The flattening of a body whose choices are well-formed (Wf3, `choicesWf`)
 satisfies `Ccfg.Det` (`toCcfg_det`): the head edges of a choice correspond one
 to one to its collected branches (`flatten_heads`), so `branchesDisjoint`
-transfers, and every start edge of the `default` arm carries the negated
-branch guards, so it is exclusive with every branch. This is what the paper
+transfers. This is what the paper
 calls Wf3 on the Ccfg, one traversal per location, and it is what the checker
 tests.
 -/
