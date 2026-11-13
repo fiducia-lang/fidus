@@ -17,7 +17,7 @@ does. Per channel, the park machine (`Scheduler.lean`) holds:
 A send that goes in on `c` (`sendsIn`: Send, not Loss) sets the signal word
 (`signalledAfter`), and notifies if a signal was requested (`pendAfter`).
 The kernel delivers a pending notification by invoking the receiver's
-`notified`: that is MK-Wake, and the request is made at MK-Park, both rules
+`notified`: that is Wake, and the request is made at Park, both rules
 of the park machine.
 
 What a local step does to the buffers, by whether it is a send that goes in
