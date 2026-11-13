@@ -11,8 +11,7 @@ program in the async fragment (`Program.asyncOnly`):
 
 * the buffer invariant and the deadlock-freedom invariant (`DFInv`);
 * no run that is over is left: a residual is `Skip` or its run is on;
-* an undeclared PD stays at `Skip`, and no call is in progress (the machine
-  has no G-Sync yet);
+* an undeclared PD stays at `Skip`;
 * a parked PD is in its event loop.
 
 The last is why the park is sound. A PD parks when it is quiet, and a quiet
@@ -43,8 +42,6 @@ structure ParkInv (prog : Program) (m : ParkState) : Prop where
   settled : ∀ p, m.gs.proc p = .skip ∨
     ¬ returned prog.capacity (m.gs.store p) m.gs.chan (m.gs.proc p)
   undeclared : ∀ p, p ∉ prog.pds → m.gs.proc p = .skip
-  /-- No call is in progress: the machine has no G-Sync. -/
-  nocalls : ∀ p, m.gs.calls p = []
   /-- A parked PD is in its event loop. -/
   ended : ∀ p, m.awake p = false → m.gs.proc p = .skip
 
@@ -56,10 +53,6 @@ theorem bodyOf_undeclared {prog : Program} {p : PDId} (hp : p ∉ prog.pds) :
 namespace ParkInv
 
 variable {prog : Program} {m : ParkState}
-
-/-- The invariant of the runs, of a state with no call in progress. -/
-theorem callInv (h : ParkInv prog m) : CallInv prog m.gs :=
-  callInv_of_no_calls h.nocalls h.settled
 
 /-- An undeclared PD's invocation is `Skip`. -/
 theorem invocation_undeclared (h : ParkInv prog m) {p : PDId} (hp : p ∉ prog.pds) :
@@ -129,7 +122,8 @@ theorem ParkTr.parkInv {prog : Program} {env : FnEnv} {m m' : ParkState} {μ : P
       unfold GlobalState.invocationState at hstep
       rw [hinv.invocation_undeclared hp] at hstep
       cases hstep
-    have hglobal := GlobalTr.of_invocation hinv.nocalls hstep
+    have hglobal : GlobalTr MicroKit prog env m.gs (liftLabel p l)
+        ((m.gs.setLocalFrom p sp').settle prog) := .ileave hstep
     -- A PD in its event loop that is not the one that stepped stays there.
     have hstay : ∀ q, q ≠ p → m.gs.proc q = .skip →
         ((m.gs.setLocalFrom p sp').settle prog).proc q = .skip := fun q hqp hq =>
@@ -137,16 +131,15 @@ theorem ParkTr.parkInv {prog : Program} {env : FnEnv} {m m' : ParkState} {μ : P
     exact ⟨preservation hinv.inv hglobal, dfInv_step hwf hglobal hinv.df,
       GlobalState.settle_proc_settled prog _,
       fun q hq => hstay q (by rintro rfl; exact hq hp) (hinv.undeclared q hq),
-      fun q => GlobalState.settle_calls_nil (hinv.nocalls q),
       fun q hq => hstay q (by rintro rfl; rw [hawake] at hq; cases hq) (hinv.ended q hq)⟩
   | @park p signalled' hawake hquiet hreq hkeep =>
-    refine ⟨hinv.inv, hinv.df, hinv.settled, hinv.undeclared, hinv.nocalls, fun q hq => ?_⟩
+    refine ⟨hinv.inv, hinv.df, hinv.settled, hinv.undeclared, fun q hq => ?_⟩
     by_cases hqp : q = p
     · subst hqp
       exact hinv.quiet_skip hwf hasync hquiet
     · exact hinv.ended q (by simpa [Function.update_of_ne hqp] using hq)
   | @wake p c ch hawake hpend hch hrecv =>
-    refine ⟨hinv.inv, hinv.df, hinv.settled, hinv.undeclared, hinv.nocalls, fun q hq => ?_⟩
+    refine ⟨hinv.inv, hinv.df, hinv.settled, hinv.undeclared, fun q hq => ?_⟩
     have hqp : q ≠ p := by rintro rfl; simp at hq
     exact hinv.ended q (by simpa [Function.update_of_ne hqp] using hq)
 
@@ -155,8 +148,7 @@ theorem Boot.parkInv {prog : Program} {env : FnEnv} {gs₀ : GlobalState}
     (hboot : Boot prog env gs₀) : ParkInv prog (ParkState.boot gs₀) := by
   have hinv := hboot.invariants
   obtain ⟨store, Γ₀, rfl⟩ := hboot.exists_init
-  exact ⟨hinv, dfInv_init prog store Γ₀, fun _ => .inl rfl, fun _ _ => rfl, fun _ => rfl,
-    fun _ _ => rfl⟩
+  exact ⟨hinv, dfInv_init prog store Γ₀, fun _ => .inl rfl, fun _ _ => rfl, fun _ _ => rfl⟩
 
 /-- **No wake-up is lost at the boot**: every PD is in its event loop, at a
     receive-headed body. -/
