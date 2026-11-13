@@ -131,7 +131,7 @@ theorem Located.bwd_offer {G : Ccfg} {σ σ' : LocalStore} {γ γ' : ChanView} {
           (EvtOffer.structure hoff hwf.tail.1 hwf.guarded.1 hwf.mus.1).1
         exact (show False from hcl).elim
     · obtain ⟨e', he', hsrc, hvia⟩ := hoff_m.via
-      obtain ⟨-, hres₂⟩ := ih₂ (Or.inl hown) hwf.seq_right e' (hown e' he' hsrc) hvia
+      obtain ⟨-, hres₂⟩ := ih₂ (Or.inl hown) (hwf.seq_right ht₁) e' (hown e' he' hsrc) hvia
       rcases hres₂ with ⟨ρ₂', hoff₂, hr⟩ | ⟨ht₂, hoff_o⟩
       · exact Or.inl ⟨ρ₂', .seqTerm ht₁ hoff₂, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
       · refine Or.inr ⟨?_, hoff_o⟩
@@ -140,7 +140,7 @@ theorem Located.bwd_offer {G : Ccfg} {σ σ' : LocalStore} {γ γ' : ChanView} {
     intro hexact hwf e he hst
     have hexact₂ : G.Owns ℓᵢ E₂ ∨ ρ₂.leads ∨ g ≠ none :=
       hexact.imp id (Or.imp (fun h => (Proc.isSkip_not_leads _ hsk h).elim) id)
-    obtain ⟨hg, hres₂⟩ := ih₂ hexact₂ hwf.seq_right e he hst
+    obtain ⟨hg, hres₂⟩ := ih₂ hexact₂ (hwf.seq_right_skip hsk) e he hst
     refine ⟨hg, ?_⟩
     have ht₁ : terminated N σ γ ρ₁ := Proc.isSkip_terminated _ hsk
     rcases hres₂ with ⟨ρ₂', hoff₂, hr⟩ | ⟨ht₂, hoff_o⟩
@@ -163,7 +163,7 @@ theorem Located.bwd_offer {G : Ccfg} {σ σ' : LocalStore} {γ γ' : ChanView} {
         exact (show False from hcl).elim
     · refine Or.inr ⟨?_, hoff_o⟩
       rw [terminated]; exact ⟨ht₁, Proc.isSkip_terminated _ hsk⟩
-  | seq_rvar => intro _ hwf; exact (show False from hwf.recG.2).elim
+  | seq_rvar => intro _ hwf; exact hwf.recG.2.elim (fun h => h.elim) (fun h => absurd rfl (h.2 _))
   | @mu env y ρ₀ ℓᵢ ℓₒ E L hne h ih =>
     intro hexact hwf e he hst
     have hown : G.Owns ℓᵢ E :=
