@@ -49,14 +49,19 @@ def Program.ringSender (prog : Program) (c : ChanId) (p : PDId) : Prop :=
 def Program.ringReceiver (prog : Program) (c : ChanId) (p : PDId) : Prop :=
   ∃ ch, prog.channels.lookup c = some ch ∧ ch.kind = .async ∧ ch.receiver = p
 
-/-- A channel has one receiver. -/
-theorem Program.ringReceiver_unique {prog : Program} {c : ChanId} {p q : PDId}
-    (hp : prog.ringReceiver c p) (hq : prog.ringReceiver c q) : p = q := by
-  obtain ⟨ch, hch, -, rfl⟩ := hp
-  obtain ⟨ch', hch', -, rfl⟩ := hq
+/-- The receiver of an async channel is the PD that is its receiver. -/
+theorem Program.ringReceiver.eq {prog : Program} {c : ChanId} {p q : PDId} (hr : prog.ringReceiver c p)
+    (hq : ∃ ch, prog.channels.lookup c = some ch ∧ ch.receiver = q) : p = q := by
+  obtain ⟨ch, hch, -, rfl⟩ := hr
+  obtain ⟨ch', hch', rfl⟩ := hq
   rw [hch] at hch'
   cases hch'
   rfl
+
+/-- A channel has one receiver. -/
+theorem Program.ringReceiver_unique {prog : Program} {c : ChanId} {p q : PDId}
+    (hp : prog.ringReceiver c p) (hq : prog.ringReceiver c q) : p = q :=
+  let ⟨ch, hch, _, h⟩ := hq; hp.eq ⟨ch, hch, h⟩
 
 theorem Program.ringSender_unique {prog : Program} {c : ChanId} {p q : PDId} (hp : prog.ringSender c p)
     (hq : prog.ringSender c q) : p = q := by

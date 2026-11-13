@@ -144,143 +144,6 @@ theorem localTr_recv_mentions {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalSt
       · exact h
 
 -- ───────────────────────────────────────────────────────────────────
--- Sync offers: the `LocalWf` bundle survives an offer
--- ───────────────────────────────────────────────────────────────────
-
-/-- The `LocalWf` bundle survives firing a send offer (offer analogue of
-    `localWf_preserved`; the offer constructors have the same structural
-    shape as the llts rules, so the induction is identical). -/
-theorem localWf_sendOffer {env : FnEnv} {N : ChanId → ℕ}
-    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (h : SendOffer env N s c v s') :
-    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    (choicesWf s.proc ∨ branchWf s.proc) →
-    LocalWf s'.proc := by
-  induction h with
-  | here =>
-      intro hc hg hm hw
-      exact ⟨hc, hg, hm, hw.elim id id⟩
-  | guardT _ _ ih =>
-      intro hc hg hm hw
-      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.1) id))
-  | extL _ ih =>
-      intro hc hg hm hw
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1)))
-  | extR _ ih =>
-      intro hc hg hm hw
-      exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2)))
-  | seqStep _ ih =>
-      intro hc hg hm hw
-      have hw' := hw.elim id id
-      obtain ⟨hc', hg', hm', hcw'⟩ := ih hc.1 hg.1 hm.1 (Or.inl hw'.1)
-      exact ⟨⟨hc', hc.2⟩, ⟨hg', hg.2⟩, ⟨hm', hm.2⟩, ⟨hcw', hw'.2⟩⟩
-  | seqTerm _ _ ih =>
-      intro hc hg hm hw
-      have hw' := hw.elim id id
-      exact ih hc.2 hg.2 hm.2 (Or.inl hw'.2)
-  | @muUnfold y ρ _ _ _ _ _ _ ih =>
-      intro hc hg hm hw
-      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id id
-      exact ih
-        (Proc.closed_substProc hc hc)
-        (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2)
-        (Or.inl (choicesWf_subst hw' hm ρ hm.2 hw'))
-
-/-- `RecvOffer` analogue of `localWf_sendOffer`. -/
-theorem localWf_recvOffer {env : FnEnv} {N : ChanId → ℕ}
-    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (h : RecvOffer env N s c v s') :
-    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    (choicesWf s.proc ∨ branchWf s.proc) →
-    LocalWf s'.proc := by
-  induction h with
-  | here =>
-      intro hc hg hm hw
-      exact ⟨hc, hg, hm, hw.elim id id⟩
-  | guardT _ _ ih =>
-      intro hc hg hm hw
-      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.1) id))
-  | extL _ ih =>
-      intro hc hg hm hw
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1)))
-  | extR _ ih =>
-      intro hc hg hm hw
-      exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2)))
-  | seqStep _ ih =>
-      intro hc hg hm hw
-      have hw' := hw.elim id id
-      obtain ⟨hc', hg', hm', hcw'⟩ := ih hc.1 hg.1 hm.1 (Or.inl hw'.1)
-      exact ⟨⟨hc', hc.2⟩, ⟨hg', hg.2⟩, ⟨hm', hm.2⟩, ⟨hcw', hw'.2⟩⟩
-  | seqTerm _ _ ih =>
-      intro hc hg hm hw
-      have hw' := hw.elim id id
-      exact ih hc.2 hg.2 hm.2 (Or.inl hw'.2)
-  | @muUnfold y ρ _ _ _ _ _ _ ih =>
-      intro hc hg hm hw
-      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id id
-      exact ih
-        (Proc.closed_substProc hc hc)
-        (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2)
-        (Or.inl (choicesWf_subst hw' hm ρ hm.2 hw'))
-
-/-- Bundle form, for chaining. -/
-theorem localWf_sendOffer' {env : FnEnv} {N : ChanId → ℕ}
-    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (h : SendOffer env N s c v s') (hΓwf : LocalWf s.proc) : LocalWf s'.proc :=
-  localWf_sendOffer h hΓwf.1 hΓwf.2.1 hΓwf.2.2.1 (Or.inl hΓwf.2.2.2)
-
-theorem localWf_recvOffer' {env : FnEnv} {N : ChanId → ℕ}
-    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (h : RecvOffer env N s c v s') (hΓwf : LocalWf s.proc) : LocalWf s'.proc :=
-  localWf_recvOffer h hΓwf.1 hΓwf.2.1 hΓwf.2.2.1 (Or.inl hΓwf.2.2.2)
-
-/-- Firing an offer only shrinks mentions (offer analogue of
-    `localTr_mentions_back`). -/
-theorem sendOffer_mentions_back {env : FnEnv} {N : ChanId → ℕ} {P : Evt → Prop}
-    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (h : SendOffer env N s c v s') :
-    mentions P s'.proc → mentions P s.proc := by
-  induction h with
-  | here => exact fun hc => Or.inr hc
-  | guardT _ _ ih => exact fun hc => ih hc
-  | extL _ ih => exact fun hc => Or.inl (ih hc)
-  | extR _ ih => exact fun hc => Or.inr (ih hc)
-  | seqStep _ ih =>
-      intro hc
-      rw [mentions] at hc
-      rw [mentions]
-      exact hc.imp_left ih
-  | seqTerm _ _ ih => exact fun hc => Or.inr (ih hc)
-  | @muUnfold x ρ _ _ _ _ _ _ ih =>
-      intro hc
-      rcases mentions_substProc ρ (ih hc) with h | h
-      · exact h
-      · exact h
-
-theorem recvOffer_mentions_back {env : FnEnv} {N : ChanId → ℕ} {P : Evt → Prop}
-    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
-    (h : RecvOffer env N s c v s') :
-    mentions P s'.proc → mentions P s.proc := by
-  induction h with
-  | here => exact fun hc => Or.inr hc
-  | guardT _ _ ih => exact fun hc => ih hc
-  | extL _ ih => exact fun hc => Or.inl (ih hc)
-  | extR _ ih => exact fun hc => Or.inr (ih hc)
-  | seqStep _ ih =>
-      intro hc
-      rw [mentions] at hc
-      rw [mentions]
-      exact hc.imp_left ih
-  | seqTerm _ _ ih => exact fun hc => Or.inr (ih hc)
-  | @muUnfold x ρ _ _ _ _ _ _ ih =>
-      intro hc
-      rcases mentions_substProc ρ (ih hc) with h | h
-      · exact h
-      · exact h
-
--- ───────────────────────────────────────────────────────────────────
 -- An offer of any event: structure, substitution, and waiting
 -- ───────────────────────────────────────────────────────────────────
 
@@ -370,6 +233,90 @@ theorem EvtOffer.waitsOn {c : ChanId} {v : Val} {s s' : LocalState}
   | seqTerm ht _ ih => intro hr; exact Or.inr ⟨ht, ih (hr.right ht)⟩
   | @muUnfold y ρ _ _ _ _ ih => intro hr; exact (waitsOn_subst ρ hr).mp (ih (recGuarded_subst ρ hr))
 
+/-- The `LocalWf` bundle survives an offer (offer analogue of
+    `localWf_preserved`: the offer's rules have the shape of the llts's). -/
+theorem EvtOffer.localWf {s s' : LocalState} (h : EvtOffer N fire s s') :
+    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
+    (choicesWf s.proc ∨ branchWf s.proc) → LocalWf s'.proc := by
+  induction h with
+  | here => intro hc hg hm hw; exact ⟨hc, hg, hm, hw.elim id id⟩
+  | guardT _ _ ih => intro hc hg hm hw; exact ih hc hg hm (Or.inr (hw.elim (fun h => h.1) id))
+  | extL _ ih =>
+      intro hc hg hm hw
+      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1)))
+  | extR _ ih =>
+      intro hc hg hm hw
+      exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2)))
+  | seqStep _ ih =>
+      intro hc hg hm hw
+      have hw' := hw.elim id id
+      obtain ⟨hc', hg', hm', hcw'⟩ := ih hc.1 hg.1 hm.1 (Or.inl hw'.1)
+      exact ⟨⟨hc', hc.2⟩, ⟨hg', hg.2⟩, ⟨hm', hm.2⟩, ⟨hcw', hw'.2⟩⟩
+  | seqTerm _ _ ih => intro hc hg hm hw; exact ih hc.2 hg.2 hm.2 (Or.inl (hw.elim id id).2)
+  | @muUnfold y ρ _ _ _ _ ih =>
+      intro hc hg hm hw
+      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id id
+      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
+        (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw' hm ρ hm.2 hw'))
+
+/-- An offer only shrinks mentions (offer analogue of `localTr_mentions_back`). -/
+theorem EvtOffer.mentions_back {P : Evt → Prop} {s s' : LocalState} (h : EvtOffer N fire s s') :
+    mentions P s'.proc → mentions P s.proc := by
+  induction h with
+  | here => exact Or.inr
+  | guardT _ _ ih => exact ih
+  | extL _ ih => exact fun hc => Or.inl (ih hc)
+  | extR _ ih | seqTerm _ _ ih => exact fun hc => Or.inr (ih hc)
+  | seqStep _ ih => exact Or.imp_left ih
+  | @muUnfold x ρ _ _ _ _ ih => exact fun hc => (mentions_substProc ρ (ih hc)).elim id id
+
 end EvtOffers
+
+-- ───────────────────────────────────────────────────────────────────
+-- The offers of a rendezvous: instances
+-- ───────────────────────────────────────────────────────────────────
+
+/-- The `LocalWf` bundle survives a send offer. -/
+theorem localWf_sendOffer {env : FnEnv} {N : ChanId → ℕ}
+    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (h : SendOffer env N s c v s') :
+    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
+    (choicesWf s.proc ∨ branchWf s.proc) →
+    LocalWf s'.proc :=
+  h.toEvtOffer.localWf
+
+/-- The `LocalWf` bundle survives a receive offer. -/
+theorem localWf_recvOffer {env : FnEnv} {N : ChanId → ℕ}
+    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (h : RecvOffer env N s c v s') :
+    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
+    (choicesWf s.proc ∨ branchWf s.proc) →
+    LocalWf s'.proc :=
+  h.toEvtOffer.localWf
+
+/-- Bundle form, for chaining. -/
+theorem localWf_sendOffer' {env : FnEnv} {N : ChanId → ℕ}
+    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (h : SendOffer env N s c v s') (hΓwf : LocalWf s.proc) : LocalWf s'.proc :=
+  localWf_sendOffer h hΓwf.1 hΓwf.2.1 hΓwf.2.2.1 (Or.inl hΓwf.2.2.2)
+
+theorem localWf_recvOffer' {env : FnEnv} {N : ChanId → ℕ}
+    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (h : RecvOffer env N s c v s') (hΓwf : LocalWf s.proc) : LocalWf s'.proc :=
+  localWf_recvOffer h hΓwf.1 hΓwf.2.1 hΓwf.2.2.1 (Or.inl hΓwf.2.2.2)
+
+/-- Firing an offer only shrinks mentions (offer analogue of
+    `localTr_mentions_back`). -/
+theorem sendOffer_mentions_back {env : FnEnv} {N : ChanId → ℕ} {P : Evt → Prop}
+    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (h : SendOffer env N s c v s') :
+    mentions P s'.proc → mentions P s.proc :=
+  h.toEvtOffer.mentions_back
+
+theorem recvOffer_mentions_back {env : FnEnv} {N : ChanId → ℕ} {P : Evt → Prop}
+    {s : LocalState} {c : ChanId} {v : Val} {s' : LocalState}
+    (h : RecvOffer env N s c v s') :
+    mentions P s'.proc → mentions P s.proc :=
+  h.toEvtOffer.mentions_back
 
 end CoreFi

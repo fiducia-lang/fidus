@@ -71,23 +71,6 @@ theorem gammaBufWf_emptyBuffers (prog : Program) (N : ChanId → ℕ) :
 -- The buffer invariant along local steps
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The local half of `preservation`: a local step changes the view by at
-    most one bounded send or one receive. -/
-theorem localTr_gammaBufWf {prog : Program} {env : FnEnv} {s : LocalState} {l : LocalLabel}
-    {s' : LocalState} (h : LocalTr env prog.capacity s l s')
-    (hΓ : GammaBufWf prog prog.capacity s.view) : GammaBufWf prog prog.capacity s'.view := by
-  rcases localTr_view_cases h with heq | ⟨c, v, q, hlk, hroom, hins⟩ | ⟨c, v, q', hlk, hins⟩
-  · rw [heq]; exact hΓ
-  · rw [hins]; exact gammaBufWf_send hΓ hlk hroom
-  · rw [hins]; exact gammaBufWf_recv hΓ hlk
-
-theorem mtr_gammaBufWf {prog : Program} {env : FnEnv} {s s' : LocalState}
-    {μs : List LocalLabel} (h : (localLTS env prog.capacity).MTr s μs s')
-    (hΓ : GammaBufWf prog prog.capacity s.view) : GammaBufWf prog prog.capacity s'.view := by
-  induction h with
-  | refl => exact hΓ
-  | stepL hstep _ ih => exact ih (localTr_gammaBufWf hstep hΓ)
-
 -- ───────────────────────────────────────────────────────────────────
 -- What MicroKit fixes about a constructor
 -- ───────────────────────────────────────────────────────────────────
@@ -200,8 +183,7 @@ theorem deadlock_freedom_boot {prog : Program} {env : FnEnv} {gs₀ gs : GlobalS
     (∃ α gs', GlobalTr MicroKit prog env gs α gs') ∨
     (∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog gs p c) := by
   obtain ⟨store, Γ₀, rfl⟩ := hboot.exists_init
-  exact deadlock_freedom hwf hne hboot.invariants (dfInv_init prog store Γ₀)
-    (settled_init prog store Γ₀) hreach
+  exact deadlock_freedom_init hwf hne hboot.invariants.gamWf hreach
 
 /-- Determinism from well-formedness and the boot alone. -/
 theorem determinism_boot {prog : Program} {env : FnEnv} {gs₀ gs gs₁ gs₂ : GlobalState}

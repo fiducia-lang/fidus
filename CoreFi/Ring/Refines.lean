@@ -102,47 +102,25 @@ theorem localTr_send_queue {s : LocalState} {v : Val}
     (h : LocalTr env N s l s') (hl : l.base = .send c v) (hq : s.view.lookup c = some q) :
     ∃ q', (QueueTr (N c) q (.send v) q' ∧ s'.view = s.view.insert c q') ∨
       (QueueTr (N c) q (.loss v) q' ∧ s'.view = s.view) := by
-  induction h with
-  | evtSend hq' hlt =>
-    simp only [LocalLabel.base, PrimEvent.send.injEq] at hl
-    obtain ⟨rfl, rfl⟩ := hl
-    obtain rfl : _ = q := Option.some.inj (hq'.symm.trans hq)
-    exact ⟨_, .inl ⟨.send hlt, rfl⟩⟩
-  | evtLoss hq' hfull =>
-    simp only [LocalLabel.base, PrimEvent.send.injEq] at hl
-    obtain ⟨rfl, rfl⟩ := hl
-    obtain rfl : _ = q := Option.some.inj (hq'.symm.trans hq)
-    exact ⟨_, .inr ⟨.loss hfull, rfl⟩⟩
-  | guardT _ _ ih => exact ih (by rwa [gmerge_base] at hl) hq
-  | divStep => simp [LocalLabel.base] at hl
-  | evtComp => simp [LocalLabel.base] at hl
-  | evtRecv _ => simp [LocalLabel.base] at hl
-  | extL _ ih => exact ih hl hq
-  | extR _ ih => exact ih hl hq
-  | seqStep _ ih => exact ih hl hq
-  | seqTerm _ _ ih => exact ih hl hq
-  | muUnfold _ ih => exact ih hl hq
+  rcases localTr_view h with ⟨_, hl', _⟩ | ⟨c', v', q', hl', hq', hcase⟩ | ⟨_, _, _, hl', _⟩
+  · rw [hl] at hl'; cases hl'
+  · rw [hl] at hl'; cases hl'
+    obtain rfl : q' = q := Option.some.inj (hq'.symm.trans hq)
+    rcases hcase with ⟨hlt, hv⟩ | ⟨hfull, hv⟩
+    · exact ⟨_, .inl ⟨.send hlt, hv⟩⟩
+    · exact ⟨_, .inr ⟨.loss hfull, hv⟩⟩
+  · rw [hl] at hl'; cases hl'
 
 /-- **Any receive.** A step whose event is a receive on `c`, guarded or not
     and anywhere in the term, acts on the buffer of `c` as the queue's Recv. -/
 theorem localTr_recv_queue {s : LocalState} {v : Val}
     (h : LocalTr env N s l s') (hl : l.base = .recv c v) (hq : s.view.lookup c = some q) :
     ∃ q', QueueTr (N c) q (.recv v) q' ∧ s'.view = s.view.insert c q' := by
-  induction h with
-  | evtRecv hq' =>
-    simp only [LocalLabel.base, PrimEvent.recv.injEq] at hl
-    obtain ⟨rfl, rfl⟩ := hl
+  rcases localTr_view h with ⟨_, hl', _⟩ | ⟨_, _, _, hl', _⟩ | ⟨c', v', q', hl', hq', hv⟩
+  · rw [hl] at hl'; cases hl'
+  · rw [hl] at hl'; cases hl'
+  · rw [hl] at hl'; cases hl'
     obtain rfl : _ = q := Option.some.inj (hq'.symm.trans hq)
-    exact ⟨_, .recv, rfl⟩
-  | guardT _ _ ih => exact ih (by rwa [gmerge_base] at hl) hq
-  | divStep => simp [LocalLabel.base] at hl
-  | evtComp => simp [LocalLabel.base] at hl
-  | evtSend _ _ => simp [LocalLabel.base] at hl
-  | evtLoss _ _ => simp [LocalLabel.base] at hl
-  | extL _ ih => exact ih hl hq
-  | extR _ ih => exact ih hl hq
-  | seqStep _ ih => exact ih hl hq
-  | seqTerm _ _ ih => exact ih hl hq
-  | muUnfold _ ih => exact ih hl hq
+    exact ⟨_, .recv, hv⟩
 
 end CoreFi.Ring

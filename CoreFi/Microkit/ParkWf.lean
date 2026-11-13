@@ -110,6 +110,17 @@ theorem value_of_skip {prog : Program} {gs : GlobalState} {p : PDId}
   rw [GlobalState.invocation_of_skip hproc] at hcan ⊢
   exact recvHeaded_value _ hbody (not_not.mp hcan)
 
+/-- The same of any PD of a well-formed program: an undeclared PD's body is
+    `Skip`, which cannot step. -/
+theorem value_of_skip_wf {prog : Program} (hwf : WellFormed prog) {gs : GlobalState} {p : PDId}
+    (hproc : gs.proc p = .skip) (hcan : ¬ gs.quiet prog p) :
+    ∃ c, gs.waits prog p c ∧ hasValue gs.chan c := by
+  rcases hwf.bodyOf_cases p with hb | hb
+  · exact value_of_skip hproc hb hcan
+  · exact absurd (by
+      show ¬ canStep _ _ _ (gs.invocation prog p)
+      rw [GlobalState.invocation_of_skip hproc, hb]; exact id) hcan
+
 /-- **`ParkStable` in the event loop.** A PD at `Skip` whose body is
     receive-headed is park-stable. -/
 theorem parkStable_of_skip {prog : Program} {gs : GlobalState} {p : PDId}

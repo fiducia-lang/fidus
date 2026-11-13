@@ -112,12 +112,8 @@ theorem undeclaredSkip_step {prog : Program} {env : FnEnv}
 theorem undeclaredSkip_reachable {prog : Program} {env : FnEnv}
     {gs₀ gs : GlobalState} (hwf : WellFormed prog)
     (hus₀ : UndeclaredSkip prog gs₀) (hreach : Reachable MicroKit prog env gs₀ gs) :
-    UndeclaredSkip prog gs := by
-  obtain ⟨μs, hsteps⟩ := hreach
-  revert hus₀
-  induction hsteps with
-  | refl => exact id
-  | stepL hstep _ ih => exact fun h => ih (undeclaredSkip_step hwf hstep h)
+    UndeclaredSkip prog gs :=
+  Reachable.invariant (fun _ _ _ h => undeclaredSkip_step hwf h) hreach hus₀
 
 -- ───────────────────────────────────────────────────────────────────
 -- What a PD runs: the facts

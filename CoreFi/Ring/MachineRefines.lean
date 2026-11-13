@@ -51,15 +51,6 @@ structure MInv (prog : Program) (m : Machine) : Prop where
   coupled  : m.Coupled prog
   coherent : m.Coherent prog
 
-/-- A computation event leaves the buffers. -/
-theorem localTr_view_of_comp {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
-    (h : LocalTr env N s l s') {a : Var} (hl : l.base = .comp a) : s'.view = s.view := by
-  induction h with
-  | divStep | evtComp => rfl
-  | evtSend _ _ | evtLoss _ _ | evtRecv _ => simp [LocalLabel.base] at hl
-  | guardT _ _ ih => exact ih (by rwa [gmerge_base] at hl)
-  | extL _ ih | extR _ ih | seqStep _ ih | seqTerm _ _ ih | muUnfold _ ih => exact ih hl
-
 private theorem queueTr_not_τ {N : ℕ} {q q' : List Val} : ¬ QueueTr N q .τ q' :=
   fun h => by cases h
 
@@ -123,7 +114,7 @@ theorem MachineTr.minv (hwf : WellFormed prog) {m m' : Machine} {μ : ParkLabel}
   cases h with
   | @comp p l sp' hawake hidle hcomp hstep =>
     obtain ⟨a, ha⟩ := hcomp
-    have hview : sp'.view = m.gs.chan := localTr_view_of_comp hstep ha
+    have hview : sp'.view = m.gs.chan := localTr_comp_view hstep ⟨_, ha⟩
     refine ⟨preservation hm.inv (.ileave hstep), fun c hc => ?_, hcoh⟩
     simp only [GlobalState.settle_chan, GlobalState.setLocalFrom, hview]
     exact hm.coupled c hc

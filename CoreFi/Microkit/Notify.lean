@@ -76,17 +76,11 @@ theorem localTr_sendsIn_cases {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalSt
         ∃ c v q', s.view.lookup c = some (v :: q') ∧ s'.view = s.view.insert c q')) ∨
     (∃ c v q, sendsIn N s.view l.base = some c ∧ s.view.lookup c = some q ∧
       s'.view = s.view.insert c (q ++ [v])) := by
-  induction h with
-  | divStep => exact .inl ⟨rfl, .inl rfl⟩
-  | evtComp => exact .inl ⟨rfl, .inl rfl⟩
-  | @evtSend c e k σ γ q hq hlt =>
-    exact .inr ⟨c, e.eval σ γ, q, by simp [sendsIn, LocalLabel.base, hq, hlt], hq, rfl⟩
-  | @evtLoss c e k σ γ q hq hfull =>
-    exact .inl ⟨by simp [sendsIn, LocalLabel.base, hq, hfull], .inl rfl⟩
-  | @evtRecv c x k σ γ v q' hq => exact .inl ⟨rfl, .inr ⟨c, v, q', hq, rfl⟩⟩
-  | guardT _ _ ih => rw [gmerge_base]; exact ih
-  | extL _ ih | extR _ ih
-  | seqStep _ ih | seqTerm _ _ ih | muUnfold _ ih => exact ih
+  rcases localTr_view h with ⟨_, hl, h⟩ | ⟨c, v, q, hl, hq, ⟨hlt, h⟩ | ⟨hfull, h⟩⟩ | ⟨c, v, q', hl, hq, h⟩
+  · exact .inl ⟨by simp [sendsIn, hl], .inl h⟩
+  · exact .inr ⟨c, v, q, by simp [sendsIn, hl, hq, hlt], hq, h⟩
+  · exact .inl ⟨by simp [sendsIn, hl, hq, hfull], .inl h⟩
+  · exact .inl ⟨by simp [sendsIn, hl], .inr ⟨c, v, q', hq, h⟩⟩
 
 /-- A send that goes in leaves a value in the buffer. -/
 theorem localTr_sendsIn_hasValue {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState}

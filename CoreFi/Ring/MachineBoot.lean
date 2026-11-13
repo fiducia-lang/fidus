@@ -119,11 +119,8 @@ variable {prog : Program} {env : FnEnv} {gs₀ : GlobalState}
 /-- An async channel's buffer at the boot, within its capacity. -/
 theorem _root_.CoreFi.Boot.buffer (hboot : Boot prog env gs₀) {c : ChanId}
     (hc : c ∈ prog.asyncChans) :
-    ∃ q, gs₀.chan.lookup c = some q ∧ q.length ≤ prog.capacity c := by
-  have hwf := hboot.invariants.gamWf
-  obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp ((hwf.1 c).mpr hc)
-  refine ⟨q, hq, ?_⟩
-  simpa [ChanState.qlen, hq] using hwf.2 c hc
+    ∃ q, gs₀.chan.lookup c = some q ∧ q.length ≤ prog.capacity c :=
+  hboot.invariants.gamWf.buffer hc
 
 /-- Each async channel's ring at the boot is reached from a zeroed ring. -/
 theorem _root_.CoreFi.Boot.ring_reachable (hboot : Boot prog env gs₀) {c : ChanId}
