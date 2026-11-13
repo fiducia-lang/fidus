@@ -152,17 +152,6 @@ theorem localTr_subst_exact {env : FnEnv} {N : ChanId → ℕ} {x : Var} {A : Pr
   | extR _ ih =>
     intro hr hg hm hw
     exact .extR (ih hr.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2))))
-  | extDefaultL _ ih =>
-    intro hr hg hm hw
-    exact .extDefaultL (ih hr.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.elim))))
-  | extDefaultR _ ih =>
-    intro hr hg hm hw
-    exact .extDefaultR (ih hr.2.1 hg.2.1 hm.2.1 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.elim))))
-  | extDefault h₁ h₂ _ ih =>
-    intro hr hg hm hw
-    refine .extDefault ?_ ?_ (ih hr.2.2 hg.2.2 hm.2.2 (Or.inl (hw.elim (fun h => h.2.2.2) (fun h => h.elim))))
-    · rw [canStep_subst hr.1]; exact h₁
-    · rw [canStep_subst hr.2.1]; exact h₂
   | seqStep _ ih =>
     intro hr hg hm hw
     have hw' := hw.elim id (fun h => h.elim)
@@ -204,15 +193,6 @@ theorem tailRec_localTr {env : FnEnv} {N : ChanId → ℕ} :
   | extR _ ih =>
     intro ht hg hm hw
     exact ih ht.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2)))
-  | extDefaultL _ ih =>
-    intro ht hg hm hw
-    exact ih ht.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.elim)))
-  | extDefaultR _ ih =>
-    intro ht hg hm hw
-    exact ih ht.2.1 hg.2.1 hm.2.1 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.elim)))
-  | extDefault _ _ _ ih =>
-    intro ht hg hm hw
-    exact ih ht.2.2 hg.2.2 hm.2.2 (Or.inl (hw.elim (fun h => h.2.2.2) (fun h => h.elim)))
   | seqStep hstep ih =>
     intro ht hg hm hw
     have hw' := hw.elim id (fun h => h.elim)
@@ -249,9 +229,6 @@ theorem localTr_view_dom {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} 
   | guardT _ _ ih => exact ih
   | extL _ ih => exact ih
   | extR _ ih => exact ih
-  | extDefaultL _ ih => exact ih
-  | extDefaultR _ ih => exact ih
-  | extDefault _ _ _ ih => exact ih
   | seqStep _ ih => exact ih
   | seqTerm _ _ ih => exact ih
   | muUnfold _ ih => exact ih
@@ -288,9 +265,6 @@ theorem hcap_localTr {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l :
   | guardT _ _ ih => exact ih hcap
   | extL _ ih => exact ih hcap
   | extR _ ih => exact ih hcap
-  | extDefaultL _ ih => exact ih hcap
-  | extDefaultR _ ih => exact ih hcap
-  | extDefault _ _ _ ih => exact ih hcap
   | seqStep _ ih => exact ih hcap
   | seqTerm _ _ ih => exact ih hcap
   | muUnfold _ ih => exact ih hcap
@@ -315,8 +289,7 @@ theorem branchWf_not_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : Cha
   | .div, _, ht => by rw [terminated] at ht; exact ht
   | .guard _ ρ, h, ht => by rw [terminated] at ht; exact branchWf_not_terminated ρ h ht.2
   | .extChoice _ _, _, ht => by rw [terminated] at ht; exact ht
-  | .skip, h, _ | .rvar _, h, _ | .seq _ _, h, _ | .mu _ _, h, _
-  | .extChoiceDefault _ _ _, h, _ => h.elim
+  | .skip, h, _ | .rvar _, h, _ | .seq _ _, h, _ | .mu _ _, h, _ => h.elim
 
 -- ───────────────────────────────────────────────────────────────────
 -- A silent path out of a term is through its exit
@@ -335,23 +308,6 @@ theorem OpenWf.choice_right {isSync ρ₁ ρ₂} (h : OpenWf isSync (.extChoice 
     OpenWf isSync ρ₂ :=
   ⟨h.recG.2, h.guarded.2, h.mus.2, h.tail.2, Or.inr (h.choices.elim (fun h => h.2.1) (fun h => h.2)),
     h.defaults.2⟩
-
-theorem OpenWf.default_choices {isSync ρ₁ ρ₂ ρ_d} (h : OpenWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := h.choices.elim id (fun h => h.elim)
-
-theorem OpenWf.default_left {isSync ρ₁ ρ₂ ρ_d} (h : OpenWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    OpenWf isSync ρ₁ :=
-  ⟨h.recG.1, h.guarded.1, h.mus.1, h.tail.1, Or.inr h.default_choices.1, h.defaults.2.1⟩
-
-theorem OpenWf.default_right {isSync ρ₁ ρ₂ ρ_d} (h : OpenWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    OpenWf isSync ρ₂ :=
-  ⟨h.recG.2.1, h.guarded.2.1, h.mus.2.1, h.tail.2.1, Or.inr h.default_choices.2.1,
-    h.defaults.2.2.1⟩
-
-theorem OpenWf.default_arm {isSync ρ₁ ρ₂ ρ_d} (h : OpenWf isSync (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    OpenWf isSync ρ_d :=
-  ⟨h.recG.2.2, h.guarded.2.2, h.mus.2.2, h.tail.2.2, Or.inl h.default_choices.2.2.2,
-    h.defaults.2.2.2⟩
 
 theorem OpenWf.seq_choices {isSync ρ₁ ρ₂} (h : OpenWf isSync (.seq ρ₁ ρ₂)) :
     choicesWf (.seq ρ₁ ρ₂) := h.choices.elim id (fun h => h.elim)
@@ -427,23 +383,6 @@ theorem Located.silent_terminated_via {G : Ccfg} {N : ChanId → ℕ} {σ : Loca
       exact absurd ht (branchWf_not_terminated ρ₁ hb.1)
     · obtain ⟨-, ht, -⟩ := ih₂ hwf.choice_right hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inr h)))
       exact absurd ht (branchWf_not_terminated ρ₂ hb.2)
-  | @default _ ρ₁ ρ₂ ρ_d _ _ g _ _ _ _ _ _ _ _ _ _ _ hL ih₁ ih₂ ih_d =>
-    intro hwf hcap e he hevt hg hs hX
-    obtain ⟨hb₁, hb₂, -, hwd⟩ := hwf.default_choices
-    rcases List.mem_append.mp he with he | he
-    · rcases List.mem_append.mp he with he | he
-      · obtain ⟨-, ht, -⟩ := ih₁ hwf.default_left hcap e he hevt hg hs
-          (fun h => hX ((hL _).mpr (Or.inl h)))
-        exact absurd ht (branchWf_not_terminated ρ₁ hb₁)
-      · obtain ⟨-, ht, -⟩ := ih₂ hwf.default_right hcap e he hevt hg hs
-          (fun h => hX ((hL _).mpr (Or.inr (Or.inl h))))
-        exact absurd ht (branchWf_not_terminated ρ₂ hb₂)
-    · obtain ⟨hpg, ht, hs'⟩ := ih_d hwf.default_arm hcap e he hevt hg hs
-        (fun h => hX ((hL _).mpr (Or.inr (Or.inr h))))
-      obtain ⟨hg', hd⟩ := (guardHolds_pendGuard g _).mp hpg
-      obtain ⟨h₁, h₂⟩ := (default_fallthrough_iff hb₁ hb₂ hwf.defaults.1 hcap).mp hd
-      refine ⟨hg', ?_, hs'⟩
-      rw [terminated]; exact ⟨h₁, h₂, ht⟩
   | @seq _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ _ _ h₂ hown _ hL ih₁ ih₂ =>
     intro hwf hcap e he hevt hg hs hX
     obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inl h)))
@@ -605,33 +544,6 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
       rcases hres with ⟨ρ', l, hstep, hbase, hr⟩ | ⟨ht, -⟩
       · exact Or.inl ⟨ρ', l, .extR hstep, hbase, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
       · exact absurd ht (branchWf_not_terminated ρ₂ hb.2)
-  | @default _ ρ₁ ρ₂ ρ_d _ _ g _ _ _ _ _ _ _ _ _ _ _ hL ih₁ ih₂ ih_d =>
-    intro _ hwf hcap e he hst
-    obtain ⟨hb₁, hb₂, -, hwd⟩ := hwf.default_choices
-    rcases List.mem_append.mp he with he | he
-    · rcases List.mem_append.mp he with he | he
-      · obtain ⟨hg, hres⟩ := ih₁ (Or.inr (Or.inl hb₁)) hwf.default_left hcap e he hst
-        refine ⟨hg, ?_⟩
-        rcases hres with ⟨ρ', l, hstep, hbase, hr⟩ | ⟨ht, -⟩
-        · exact Or.inl ⟨ρ', l, .extDefaultL hstep, hbase,
-            hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inl hℓ))⟩
-        · exact absurd ht (branchWf_not_terminated ρ₁ hb₁)
-      · obtain ⟨hg, hres⟩ := ih₂ (Or.inr (Or.inl hb₂)) hwf.default_right hcap e he hst
-        refine ⟨hg, ?_⟩
-        rcases hres with ⟨ρ', l, hstep, hbase, hr⟩ | ⟨ht, -⟩
-        · exact Or.inl ⟨ρ', l, .extDefaultR hstep, hbase,
-            hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr (Or.inl hℓ)))⟩
-        · exact absurd ht (branchWf_not_terminated ρ₂ hb₂)
-    · obtain ⟨hpg, hres⟩ := ih_d (Or.inr (Or.inr (by cases g <;> simp [pendGuard])))
-        hwf.default_arm hcap e he hst
-      obtain ⟨hg, hd⟩ := (guardHolds_pendGuard g _).mp hpg
-      obtain ⟨h₁, h₂⟩ := (default_fallthrough_iff hb₁ hb₂ hwf.defaults.1 hcap).mp hd
-      refine ⟨hg, ?_⟩
-      rcases hres with ⟨ρ', l, hstep, hbase, hr⟩ | ⟨ht, hstep⟩
-      · exact Or.inl ⟨ρ', l, .extDefault h₁ h₂ hstep, hbase,
-          hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr (Or.inr hℓ)))⟩
-      · refine Or.inr ⟨?_, hstep⟩
-        rw [terminated]; exact ⟨h₁, h₂, ht⟩
   | @seq _ ρ₁ ρ₂ ℓᵢ ℓₒ g ℓₘ E₁ E₂ L₁ L₂ L hne hne' h₁ h₂ hown hexit hL ih₁ ih₂ =>
     intro hexact hwf hcap e he hst
     have hexact₁ : G.Owns ℓᵢ E₁ ∨ branchWf ρ₁ ∨ g ≠ none :=

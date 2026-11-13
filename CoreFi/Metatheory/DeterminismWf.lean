@@ -59,7 +59,6 @@ theorem branchWf_recGuarded : ∀ (ρ : Proc), branchWf ρ → ρ.recGuarded
   | .seq _ _, h => h.elim
   | .mu _ _, h => h.elim
   | .rvar _, h => h.elim
-  | .extChoiceDefault _ _ _, h => h.elim
 
 -- ───────────────────────────────────────────────────────────────────
 -- The branch-tree lemma
@@ -118,7 +117,6 @@ theorem branchWf_step :
   | .seq _ _, h, _, _, _, _, _ => h.elim
   | .mu _ _, h, _, _, _, _, _ => h.elim
   | .rvar _, h, _, _, _, _, _ => h.elim
-  | .extChoiceDefault _ _ _, h, _, _, _, _, _ => h.elim
 
 -- ───────────────────────────────────────────────────────────────────
 -- Leaf determinism
@@ -191,10 +189,6 @@ theorem LocalWf.seq_left {ρ₁ ρ₂ : Proc} (h : LocalWf (.seq ρ₁ ρ₂)) :
   ⟨h.1.1, h.2.1.1, h.2.2.1.1, h.2.2.2.1⟩
 theorem LocalWf.seq_right {ρ₁ ρ₂ : Proc} (h : LocalWf (.seq ρ₁ ρ₂)) : LocalWf ρ₂ :=
   ⟨h.1.2, h.2.1.2, h.2.2.1.2, h.2.2.2.2⟩
-/-- `LocalWf` of a default choice yields `LocalWf` of the default arm. -/
-theorem LocalWf.default_arm {ρ₁ ρ₂ ρ_d : Proc} (h : LocalWf (.extChoiceDefault ρ₁ ρ₂ ρ_d)) :
-    LocalWf ρ_d :=
-  ⟨h.1.2.2, h.2.1.2.2, h.2.2.1.2.2, h.2.2.2.2.2.2⟩
 /-- `LocalWf` passes through μ-unfolding (the components of `localWf_preserved`'s
     `muUnfold` case). -/
 theorem LocalWf.unfold {x : Var} {ρ : Proc} (h : LocalWf (.mu x ρ)) :
@@ -209,9 +203,7 @@ theorem LocalWf.recGuarded {ρ : Proc} (h : LocalWf ρ) : ρ.recGuarded :=
 /-- **Local determinism from well-formedness** (`thm:determinism`, local
     ingredient): from a `LocalWf` state, two steps with the same base label
     have the same successor. Choice nodes are closed by `branchTree_det`
-    (Wf3's flattened disjointness), a branch never fires alongside the default
-    escape (`canStep_of_localTr` against Ext-Default's negative premises),
-    `Seq`/`Seq-Term` never clash (`terminated_no_localTr`), and μ-unfolding
+    (Wf3's flattened disjointness), `Seq`/`Seq-Term` never clash (`terminated_no_localTr`), and μ-unfolding
     preserves the bundle (`LocalWf.unfold`). -/
 theorem local_det_wf {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
     (hwf : LocalWf s.proc) (hbase : l₁.base = l₂.base)
@@ -243,36 +235,6 @@ theorem local_det_wf {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
   | @extR ρ₁ ρ₂ ρ₂' σ σ' γ γ' l hstep _ =>
       obtain ⟨hb₁, hb₂, hd, -⟩ : choicesWf (.extChoice ρ₁ ρ₂) := hwf.2.2.2
       exact branchTree_det (ρ := .extChoice ρ₁ ρ₂) ⟨hb₁, hb₂⟩ hd hbase (.extR hstep) h₂
-  | @extDefaultL ρ₁ ρ₁' ρ₂ ρ_d σ σ' γ γ' l hstep _ =>
-      obtain ⟨hb₁, hb₂, hd, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.2.2.2
-      cases h₂ with
-      | extDefaultL hstep₂ =>
-          exact branchTree_det (ρ := .extChoice ρ₁ ρ₂) ⟨hb₁, hb₂⟩ hd hbase
-            (.extL hstep) (.extL hstep₂)
-      | extDefaultR hstep₂ =>
-          exact branchTree_det (ρ := .extChoice ρ₁ ρ₂) ⟨hb₁, hb₂⟩ hd hbase
-            (.extL hstep) (.extR hstep₂)
-      | extDefault hn₁ _ _ =>
-          exact (hn₁ (canStep_of_localTr hstep (branchWf_recGuarded _ hb₁))).elim
-  | @extDefaultR ρ₁ ρ₂ ρ₂' ρ_d σ σ' γ γ' l hstep _ =>
-      obtain ⟨hb₁, hb₂, hd, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.2.2.2
-      cases h₂ with
-      | extDefaultL hstep₂ =>
-          exact branchTree_det (ρ := .extChoice ρ₁ ρ₂) ⟨hb₁, hb₂⟩ hd hbase
-            (.extR hstep) (.extL hstep₂)
-      | extDefaultR hstep₂ =>
-          exact branchTree_det (ρ := .extChoice ρ₁ ρ₂) ⟨hb₁, hb₂⟩ hd hbase
-            (.extR hstep) (.extR hstep₂)
-      | extDefault _ hn₂ _ =>
-          exact (hn₂ (canStep_of_localTr hstep (branchWf_recGuarded _ hb₂))).elim
-  | @extDefault ρ₁ ρ₂ ρ_d ρ_d' σ σ' γ γ' l hn₁ hn₂ hd ih =>
-      obtain ⟨hb₁, hb₂, -, -⟩ : choicesWf (.extChoiceDefault ρ₁ ρ₂ ρ_d) := hwf.2.2.2
-      cases h₂ with
-      | extDefaultL hstep₂ =>
-          exact (hn₁ (canStep_of_localTr hstep₂ (branchWf_recGuarded _ hb₁))).elim
-      | extDefaultR hstep₂ =>
-          exact (hn₂ (canStep_of_localTr hstep₂ (branchWf_recGuarded _ hb₂))).elim
-      | extDefault _ _ hd₂ => exact ih (LocalWf.default_arm hwf) hbase hd₂
   | @seqStep ρ₁ ρ₁' ρ₂ σ σ' γ γ' l hstep ih =>
       cases h₂ with
       | seqStep hstep₂ =>

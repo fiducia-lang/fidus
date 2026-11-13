@@ -58,10 +58,6 @@ theorem recGuarded_of_closed_allMuGuarded :
   | .extChoice ρ₁ ρ₂, hc, hg =>
       ⟨recGuarded_of_closed_allMuGuarded ρ₁ hc.1 hg.1,
        recGuarded_of_closed_allMuGuarded ρ₂ hc.2 hg.2⟩
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, hc, hg =>
-      ⟨recGuarded_of_closed_allMuGuarded ρ₁ hc.1 hg.1,
-       recGuarded_of_closed_allMuGuarded ρ₂ hc.2.1 hg.2.1,
-       recGuarded_of_closed_allMuGuarded ρ_d hc.2.2 hg.2.2⟩
   | .mu _ _, _, hg => hg.1
 
 -- ───────────────────────────────────────────────────────────────────
@@ -88,9 +84,6 @@ theorem Proc.closedIn_substProc {x : Var} {A : Proc} (hA : A.closed) :
   | .guard _ ρ, P, hc => Proc.closedIn_substProc hA ρ P hc
   | .extChoice ρ₁ ρ₂, P, hc =>
       ⟨Proc.closedIn_substProc hA ρ₁ P hc.1, Proc.closedIn_substProc hA ρ₂ P hc.2⟩
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, P, hc =>
-      ⟨Proc.closedIn_substProc hA ρ₁ P hc.1, Proc.closedIn_substProc hA ρ₂ P hc.2.1,
-       Proc.closedIn_substProc hA ρ_d P hc.2.2⟩
   | .mu y ρ, P, hc => by
       by_cases hxy : x == y
       · have hxy' : x = y := by simpa [beq_iff_eq] using hxy
@@ -127,9 +120,6 @@ theorem musClosed_subst {x : Var} {A : Proc} (hA : A.musClosed) :
   | .evtPfx _ k, h => musClosed_subst hA k h
   | .guard _ ρ, h => musClosed_subst hA ρ h
   | .extChoice ρ₁ ρ₂, h => ⟨musClosed_subst hA ρ₁ h.1, musClosed_subst hA ρ₂ h.2⟩
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, h =>
-      ⟨musClosed_subst hA ρ₁ h.1, musClosed_subst hA ρ₂ h.2.1,
-       musClosed_subst hA ρ_d h.2.2⟩
   | .mu y ρ, h => by
       rw [substProc_closed_id (show (Proc.mu y ρ).closed from h.1)]
       exact h
@@ -149,9 +139,6 @@ theorem allMuGuarded_subst {x : Var} {A : Proc} (hA : A.allMuGuarded) :
   | .guard _ ρ, hm, hg => allMuGuarded_subst hA ρ hm hg
   | .extChoice ρ₁ ρ₂, hm, hg =>
       ⟨allMuGuarded_subst hA ρ₁ hm.1 hg.1, allMuGuarded_subst hA ρ₂ hm.2 hg.2⟩
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, hm, hg =>
-      ⟨allMuGuarded_subst hA ρ₁ hm.1 hg.1, allMuGuarded_subst hA ρ₂ hm.2.1 hg.2.1,
-       allMuGuarded_subst hA ρ_d hm.2.2 hg.2.2⟩
   | .mu y ρ, hm, hg => by
       rw [substProc_closed_id (show (Proc.mu y ρ).closed from hm.1)]
       exact hg
@@ -178,7 +165,6 @@ theorem branchesOf_subst {x : Var} {A : Proc} :
   | .seq _ _, h => h.elim
   | .mu _ _, h => h.elim
   | .rvar _, h => h.elim
-  | .extChoiceDefault _ _ _, h => h.elim
 
 /-- Under `branchWf`, every collected leaf is an event prefix or `Ω`. -/
 theorem branchesOf_shape :
@@ -206,7 +192,6 @@ theorem branchesOf_shape :
   | .seq _ _, h, _, _ => h.elim
   | .mu _ _, h, _, _ => h.elim
   | .rvar _, h, _, _ => h.elim
-  | .extChoiceDefault _ _ _, h, _, _ => h.elim
 
 /-- Substitution rewrites a branch leaf only under its head event. -/
 theorem evtHead_subst_leaf {x : Var} {A : Proc} {ρ : Proc}
@@ -262,15 +247,6 @@ theorem choicesWf_subst {x : Var} {A : Proc} (hA : choicesWf A) (hmA : A.musClos
       · show branchesExhaustive (branchesOf (substProc x A ρ₁) ++ branchesOf (substProc x A ρ₂))
         rw [branchesOf_subst ρ₁ hb₁, branchesOf_subst ρ₂ hb₂, ← List.map_append]
         exact branchesExhaustive_subst hexh
-  | .extChoiceDefault ρ₁ ρ₂ ρ_d, hm, hw => by
-      obtain ⟨hb₁, hb₂, hdisj, hwd⟩ := hw
-      refine ⟨branchWf_subst hA hmA ρ₁ hm.1 hb₁, branchWf_subst hA hmA ρ₂ hm.2.1 hb₂, ?_,
-        choicesWf_subst hA hmA ρ_d hm.2.2 hwd⟩
-      show branchesDisjoint (branchesOf (substProc x A ρ₁) ++ branchesOf (substProc x A ρ₂))
-      rw [branchesOf_subst ρ₁ hb₁, branchesOf_subst ρ₂ hb₂, ← List.map_append]
-      exact branchesDisjoint_subst
-        (fun p hp => (List.mem_append.mp hp).elim
-          (branchesOf_shape ρ₁ hb₁ p) (branchesOf_shape ρ₂ hb₂ p)) hdisj
   | .mu y ρ, hm, hw => by
       rw [substProc_closed_id (show (Proc.mu y ρ).closed from hm.1)]
       exact hw
@@ -288,7 +264,6 @@ theorem branchWf_subst {x : Var} {A : Proc} (hA : choicesWf A) (hmA : A.musClose
   | .seq _ _, _, hb => hb.elim
   | .mu _ _, _, hb => hb.elim
   | .rvar _, _, hb => hb.elim
-  | .extChoiceDefault _ _ _, _, hb => hb.elim
 
 end
 
@@ -334,15 +309,6 @@ theorem localWf_preserved {env : FnEnv} {N : ChanId → ℕ}
   | extR _ ih =>
       intro hc hg hm hw
       exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2)))
-  | extDefaultL _ ih =>
-      intro hc hg hm hw
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.elim)))
-  | extDefaultR _ ih =>
-      intro hc hg hm hw
-      exact ih hc.2.1 hg.2.1 hm.2.1 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.elim)))
-  | extDefault _ _ _ ih =>
-      intro hc hg hm hw
-      exact ih hc.2.2 hg.2.2 hm.2.2 (Or.inl (hw.elim (fun h => h.2.2.2) (fun h => h.elim)))
   | seqStep _ ih =>
       intro hc hg hm hw
       have hw' := hw.elim id (fun h => h.elim)
