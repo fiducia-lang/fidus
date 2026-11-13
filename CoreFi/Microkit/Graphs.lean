@@ -43,14 +43,17 @@ def Orchestration.initCcfg (d : Orchestration) : Ccfg := d.init.toCcfg
 
 /-- An entry point a PD runs on its own thread. -/
 inductive EntryPoint where
+  /-- A run of `notified`, invoked for a message. -/
   | notified
-  | «protected»
+  /-- A run of `protected`, answering a protected procedure call
+      (`microkit_ppcall`). -/
+  | ppcall
   deriving DecidableEq
 
 /-- The body of PD `p`'s entry point (`Skip` for an undeclared PD). -/
 def entryBody (prog : Program) (p : PDId) : EntryPoint → Proc
   | .notified  => bodyOf prog p
-  | .«protected» => protectedOf prog p
+  | .ppcall => protectedOf prog p
 
 -- ───────────────────────────────────────────────────────────────────
 -- The system of graphs
@@ -142,7 +145,7 @@ inductive GraphTr (prog : Program) (env : FnEnv) : GraphState → GlobalLabel �
       (hr : Ccfg.EvtOffer (protectedOf prog ch.receiver).toCcfg (recvFire c v)
         ⟨0, gg.store ch.receiver, gg.chan⟩ cr') :
       GraphTr prog env gg (.sync c v)
-        (((gg.setRun ch.sender (gg.entry ch.sender) cs').setRun ch.receiver .«protected» cr').settle
+        (((gg.setRun ch.sender (gg.entry ch.sender) cs').setRun ch.receiver .ppcall cr').settle
           prog)
 
 open Cslib in

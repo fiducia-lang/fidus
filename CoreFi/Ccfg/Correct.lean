@@ -1,6 +1,7 @@
 module
 
 public import CoreFi.Microkit.Graphs
+public import CoreFi.Ccfg.OfferBwd
 public import CoreFi.Microkit.BootSound
 public import Cslib.Foundations.Semantics.LTS.Bisimulation
 
@@ -32,11 +33,12 @@ syntactic half); buffers within capacity,
 from the buffer invariant of the reachable configuration
 (`hcap_of_gammaBufWf`).
 
-Not covered: a residual mid-invocation across a call, and a `protected`
-body. `G-Sync` moves the sender by an offer, which the graph's interpretation
-does not read (a sync event's edge has no buffer to fire on, as the llts has
-no rule for it), so the location of a residual is not carried across
-`G-Sync` here; and only `notified` is flattened.
+`protected` is flattened as `notified` is (`protectedCcfg_correct`). A
+rendezvous moves its two ends by offers, which `IRel` carries too
+(`IRel.fwd_offer`, `IRel.bwd_offer`); and a run ends on both sides alike
+(`IRel.terminated_iff`, `IRel.waitsOn_iff`). The whole system, every run of
+either entry point across rendezvous, is related to the graphs in
+`Microkit/GraphsSound.lean`.
 -/
 
 @[expose] public section
