@@ -2,7 +2,6 @@ module
 
 public import CoreFi.Ccfg
 public import CoreFi.WellFormed
-public import CoreFi.Ccfg.Headed
 
 /-!
 # Flattening process terms to the Ccfg
@@ -48,8 +47,8 @@ def hangEvt : Evt := .comp hangName []
 -- ───────────────────────────────────────────────────────────────────
 
 /-- Skip-like: `Skip`, or `;` of skip-likes. Closed, terminated in every
-    state, with no step and never a branch; as an operand of `;` it flattens
-    to nothing. -/
+    state, with no step and never a side of a choice (`isSkip_not_leads`); as
+    an operand of `;` it flattens to nothing. -/
 def Proc.isSkip : Proc → Bool
   | .skip      => true
   | .seq ρ₁ ρ₂ => ρ₁.isSkip && ρ₂.isSkip
@@ -85,9 +84,12 @@ theorem Proc.isSkip_not_step {env : FnEnv} {N : ChanId → ℕ} :
   | .guard _ _, h, _, _, _, _, _ | .extChoice _ _, h, _, _, _, _, _
   | .mu _ _, h, _, _, _, _, _ => by simp [isSkip] at h
 
-theorem Proc.isSkip_not_headedBranch : ∀ ρ : Proc, ρ.isSkip = true → ¬ headedBranch ρ
+/-- A skip-like term begins with no event and no guard. -/
+theorem Proc.isSkip_not_leads : ∀ ρ : Proc, ρ.isSkip = true → ¬ ρ.leads
   | .skip, _, h => h
-  | .seq _ _, _, h => h
+  | .seq ρ₁ _, hs, h => by
+      simp only [isSkip, Bool.and_eq_true] at hs
+      exact isSkip_not_leads ρ₁ hs.1 h
   | .div, h, _ | .rvar _, h, _ | .evtPfx _ _, h, _ | .guard _ _, h, _ | .extChoice _ _, h, _
   | .mu _ _, h, _ => by simp [isSkip] at h
 

@@ -10,11 +10,14 @@ enabled in the same data state are event edges with different heads
 (`Ccfg.Det`). Under it the interpretation is deterministic per event: two
 steps from one state with the same event are the same step (`Ccfg.det`).
 
-The flattening of a body whose choices are event-headed (`headedChoices`,
-`Ccfg/Headed.lean`) satisfies `Ccfg.Det` (`toCcfg_det`): the head edges of a
-choice correspond one to one to its collected branches (`flatten_heads`), so
-`branchesDisjoint` transfers. This is what the paper calls Wf3 on the Ccfg,
-one traversal per location, and it is what the checker tests.
+The flattening of a body that meets Wf3 (`choicesWf`) satisfies `Ccfg.Det`
+(`toCcfg_det`): every start edge of a choice stands for one of its collected
+branches (`flatten_start_branch`), its guard implying the branch's, and a
+receiving branch starts with its receive. Two edges from different sides of
+the choice are then enabled together only as receives on different
+channels, Wf3's apartness (`TreeApart`); two from one side are compared
+there. This is what the paper calls Wf3 on the Ccfg, one traversal per
+location, and it is what the checker tests.
 -/
 
 @[expose] public section
@@ -140,93 +143,102 @@ theorem det (hdet : G.Det) {s s₁ s₂ : CcfgState} {l₁ l₂ : LocalLabel}
 end Ccfg
 
 -- ───────────────────────────────────────────────────────────────────
--- List helpers
+-- A start edge stands for a branch
 -- ───────────────────────────────────────────────────────────────────
 
-theorem forall₂_mem_left {α β : Type*} {R : α → β → Prop} :
-    ∀ {l₁ : List α} {l₂ : List β}, List.Forall₂ R l₁ l₂ → ∀ a ∈ l₁, ∃ b ∈ l₂, R a b
-  | _, _, .nil, a, ha => by simp at ha
-  | _, _, .cons hab h, a, ha => by
-      simp only [List.mem_cons] at ha
-      rcases ha with rfl | ha
-      · exact ⟨_, List.mem_cons_self, hab⟩
-      · obtain ⟨b, hb, hr⟩ := forall₂_mem_left h a ha
-        exact ⟨b, List.mem_cons_of_mem _ hb, hr⟩
+/-- The start edges of `evt → k` fire `evt`. -/
+theorem Proc.flatten_evtPfx_start (env : LoopEnv) {evt : Evt} {k : Proc} {ℓᵢ ℓₒ : ℕ}
+    {g : Option BExpr} {n : ℕ} (hi : ℓᵢ < n) :
+    ∀ e ∈ ((Proc.evtPfx evt k).flatten env ℓᵢ ℓₒ g n).1, e.src = ℓᵢ → e.evt = some evt := by
+  intro e he hsrc
+  rcases Proc.evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr⟩
+  · rw [Proc.flatten_evtPfx_skip env hs] at he
+    simp only [List.mem_singleton] at he; subst he; rfl
+  · rw [Proc.flatten_evtPfx_rvar env hy] at he
+    simp only [List.mem_singleton] at he; subst he; rfl
+  · rw [Proc.flatten_evtPfx_rvar_none env hy] at he
+    simp only [List.mem_singleton] at he; subst he; rfl
+  · rw [Proc.flatten_evtPfx_gen env hs hr] at he
+    simp only [List.mem_cons] at he
+    rcases he with rfl | he
+    · rfl
+    · rcases Proc.flatten_src env k n ℓₒ none (n + 1) e he with h | ⟨h, _⟩ <;> omega
 
-theorem pairwise_of_forall₂ {α β : Type*} {R : α → β → Prop} {S : β → β → Prop}
-    {T : α → α → Prop} (hT : ∀ a b a' b', R a b → R a' b' → S b b' → T a a') :
-    ∀ {l₁ : List α} {l₂ : List β}, List.Forall₂ R l₁ l₂ → l₂.Pairwise S → l₁.Pairwise T
-  | _, _, .nil, _ => List.Pairwise.nil
-  | _, _, .cons hab h, hp => by
-      rw [List.pairwise_cons] at hp ⊢
-      refine ⟨fun a' ha' => ?_, pairwise_of_forall₂ hT h hp.2⟩
-      obtain ⟨b', hb', hr'⟩ := forall₂_mem_left h a' ha'
-      exact hT _ _ _ _ hab hr' (hp.1 b' hb')
+/-- A start edge of a term's flattening: its guard implies the pending one,
+    and a term that begins with a receive starts with that receive. -/
+theorem Proc.flatten_start_leaf (env : LoopEnv) (ρ : Proc) {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
+    {n : ℕ} (hi : ℓᵢ < n) {e : Edge} (he : e ∈ (ρ.flatten env ℓᵢ ℓₒ g n).1) (hsrc : e.src = ℓᵢ) :
+    (∀ σ γ, guardHolds σ γ e.guard → guardHolds σ γ g) ∧
+      (∀ c, evtHead ρ = some (.recv c) → e.head = some (.recv c)) := by
+  refine ⟨flatten_head_guard env ρ ℓᵢ ℓₒ g n hi e he hsrc, fun c hc => ?_⟩
+  cases ρ with
+  | evtPfx evt k =>
+    rw [evtHead_evtPfx] at hc
+    rw [Edge.head_of_evt (Proc.flatten_evtPfx_start env hi e he hsrc)]
+    exact hc
+  | _ => simp [evtHead, hangName] at hc
+
+/-- **A start edge stands for a collected branch**: its guard implies the
+    pending guard and the branch's, and a branch that begins with a receive
+    starts with that receive. -/
+theorem Proc.flatten_start_branch (env : LoopEnv) :
+    ∀ (ρ : Proc) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ℓᵢ < n →
+      ∀ e ∈ (ρ.flatten env ℓᵢ ℓₒ g n).1, e.src = ℓᵢ →
+        ∃ p ∈ branchesOf ρ,
+          (∀ σ γ, guardHolds σ γ e.guard → guardHolds σ γ g ∧ p.1.eval σ γ = true) ∧
+          (∀ c, evtHead p.2 = some (.recv c) → e.head = some (.recv c))
+  | .guard b ρ, ℓᵢ, ℓₒ, g, n, hi, e, he, hsrc => by
+      obtain ⟨p, hp, hg, hr⟩ := flatten_start_branch env ρ ℓᵢ ℓₒ (pendGuard g b) n hi e he hsrc
+      refine ⟨(.and b p.1, p.2), List.mem_map.mpr ⟨p, hp, rfl⟩, fun σ γ h => ?_, hr⟩
+      obtain ⟨hpg, hp1⟩ := hg σ γ h
+      obtain ⟨hg', hb⟩ := (guardHolds_pendGuard g b).mp hpg
+      exact ⟨hg', by simp [BExpr.eval, hb, hp1]⟩
+  | .extChoice ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n, hi, e, he, hsrc => by
+      simp only [Proc.flatten, List.mem_append] at he
+      rcases he with he | he
+      · obtain ⟨p, hp, h⟩ := flatten_start_branch env ρ₁ ℓᵢ ℓₒ g n hi e he hsrc
+        exact ⟨p, List.mem_append_left _ hp, h⟩
+      · obtain ⟨p, hp, h⟩ := flatten_start_branch env ρ₂ ℓᵢ ℓₒ g _
+          (lt_of_lt_of_le hi (Proc.flatten_le _ _ _ _ _ _)) e he hsrc
+        exact ⟨p, List.mem_append_right _ hp, h⟩
+  | .skip, _, _, _, _, hi, e, he, hsrc | .div, _, _, _, _, hi, e, he, hsrc
+  | .rvar _, _, _, _, _, hi, e, he, hsrc | .evtPfx _ _, _, _, _, _, hi, e, he, hsrc
+  | .seq _ _, _, _, _, _, hi, e, he, hsrc | .mu _ _, _, _, _, _, hi, e, he, hsrc =>
+      have h := Proc.flatten_start_leaf env _ hi he hsrc
+      ⟨_, List.mem_singleton_self _, fun σ γ hg => ⟨h.1 σ γ hg, rfl⟩, h.2⟩
 
 -- ───────────────────────────────────────────────────────────────────
--- Head edges of a choice tree are its branches
+-- Branches apart wherever the pending guard holds
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Edge `e` stands for branch `p` under pending guard `g`: same head event,
-    and the edge's guard is the pending guard and the branch's merged guard. -/
-def HeadOf (g : Option BExpr) (e : Edge) (p : BExpr × Proc) : Prop :=
-  (∃ evt, e.evt = some evt ∧ some evt.head = evtHead p.2) ∧
-  (∀ σ γ, guardHolds σ γ e.guard ↔ guardHolds σ γ g ∧ p.1.eval σ γ = true)
+/-- The collected branches of `ρ` are apart wherever the pending guard
+    holds. -/
+def TreeApart (g : Option BExpr) (ρ : Proc) : Prop :=
+  ∀ σ γ, guardHolds σ γ g → (branchesOf ρ).Pairwise (BranchesApart σ γ)
 
-/-- The head edges of a branch tree, in order, stand for its collected
-    branches. -/
-theorem Proc.flatten_heads (env : LoopEnv) :
-    ∀ ρ : Proc, headedBranch ρ → ∀ (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ℓᵢ < n →
-      List.Forall₂ (HeadOf g) ((ρ.flatten env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓᵢ))
-        (branchesOf ρ)
-  | .evtPfx e k, _, ℓᵢ, ℓₒ, g, n, hi => by
-      have hhead : HeadOf g ⟨ℓᵢ, g, some e, 0⟩ (.tt, .evtPfx e k) :=
-        ⟨⟨e, rfl, (evtHead_evtPfx e k).symm⟩, fun σ γ => by simp [BExpr.eval]⟩
-      have hhead' : ∀ t, HeadOf g ⟨ℓᵢ, g, some e, t⟩ (.tt, .evtPfx e k) :=
-        fun t => ⟨⟨e, rfl, (evtHead_evtPfx e k).symm⟩, fun σ γ => by simp [BExpr.eval]⟩
-      rcases Proc.evtPfx_cases env k with hs | ⟨-, y, ℓ_h, rfl, hy⟩ | ⟨-, y, rfl, hy⟩ | ⟨hs, hr⟩
-      · rw [Proc.flatten_evtPfx_skip env hs]
-        simp only [branchesOf, List.filter_cons, List.filter_nil, decide_eq_true_eq, ite_true]
-        exact .cons (hhead' _) .nil
-      · rw [Proc.flatten_evtPfx_rvar env hy]
-        simp only [branchesOf, List.filter_cons, List.filter_nil, decide_eq_true_eq, ite_true]
-        exact .cons (hhead' _) .nil
-      · rw [Proc.flatten_evtPfx_rvar_none env hy]
-        simp only [branchesOf, List.filter_cons, List.filter_nil, decide_eq_true_eq, ite_true]
-        exact .cons (hhead' _) .nil
-      rw [Proc.flatten_evtPfx_gen env hs hr]
-      simp only [List.filter_cons, decide_eq_true_eq, ite_true, branchesOf]
-      rw [Proc.flatten_filter_src_eq_nil env k (by omega) (by omega)]
-      exact .cons (hhead' _) .nil
-  | .div, _, ℓᵢ, ℓₒ, g, n, hi => by
-      simp only [Proc.flatten, branchesOf]
-      have hneg : ¬ (n = ℓᵢ) := by omega
-      simp only [List.filter_cons, List.filter_nil, decide_eq_true_eq, hneg, ite_true, ite_false]
-      exact .cons ⟨⟨hangEvt, rfl, rfl⟩, fun σ γ => by simp [BExpr.eval]⟩ .nil
-  | .guard b ρ, h, ℓᵢ, ℓₒ, g, n, hi => by
-      have ih := Proc.flatten_heads env ρ h ℓᵢ ℓₒ (pendGuard g b) n hi
-      simp only [Proc.flatten, branchesOf]
-      rw [List.forall₂_map_right_iff]
-      refine ih.imp (fun e p ⟨h₁, h₂⟩ => ⟨h₁, fun σ γ => ?_⟩)
-      rw [h₂ σ γ, guardHolds_pendGuard]
-      simp [BExpr.eval, and_assoc]
-  | .extChoice ρ₁ ρ₂, h, ℓᵢ, ℓₒ, g, n, hi => by
-      simp only [Proc.flatten, branchesOf, List.filter_append]
-      exact List.rel_append (Proc.flatten_heads env ρ₁ h.1 ℓᵢ ℓₒ g n hi)
-        (Proc.flatten_heads env ρ₂ h.2 ℓᵢ ℓₒ g _ (lt_of_lt_of_le hi (Proc.flatten_le env ρ₁ _ _ _ _)))
-  | .skip, h, _, _, _, _, _ | .rvar _, h, _, _, _, _, _ | .seq _ _, h, _, _, _, _, _
-  | .mu _ _, h, _, _, _, _, _ => h.elim
+/-- At the top of a tree, Wf3 gives it under any pending guard; off a
+    choice, there is one branch. -/
+theorem TreeApart.of_choicesWf {ρ : Proc} (h : choicesWf ρ) (g : Option BExpr) :
+    TreeApart g ρ := by
+  intro σ γ _
+  cases ρ with
+  | guard b ρ => exact h.2.1 σ γ
+  | extChoice ρ₁ ρ₂ => exact h.2.2.1 σ γ
+  | _ => exact List.pairwise_singleton _ _
 
-/-- Disjointness (`branchesDisjoint`) makes the head edges of a choice pairwise
-    exclusive. -/
-theorem heads_excl {g : Option BExpr} {heads : List Edge} {bs : List (BExpr × Proc)}
-    (hf : List.Forall₂ (HeadOf g) heads bs) (hd : branchesDisjoint bs) : heads.Pairwise edgeExcl := by
-  refine pairwise_of_forall₂ (fun e p e' p' ⟨⟨evt, hevt, hh⟩, hg⟩ ⟨⟨evt', hevt', hh'⟩, hg'⟩ hs => ?_) hf hd
-  intro σ γ hge hge'
-  refine ⟨evt.head, evt'.head, Edge.head_of_evt hevt, Edge.head_of_evt hevt', fun heq => ?_⟩
-  have hsame : evtHead p.2 = evtHead p'.2 := by rw [← hh, ← hh', heq]
-  exact hs hsame σ γ ⟨((hg σ γ).mp hge).2, ((hg' σ γ).mp hge').2⟩
-
+/-- Under a guard, the guard pends: conjoined to every branch below, it drops
+    out wherever it holds. -/
+theorem TreeApart.guard {g : Option BExpr} {b : BExpr} {ρ : Proc}
+    (h : TreeApart g (.guard b ρ)) : TreeApart (pendGuard g b) ρ := by
+  intro σ γ hpg
+  obtain ⟨hg, hb⟩ := (guardHolds_pendGuard g b).mp hpg
+  have hap := h σ γ hg
+  rw [branchesOf, List.pairwise_map] at hap
+  refine List.Pairwise.imp (fun {p q} hpq => ?_) hap
+  rcases hpq with hn | hr
+  · exact Or.inl fun ⟨hp, hq⟩ =>
+      hn ⟨by simp [BExpr.eval, hb, hp], by simp [BExpr.eval, hb, hq]⟩
+  · exact Or.inr hr
 
 /-- A filtered list with all sources elsewhere is empty. -/
 theorem filter_src_eq_nil_of_range {es : List Edge} {ℓᵢ a b ℓ : ℕ}
@@ -239,17 +251,18 @@ theorem filter_src_eq_nil_of_range {es : List Edge} {ℓᵢ a b ℓ : ℕ}
   · simp; omega
 
 -- ───────────────────────────────────────────────────────────────────
--- The flattening of an event-headed body is deterministic
+-- The flattening of a body that meets Wf3 is deterministic
 -- ───────────────────────────────────────────────────────────────────
 
-/-- At every location, the edges of a flattening are pairwise exclusive,
-    given event-headed choices of the term (needed at the start location of a
-    choice node only). -/
+/-- At every location, the edges of a flattening are pairwise exclusive. At
+    the start location of a choice they stand for its branches
+    (`flatten_start_branch`): two from different sides would be enabled
+    together only as receives on different channels (Wf3). -/
 theorem Proc.flatten_det (ρ : Proc) :
     ∀ (env : LoopEnv) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ℓᵢ < n → ℓₒ < n →
       (∀ y ℓ, env y = some ℓ → ℓ < n) →
-      (headedChoices ρ ∨ headedBranch ρ) →
-      ∀ ℓ, (ℓ = ℓᵢ → headedChoices ρ) →
+      (choicesWf ρ ∨ branchWf ρ) →
+      ∀ ℓ, (ℓ = ℓᵢ → TreeApart g ρ) →
         ((ρ.flatten env ℓᵢ ℓₒ g n).1.filter (fun e => e.src = ℓ)).Pairwise edgeExcl := by
   induction ρ with
   | skip => intros; exact (List.pairwise_singleton _ _).filter _
@@ -275,7 +288,7 @@ theorem Proc.flatten_det (ρ : Proc) :
     · rw [Proc.flatten_evtPfx_rvar_none env hy]; exact (List.pairwise_singleton _ _).filter _
     rw [Proc.flatten_evtPfx_gen env hs hr]
     simp only [List.filter_cons]
-    have hwfk : headedChoices k := hwf.elim id id
+    have hwfk : choicesWf k := hwf.elim id id
     by_cases hℓi : ℓ = ℓᵢ
     · subst hℓi
       simp only [decide_eq_true_eq, ite_true]
@@ -283,43 +296,67 @@ theorem Proc.flatten_det (ρ : Proc) :
       exact List.pairwise_singleton _ _
     · have : ¬ ((⟨ℓᵢ, g, some e, n⟩ : Edge).src = ℓ) := by simp; exact Ne.symm hℓi
       simp only [this, decide_false]
-      exact ih env n ℓₒ none (n + 1) (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwfk) ℓ (fun _ => hwfk)
+      exact ih env n ℓₒ none (n + 1) (by omega) (by omega)
+        (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwfk) ℓ
+        (fun _ => TreeApart.of_choicesWf hwfk none)
   | guard b ρ ih =>
     intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
-    have hb : headedBranch ρ := hwf.elim (fun h => h.elim) id
-    exact ih env ℓᵢ ℓₒ (pendGuard g b) n hi ho henv (Or.inr hb) ℓ (fun h => (hℓ h).elim)
+    have hb : branchWf ρ := hwf.elim (·.1) id
+    exact ih env ℓᵢ ℓₒ (pendGuard g b) n hi ho henv (Or.inr hb) ℓ (fun h => (hℓ h).guard)
   | extChoice ρ₁ ρ₂ ih₁ ih₂ =>
     intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
-    have hb : headedBranch ρ₁ ∧ headedBranch ρ₂ := hwf.elim (fun h => ⟨h.1, h.2.1⟩) id
+    have hb : branchWf ρ₁ ∧ branchWf ρ₂ := hwf.elim (fun h => ⟨h.1, h.2.1⟩) id
     have h12 := Proc.flatten_le env ρ₁ ℓᵢ ℓₒ g n
     have h23 := Proc.flatten_le env ρ₂ ℓᵢ ℓₒ g (ρ₁.flatten env ℓᵢ ℓₒ g n).2
     simp only [Proc.flatten, List.filter_append]
     by_cases hℓi : ℓ = ℓᵢ
     · subst hℓi
-      obtain ⟨_, _, hdisj, _⟩ := hℓ rfl
-      exact heads_excl (List.rel_append (Proc.flatten_heads env ρ₁ hb.1 ℓ ℓₒ g n hi)
-        (Proc.flatten_heads env ρ₂ hb.2 ℓ ℓₒ g _ (by omega))) hdisj
+      have hta := hℓ rfl
+      refine List.pairwise_append.mpr ⟨?_, ?_, ?_⟩
+      · exact ih₁ env ℓ ℓₒ g n hi ho henv (Or.inr hb.1) ℓ
+          (fun _ σ γ hg => (List.pairwise_append.mp (hta σ γ hg)).1)
+      · exact ih₂ env ℓ ℓₒ g _ (by omega) (by omega)
+          (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inr hb.2) ℓ
+          (fun _ σ γ hg => (List.pairwise_append.mp (hta σ γ hg)).2.1)
+      · -- From different sides: enabled together only as receives on different
+        -- channels.
+        intro e₁ he₁ e₂ he₂ σ γ hg₁ hg₂
+        obtain ⟨he₁, hs₁⟩ := List.mem_filter.mp he₁
+        obtain ⟨he₂, hs₂⟩ := List.mem_filter.mp he₂
+        obtain ⟨p, hp, hpg, hpr⟩ :=
+          Proc.flatten_start_branch env ρ₁ ℓ ℓₒ g n hi e₁ he₁ (by simpa using hs₁)
+        obtain ⟨q, hq, hqg, hqr⟩ :=
+          Proc.flatten_start_branch env ρ₂ ℓ ℓₒ g _ (by omega) e₂ he₂ (by simpa using hs₂)
+        obtain ⟨hg, hp1⟩ := hpg σ γ hg₁
+        obtain ⟨-, hq1⟩ := hqg σ γ hg₂
+        obtain ⟨c, d, hcd, hc, hd⟩ :=
+          ((List.pairwise_append.mp (hta σ γ hg)).2.2 p hp q hq).resolve_left
+            fun hn => hn ⟨hp1, hq1⟩
+        exact ⟨.recv c, .recv d, hpr c hc, hqr d hd, fun h => hcd (by cases h; rfl)⟩
     · by_cases hlt : ℓ < (ρ₁.flatten env ℓᵢ ℓₒ g n).2
       · rw [filter_src_eq_nil_of_range (Proc.flatten_src env ρ₂ _ _ _ _) hℓi (Or.inl hlt),
           List.append_nil]
         exact ih₁ env ℓᵢ ℓₒ g n hi ho henv (Or.inr hb.1) ℓ (fun h => (hℓi h).elim)
       · rw [filter_src_eq_nil_of_range (Proc.flatten_src env ρ₁ _ _ _ _) hℓi (Or.inr (by omega)),
           List.nil_append]
-        exact ih₂ env ℓᵢ ℓₒ g _ (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inr hb.2) ℓ (fun h => (hℓi h).elim)
+        exact ih₂ env ℓᵢ ℓₒ g _ (by omega) (by omega)
+          (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inr hb.2) ℓ (fun h => (hℓi h).elim)
   | seq ρ₁ ρ₂ ih₁ ih₂ =>
     intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
-    have hwf' : headedChoices (.seq ρ₁ ρ₂) := hwf.elim id (fun h => h.elim)
+    have hwf' : choicesWf (.seq ρ₁ ρ₂) := hwf.elim id id
+    have ht₁ := fun (_ : ℓ = ℓᵢ) => TreeApart.of_choicesWf hwf'.1 g
     rcases Proc.seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
       | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
     · rw [Proc.flatten_seq_skipL env hs₁]
-      exact ih₂ env ℓᵢ ℓₒ g n hi ho henv (Or.inl hwf'.2) ℓ (fun _ => hwf'.2)
+      exact ih₂ env ℓᵢ ℓₒ g n hi ho henv (Or.inl hwf'.2) ℓ
+        (fun _ => TreeApart.of_choicesWf hwf'.2 g)
     · rw [Proc.flatten_seq_skipR env hs₁ hs₂]
-      exact ih₁ env ℓᵢ ℓₒ g n hi ho henv (Or.inl hwf'.1) ℓ (fun _ => hwf'.1)
+      exact ih₁ env ℓᵢ ℓₒ g n hi ho henv (Or.inl hwf'.1) ℓ ht₁
     · rw [Proc.flatten_seq_rvar env hs₁ hy]
-      exact ih₁ env ℓᵢ ℓ_h g n hi (henv y ℓ_h hy) henv (Or.inl hwf'.1) ℓ (fun _ => hwf'.1)
+      exact ih₁ env ℓᵢ ℓ_h g n hi (henv y ℓ_h hy) henv (Or.inl hwf'.1) ℓ ht₁
     · rw [Proc.flatten_seq_rvar_none env hs₁ hy]
-      exact ih₁ env ℓᵢ n g (n + 1) (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega)
-        (Or.inl hwf'.1) ℓ (fun _ => hwf'.1)
+      exact ih₁ env ℓᵢ n g (n + 1) (by omega) (by omega)
+        (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwf'.1) ℓ ht₁
     have h1 := Proc.flatten_le env ρ₁ ℓᵢ n g (n + 1)
     have h2 := Proc.flatten_le env ρ₂ n ℓₒ none (ρ₁.flatten env ℓᵢ n g (n + 1)).2
     rw [Proc.flatten_seq_gen env hs₁ hs₂ hr]
@@ -329,12 +366,12 @@ theorem Proc.flatten_det (ρ : Proc) :
       rw [filter_src_eq_nil_of_range (Proc.flatten_src env ρ₁ _ _ _ _) (by omega) (Or.inl (by omega)),
         List.nil_append]
       exact ih₂ env ℓ ℓₒ none _ (by omega) (by omega) (fun y ℓ hy => by have := henv y ℓ hy; omega)
-        (Or.inl hwf'.2) ℓ (fun _ => hwf'.2)
+        (Or.inl hwf'.2) ℓ (fun _ => TreeApart.of_choicesWf hwf'.2 none)
     · by_cases hlt : ℓ < (ρ₁.flatten env ℓᵢ n g (n + 1)).2
       · rw [filter_src_eq_nil_of_range (Proc.flatten_src env ρ₂ _ _ _ _) hℓn (Or.inl hlt),
           List.append_nil]
         exact ih₁ env ℓᵢ n g (n + 1) (by omega) (by omega)
-          (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwf'.1) ℓ (fun _ => hwf'.1)
+          (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwf'.1) ℓ ht₁
       · by_cases hℓi : ℓ = ℓᵢ
         · subst hℓi; omega
         · rw [filter_src_eq_nil_of_range (Proc.flatten_src env ρ₁ _ _ _ _) hℓi (Or.inr (by omega)),
@@ -343,10 +380,11 @@ theorem Proc.flatten_det (ρ : Proc) :
             (fun y ℓ hy => by have := henv y ℓ hy; omega) (Or.inl hwf'.2) ℓ (fun h => (hℓn h).elim)
   | mu y ρ ih =>
     intro env ℓᵢ ℓₒ g n hi ho henv hwf ℓ hℓ
-    have hwf' : headedChoices ρ := hwf.elim id (fun h => h.elim)
+    have hwf' : choicesWf ρ := hwf.elim id id
     cases g with
     | none =>
-      refine ih (env.bind y ℓᵢ) ℓᵢ ℓₒ none n hi ho ?_ (Or.inl hwf') ℓ (fun _ => hwf')
+      refine ih (env.bind y ℓᵢ) ℓᵢ ℓₒ none n hi ho ?_ (Or.inl hwf') ℓ
+        (fun _ => TreeApart.of_choicesWf hwf' none)
       intro z ℓ hz
       simp only [LoopEnv.bind] at hz
       split at hz
@@ -362,26 +400,35 @@ theorem Proc.flatten_det (ρ : Proc) :
       · have : ¬ ((⟨ℓᵢ, some g, none, n⟩ : Edge).src = ℓ) := by simp; exact Ne.symm hℓi
         simp only [this, decide_false]
         refine ih (env.bind y n) n ℓₒ none (n + 1) (by omega) (by omega) ?_ (Or.inl hwf') ℓ
-          (fun _ => hwf')
+          (fun _ => TreeApart.of_choicesWf hwf' none)
         intro z ℓ hz
         simp only [LoopEnv.bind] at hz
         split at hz
         · cases hz; omega
         · have := henv z ℓ hz; omega
 
-/-- **The graph of a body with event-headed choices is deterministic.** -/
-theorem Proc.toCcfg_det (body : Proc) (hwf : headedChoices body) : body.toCcfg.Det where
+/-- **The graph of a body that meets Wf3 is deterministic.** -/
+theorem Proc.toCcfg_det (body : Proc) (hwf : choicesWf body) : body.toCcfg.Det where
   excl := fun ℓ => Proc.flatten_det body (fun _ => none) 0 1 none 2 (by decide) (by decide)
-    (fun _ _ h => absurd h (by simp)) (Or.inl hwf) ℓ (fun _ => hwf)
+    (fun _ _ h => absurd h (by simp)) (Or.inl hwf) ℓ (fun _ => TreeApart.of_choicesWf hwf none)
 
 /-- **Determinism of the notified graph** (paper thm:determinism on the Ccfg):
-    for event-headed choices, two steps from one state with the same event
-    are the same step. -/
-theorem Orchestration.notifiedCcfg_det (d : Orchestration) (hwf : headedChoices d.notifiedBody)
+    under Wf3, two steps from one state with the same event are the same
+    step. -/
+theorem Orchestration.notifiedCcfg_det (d : Orchestration) (hwf : choicesWf d.notifiedBody)
     {envF : FnEnv} {N : ChanId → ℕ} {c c₁ c₂ : CcfgState} {l₁ l₂ : LocalLabel}
     (h₁ : Ccfg.Step d.notifiedCcfg envF N c l₁ c₁)
     (h₂ : Ccfg.Step d.notifiedCcfg envF N c l₂ c₂) (hb : l₁.base = l₂.base) :
     l₁ = l₂ ∧ c₁ = c₂ :=
   Ccfg.det (Proc.toCcfg_det _ hwf) h₁ h₂ hb
+
+/-- The same from a well-formed program. -/
+theorem notifiedCcfg_det_of_wf3 {prog : Program} (hwf3 : Wf3 prog) {p : PDId} {d : Orchestration}
+    (hd : prog.orchestrations.lookup p = some d)
+    {envF : FnEnv} {N : ChanId → ℕ} {c c₁ c₂ : CcfgState} {l₁ l₂ : LocalLabel}
+    (h₁ : Ccfg.Step d.notifiedCcfg envF N c l₁ c₁)
+    (h₂ : Ccfg.Step d.notifiedCcfg envF N c l₂ c₂) (hb : l₁.base = l₂.base) :
+    l₁ = l₂ ∧ c₁ = c₂ :=
+  d.notifiedCcfg_det (hwf3 p d hd).1 h₁ h₂ hb
 
 end CoreFi

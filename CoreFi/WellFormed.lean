@@ -20,7 +20,10 @@ the platform structure of `Microkit/Entry.lean`, bundled as `WellFormed`.
   hold together unless both receive, on different channels
   (`branchesApart`): there the message decides, as at the head of a
   notified body. A branch need not begin with an event: `[b] Skip` and a
-  guarded loop variable `[b] X` are branches.
+  guarded loop variable `[b] X` are branches. Syntactically, every side of a
+  choice begins with an event or a guard (`Proc.choicesLead`), as fic's
+  rule has every branch guarded off the head and receiving at it: the
+  flattening shares a choice's start location among its branches.
 * **Grammar** (`Proc.grammatical`): a notified body is closed, uses guarded
   recursion, its inner loops recurse only to themselves, and it is
   tail-recursive.
@@ -165,9 +168,32 @@ def branchWf : Proc → Prop
 
 end
 
-/-- Wf3: every choice of every notified body meets the guard rule. -/
+/-- Begins with an event or a guard: the first edges of its flattening each
+    carry an event or a pending guard, so it can share its start location
+    with the other branches of a choice. A loop, a loop variable and `Skip`
+    do not, nor a `;` whose left operand does not. -/
+def Proc.leads : Proc → Prop
+  | .evtPfx _ _ | .div | .guard _ _ => True
+  | .extChoice ρ₁ ρ₂             => ρ₁.leads ∧ ρ₂.leads
+  | .seq ρ₁ _                    => ρ₁.leads
+  | .skip | .rvar _ | .mu _ _    => False
+
+/-- Every side of every choice of a term begins with an event or a guard
+    (`Proc.leads`): the guard rule's syntactic half, fic's "off the head
+    every branch is guarded, at the head every branch receives". -/
+def Proc.choicesLead : Proc → Prop
+  | .skip | .div | .rvar _       => True
+  | .seq ρ₁ ρ₂                   => ρ₁.choicesLead ∧ ρ₂.choicesLead
+  | .evtPfx _ k                  => k.choicesLead
+  | .guard _ ρ                   => ρ.choicesLead
+  | .extChoice ρ₁ ρ₂             => ρ₁.leads ∧ ρ₂.leads ∧ ρ₁.choicesLead ∧ ρ₂.choicesLead
+  | .mu _ ρ                      => ρ.choicesLead
+
+/-- Wf3: every choice of every notified body meets the guard rule, both its
+    halves: apart and exhaustive (`choicesWf`), every side leading
+    (`Proc.choicesLead`). -/
 def Wf3 (prog : Program) : Prop :=
-  prog.allPDs fun pd => choicesWf pd.notifiedBody
+  prog.allPDs fun pd => choicesWf pd.notifiedBody ∧ pd.notifiedBody.choicesLead
 
 -- ── Grammar ─────────────────────────────────────────────────────────
 
@@ -207,7 +233,7 @@ def ChanUsageWf (prog : Program) : Prop :=
     a notified body receives none. -/
 structure ProtectedWf (prog : Program) : Prop where
   grammatical : prog.allPDs fun pd => pd.protectedBody.grammatical
-  wf3 : prog.allPDs fun pd => choicesWf pd.protectedBody
+  wf3 : prog.allPDs fun pd => choicesWf pd.protectedBody ∧ pd.protectedBody.choicesLead
   /-- A protected body sends only on channels its PD is the sender of, and
       receives only on sync channels its PD is the receiver of. -/
   chanUsage : ∀ (p : PDId) (pd : Orchestration), prog.orchestrations.lookup p = some pd →
