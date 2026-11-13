@@ -45,15 +45,18 @@ own notions; `GlobalTr MicroKit` is the global LTS on MicroKit.
   `handler_loop`, MicroKit's `HandlerLoop`) invokes `notified` once per
   message, and a run that is over stays over; Init, the boot, runs the
   constructors in priority order from empty buffers; Park and Wake
-  park and wake PDs on notifications. What is proved of the boot is in
+  park and wake PDs on notifications; Reply releases a caller when its
+  callee's `protected` has returned. What is proved of the boot is in
   `BootSound`.
 - **The protected procedure call** (`PPCall`, MicroKit's `Rendezvous`): the
   receiver's `protected` answers a sync channel, when the receiver is in its
   event loop with no `notified` step enabled.
-- **Notifications** (`Notify`), and the park machine on them: no wake-up is
-  lost (`ParkSound`), and the machine is weakly bisimilar to the global
-  LTS, so deadlock freedom carries over to it (`ParkInv`, `ParkBisim`; for
-  programs without sync channels so far).
+- **Notifications** (`Notify`), and the machine that parks and wakes PDs on
+  them, in which a caller waits for its callee's reply: no wake-up is lost
+  (`ParkSound`); the machine refines the global LTS, so MicroKit's
+  protected procedure call refines G-Sync, and it is deadlock-free
+  (`ParkRefines`); without sync channels it is weakly bisimilar to the
+  global LTS (`ParkBisim`).
 
 ### The control-flow graph (`CoreFi/Ccfg/`)
 
@@ -73,9 +76,6 @@ Aeneas (`Filib`), computes what the model's does (`FilibArithmetic`).
 
 ### Not yet
 
-- MicroKit's caller waiting for its `protected` to return, as a refinement
-  of G-Sync, and with it G-Sync in the park machine and its results for
-  programs with sync channels (issue #83).
 - Flattening a `protected` body (#53).
 - A machine-checked example run of a concrete program (#89).
 - The translation to UPPAAL's timed automata and its validity (#76).

@@ -7,22 +7,26 @@ public import CoreFi.Microkit.BootSound
 # The park's invariant
 
 `ParkInv prog m` is what the machine keeps of a state, for a well-formed
-program in the async fragment (`Program.asyncOnly`):
+program:
 
 * the buffer invariant and the deadlock-freedom invariant (`DFInv`);
 * no run that is over is left: a residual is `Skip` or its run is on;
 * an undeclared PD stays at `Skip`;
-* a parked PD is in its event loop.
+* a parked PD is in its event loop;
+* a caller waits on the receiver of a sync channel it sends on (`calls`).
 
-The last is why the park is sound. A PD parks when it is quiet, and a quiet
-PD is in its event loop (`ParkInv.quiet_skip`): a run that is on can step,
-as it waits at no receive and its sends have room. There it is enabled only
-by a message at its head (`parkStable_of_skip`).
+A parked PD is in its event loop because a PD parks only there; there it is
+enabled only by a message at its head (`parkStable_of_skip`). That is why the
+park is sound. The waits are what deadlock freedom follows
+(`ParkRefines.lean`): a caller depends on its callee.
 
 The invariant holds after the boot (`Boot.parkInv`) and every step of the
 machine keeps it (`ParkTr.parkInv`). It gives what the park asks
 (`ParkInv.parkWf`). With `Boot.noLostWakeup`, no wake-up is lost along any
 run from the boot (`park_run`).
+
+`Program.asyncOnly` (no sync channel is declared) is the fragment where the
+machine is also weakly bisimilar to the glts (`ParkBisim.lean`).
 -/
 
 @[expose] public section
@@ -44,6 +48,8 @@ structure ParkInv (prog : Program) (m : ParkState) : Prop where
   undeclared : ∀ p, p ∉ prog.pds → m.gs.proc p = .skip
   /-- A parked PD is in its event loop. -/
   ended : ∀ p, m.awake p = false → m.gs.proc p = .skip
+  /-- A caller waits on the receiver of a sync channel it sends on. -/
+  calls : ∀ p r, m.waiting p = some r → SyncEdge prog p r
 
 /-- An undeclared PD has the body `Skip`. -/
 theorem bodyOf_undeclared {prog : Program} {p : PDId} (hp : p ∉ prog.pds) :
@@ -58,26 +64,6 @@ variable {prog : Program} {m : ParkState}
 theorem invocation_undeclared (h : ParkInv prog m) {p : PDId} (hp : p ∉ prog.pds) :
     m.gs.invocation prog p = .skip := by
   rw [GlobalState.invocation_of_skip (h.undeclared p hp), bodyOf_undeclared hp]
-
-/-- **A quiet PD is in its event loop.** A run that is on waits at no
-    receive, and in the async fragment its sends have room, so it can step. -/
-theorem quiet_skip (hwf : WellFormed prog) (hasync : prog.asyncOnly) (h : ParkInv prog m)
-    {p : PDId} (hq : m.gs.quiet prog p) : m.gs.proc p = .skip := by
-  by_cases hp : p ∈ prog.pds
-  · by_contra hne
-    have hrun : ¬ returned prog.capacity (m.gs.store p) m.gs.chan (m.gs.proc p) :=
-      (h.settled p).resolve_left hne
-    have hinv : m.gs.invocation prog p = m.gs.proc p := GlobalState.invocation_of_ne_skip hne
-    rcases h.df.invocation_waits hwf hp (h.settled p) hq
-        (send_bound h.inv (h.df.invocation_sends hwf hp)) with ⟨c, hw⟩ | ⟨c, hw, hn⟩
-    · rw [hinv] at hw
-      exact hrun (Or.inr ⟨c, hw⟩)
-    · -- A send with no buffer entry is on a sync channel: there is none.
-      obtain ⟨ch, hch, -⟩ := h.df.invocation_sends hwf hp c (waitsOnSend_mentionsSend _ c hw)
-      have := h.inv.gamWf.sync_of_lookup_none hch hn
-      rw [hasync c ch hch] at this
-      cases this
-  · exact h.undeclared p hp
 
 /-- A PD waits only on channels it is the receiver of. -/
 theorem receives (hwf : WellFormed prog) (h : ParkInv prog m) {p : PDId} {c : ChanId}
@@ -112,10 +98,10 @@ end ParkInv
 
 /-- **Every step of the machine keeps the invariant.** -/
 theorem ParkTr.parkInv {prog : Program} {env : FnEnv} {m m' : ParkState} {μ : ParkLabel}
-    (hwf : WellFormed prog) (hasync : prog.asyncOnly) (h : ParkTr prog env m μ m')
-    (hinv : ParkInv prog m) : ParkInv prog m' := by
+    (hwf : WellFormed prog) (h : ParkTr prog env m μ m') (hinv : ParkInv prog m) :
+    ParkInv prog m' := by
   cases h with
-  | @ileave p l sp' hawake hstep =>
+  | @ileave p l sp' hawake hfree hstep =>
     -- Only a declared PD steps: an undeclared one is at `Skip`.
     have hp : p ∈ prog.pds := by
       by_contra hp
@@ -131,24 +117,52 @@ theorem ParkTr.parkInv {prog : Program} {env : FnEnv} {m m' : ParkState} {μ : P
     exact ⟨preservation hinv.inv hglobal, dfInv_step hwf hglobal hinv.df,
       GlobalState.settle_proc_settled prog _,
       fun q hq => hstay q (by rintro rfl; exact hq hp) (hinv.undeclared q hq),
-      fun q hq => hstay q (by rintro rfl; rw [hawake] at hq; cases hq) (hinv.ended q hq)⟩
-  | @park p signalled' hawake hquiet hreq hkeep =>
-    refine ⟨hinv.inv, hinv.df, hinv.settled, hinv.undeclared, fun q hq => ?_⟩
+      fun q hq => hstay q (by rintro rfl; rw [hawake] at hq; cases hq) (hinv.ended q hq),
+      hinv.calls⟩
+  | @gSync c ch v ss' sr' hch hkind hΓ hne hready hawake hfree hidle hs hr =>
+    have hglobal : GlobalTr MicroKit prog env m.gs (.sync c v)
+        (((m.gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr').settle prog) :=
+      .gSync hch hkind hΓ hne hready hs hr
+    refine ⟨preservation hinv.inv hglobal, dfInv_step hwf hglobal hinv.df,
+      GlobalState.settle_proc_settled prog _,
+      undeclaredSkip_step hwf hglobal hinv.undeclared, fun q hq => ?_, fun p r hw => ?_⟩
+    · -- The receiver is woken and the sender is awake; any other parked PD
+      -- keeps its residual.
+      have hqr : q ≠ ch.receiver := by rintro rfl; simp at hq
+      have hq' : m.awake q = false := by simpa [Function.update_of_ne hqr] using hq
+      have hqs : q ≠ ch.sender := by rintro rfl; rw [hawake] at hq'; cases hq'
+      refine GlobalState.settle_proc_of_skip ?_
+      rw [GlobalState.setLocalFrom_proc_ne _ sr' hqr, m.gs.setLocalFrom_proc_ne ss' hqs]
+      exact hinv.ended q hq'
+    · -- The caller waits on the receiver of the channel it called on.
+      by_cases hps : p = ch.sender
+      · subst hps
+        have : r = ch.receiver := by simpa using hw.symm
+        subst this
+        exact ⟨c, ch, hch, hkind, rfl, rfl⟩
+      · exact hinv.calls p r (by simpa [Function.update_of_ne hps] using hw)
+  | @park p signalled' hawake hfree hskip hquiet hreq hkeep =>
+    refine ⟨hinv.inv, hinv.df, hinv.settled, hinv.undeclared, fun q hq => ?_, hinv.calls⟩
     by_cases hqp : q = p
     · subst hqp
-      exact hinv.quiet_skip hwf hasync hquiet
+      exact hskip
     · exact hinv.ended q (by simpa [Function.update_of_ne hqp] using hq)
   | @wake p c ch hawake hpend hch hrecv =>
-    refine ⟨hinv.inv, hinv.df, hinv.settled, hinv.undeclared, fun q hq => ?_⟩
+    refine ⟨hinv.inv, hinv.df, hinv.settled, hinv.undeclared, fun q hq => ?_, hinv.calls⟩
     have hqp : q ≠ p := by rintro rfl; simp at hq
     exact hinv.ended q (by simpa [Function.update_of_ne hqp] using hq)
+  | @reply p r hw hskip hr =>
+    refine ⟨hinv.inv, hinv.df, hinv.settled, hinv.undeclared, hinv.ended, fun q r' hq => ?_⟩
+    have hqp : q ≠ p := by rintro rfl; simp at hq
+    exact hinv.calls q r' (by simpa [Function.update_of_ne hqp] using hq)
 
 /-- **The invariant holds after the boot.** -/
 theorem Boot.parkInv {prog : Program} {env : FnEnv} {gs₀ : GlobalState}
     (hboot : Boot prog env gs₀) : ParkInv prog (ParkState.boot gs₀) := by
   have hinv := hboot.invariants
   obtain ⟨store, Γ₀, rfl⟩ := hboot.exists_init
-  exact ⟨hinv, dfInv_init prog store Γ₀, fun _ => .inl rfl, fun _ _ => rfl, fun _ _ => rfl⟩
+  exact ⟨hinv, dfInv_init prog store Γ₀, fun _ => .inl rfl, fun _ _ => rfl, fun _ _ => rfl,
+    fun _ _ h => by simp [ParkState.boot] at h⟩
 
 /-- **No wake-up is lost at the boot**: every PD is in its event loop, at a
     receive-headed body. -/
@@ -171,13 +185,13 @@ theorem Boot.noLostWakeup {prog : Program} {env : FnEnv} {gs₀ : GlobalState}
 /-- **Along a run of the machine** the invariant holds and no wake-up is
     lost. -/
 theorem park_run {prog : Program} {env : FnEnv} (hwf : WellFormed prog)
-    (hasync : prog.asyncOnly) {m₀ m : ParkState} {μs : List ParkLabel}
+    {m₀ m : ParkState} {μs : List ParkLabel}
     (hrun : (parkLTS prog env).MTr m₀ μs m)
     (h₀ : ParkInv prog m₀) (inv₀ : NoLostWakeup prog m₀) :
     ParkInv prog m ∧ NoLostWakeup prog m := by
   induction hrun with
   | refl => exact ⟨h₀, inv₀⟩
   | stepL htr _ ih =>
-    exact ih (htr.parkInv hwf hasync h₀) (htr.noLostWakeup (h₀.parkWf hwf) inv₀)
+    exact ih (htr.parkInv hwf h₀) (htr.noLostWakeup (h₀.parkWf hwf) inv₀)
 
 end CoreFi
