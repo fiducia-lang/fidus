@@ -20,7 +20,7 @@ The body is receive-headed, so a fresh run starts by taking a message.
 A run is over (`returned`) when its residual has terminated, or is back at a
 receive: a body that loops back to its head has returned to the kernel. The
 end is recorded when it happens: every step of the glts resets a residual
-whose run is over to `Skip` (`GlobalState.settle`, `Call.lean`). It is not
+whose run is over to `Skip` (`GlobalState.settle`, `PPCall.lean`). It is not
 tested again, so a later change of the store or of a buffer cannot bring a
 finished run back. Initially every PD is in its event loop.
 

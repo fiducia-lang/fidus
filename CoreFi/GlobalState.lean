@@ -38,7 +38,7 @@ structure Frame where
 /-- Global configuration `⟨ (ρ_p, σ_p)_p , Γ ⟩`. The per-PD channel view is not
     stored; it is `Γ` when a step runs (G-Coh by construction). `calls p` is
     the protected procedure calls PD `p`'s thread is in, innermost first
-    (G-Sync, read through `Microkit/Call.lean`). -/
+    (G-Sync, read through `Microkit/PPCall.lean`). -/
 structure GlobalState where
   proc  : PDId → Proc
   store : PDId → LocalStore
