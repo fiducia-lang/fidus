@@ -48,6 +48,7 @@ public import CoreFi.Ring.C11
 public import CoreFi.Ring.C11Sc
 public import CoreFi.Ring.C11Stale
 public import CoreFi.Ring.C11Queue
+public import CoreFi.Ring.C11Signal
 
 /-!
 # CoreFi — Lean 4 mechanisation
@@ -122,6 +123,7 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Ring/C11Sc` | — (fic's runtime ring) | The axioms of `Ring/C11` can be met: an execution with a schedule (`Sched`: a time for every access at which each load reads the last store) is consistent (`Sched.consistent`), which is sequential consistency; `handover`, an execution in which the two ends take turns, is well-formed, runs the code's tests and is consistent (`handover_consistent`) |
 | `CoreFi/Ring/C11Stale` | — (fic's runtime ring) | `stale`: on two slots, two sends then a full ring for ever, one receive then an empty ring for ever. It meets the axioms (`stale_consistent`, by `consistent_of_rel`) and no interleaving gives it (`stale_not_sched`): under acquire and release a receive that finds nothing is not a step of the queue |
 | `CoreFi/Ring/C11Queue` | rules Send, Loss, Recv | Under acquire and release the ring is still the queue, the receives that find nothing left out: a send acts when the `head` it read was current (`ops`, `queue_run`); `linearizable` (the sender's first `K` calls with the code's outcomes and any `H` receives between those it has seen and those it has sent are a run of `queueLTS`); `recv_exists`, `recv_lt_own`; `own_succ`, `own_exists` |
+| `CoreFi/Ring/C11Signal` | — (fic's runtime ring) | No lost wake-up under C11, by the two `SeqCst` fences: `SigExec` (the writes to the signal word `SigW`, their modification order, the write each swap reads, the order of the fences, the `tail` published and re-read), the axioms `SigConsistent` (a swap reads the write just before it; C++20's rule for fences); `no_lost_wakeup` (a request the receiver has not written over, and a send whose value the re-check did not see: some send's swap reads the request); `once_consistent` |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
