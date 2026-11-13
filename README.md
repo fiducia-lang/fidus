@@ -13,8 +13,8 @@ standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
 
 ### The calculus
 
-- **Syntax**, the memory model and the declaration rules (`Syntax`,
-  `Context`, `Declaration`).
+- **Syntax** (`Syntax`). Memory regions, mappings and the declaration rules
+  over them are not mechanised: no theorem reads them.
 - **The local LTS** (`Llts`), as in the paper: no silent event, guarded
   labels, and Send, Loss and Recv as local rules over the PD's view of the
   buffers.

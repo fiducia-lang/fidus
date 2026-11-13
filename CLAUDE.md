@@ -86,6 +86,6 @@ Item 1 is a blocker for 2 and 4. Items 3 and 4 cross-cite via the llts-label fra
 | What is the Ccfg and how is it interpreted? | `CoreFi/Ccfg.lean` |
 | How is a term flattened to a Ccfg, and why is that correct? | `CoreFi/Ccfg/Flatten.lean`; `Located.lean`, `FlattenFwd.lean`, `FlattenBwd.lean`, `Offers.lean` (a rendezvous's offers), `Correct.lean` (the bisimulation, per invocation), `Det.lean` in the same folder; the entry points' graphs and the system they make in `CoreFi/Microkit/Graphs.lean`, proved bisimilar to the glts in `GraphsSound.lean` |
 | How does the system boot, and where does G₀ come from? | `CoreFi/Microkit/Scheduler.lean` (Init: the constructors run in priority order from empty buffers); its properties in `CoreFi/Microkit/BootSound.lean` |
-| What does "well-formed" mean? | `CoreFi/WellFormed.lean`, `CoreFi/Declaration.lean`; MicroKit platform facts in `CoreFi/Microkit/Entry.lean` |
+| What does "well-formed" mean? | `CoreFi/WellFormed.lean`; MicroKit platform facts in `CoreFi/Microkit/Entry.lean` |
 | Existing metatheory | `CoreFi/Metatheory/Preservation.lean`, `CoreFi/Metatheory/DeadlockFree.lean`, `CoreFi/Metatheory/DeterminismWf.lean` + `Metatheory/SyncDeterminismWf.lean` + `Metatheory/DeterminismGlobal.lean` (`determinism`), `CoreFi/Metatheory/SubjectReduction.lean`; all for `GlobalTr MicroKit` |
 | Paper | `corefi.pdf` |

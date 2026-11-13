@@ -2,8 +2,6 @@ module
 
 public import CoreFi.Util
 public import CoreFi.Syntax
-public import CoreFi.Declaration
-public import CoreFi.Context
 public import CoreFi.Llts
 public import CoreFi.SyncOffers
 public import CoreFi.WaitsOn
@@ -79,7 +77,8 @@ allocated slots belong to the domain. In this mechanisation we use the total
 function `ℕ → Val` — justified because the number of slots is fixed at
 initialisation time, so every index is always in-domain; unwritten slots hold
 the default `""`. Physical-address arithmetic (regions, mappings, paddr) is
-elided at the syntax level and recovered by Context/Declaration invariants.
+not mechanised: regions, mappings and the declaration rules over them (paper
+§5.1–5.2) are read by no theorem, and seL4 enforces them.
 
 ## Built modules
 
@@ -103,8 +102,6 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Ccfg/Correct` | §Unification (thm:flattening), per invocation | `IRel` (residual located at the graph's location, exactly); `IRel.fwd`/`IRel.bwd`; `localEventLTS`, `Ccfg.eventLTS` (the llts and a graph's interpretation, labelled by event); `invocation_isBisimulation` (`IRel` is a `Cslib.LTS.IsBisimulation` between them, for any body); offers carried (`IRel.fwd_offer`, `IRel.bwd_offer`); a run's end on both sides (`IRel.terminated_iff`, `IRel.waitsOn_iff`, `IRel.canStep_iff`) |
 | `CoreFi/Ccfg/Offers` | — (G-Sync on the graph) | a graph's offer by its first edge (`Ccfg.EvtOfferVia`); the bundle across an offer; `Ccfg/OfferFwd` and `Ccfg/OfferBwd`: `Located.fwd_offer`, `Located.bwd_offer` (a located term offers what its location does); `Ccfg.WaitsOn` |
 | `CoreFi/Ccfg/Det` | §Unification (Wf3 on the Ccfg) | `Ccfg.Det` (pairwise-exclusive edges per location); `Ccfg.det` — the interpretation is deterministic per event (`Det.via_eq`: same event, same first edge); `flatten_start_branch` (a start edge stands for a branch), `TreeApart`, `Proc.flatten_excl`, `Proc.toCcfg_det` |
-| `CoreFi/Declaration` | §5.2     | Map / Chan-Async-mem / Chan-Sync-priority declaration well-formedness |
-| `CoreFi/Context` | §5.1         | Region sets M^p/M^C/M^{p,l}/M^{p,c}; (Disj), (Coh) |
 | `CoreFi/Microkit/Entry` | §4 Entry Points | MicroKit's entry points: the platform type `MicroKit`; the bodies (`initOf`, `bodyOf`, `protectedOf`); a `notified` and a `protected` body receive at the head only and run to completion (`recvAtHead`, which gives `recvHeaded`); `Proc.straight`; environment-sourced channels (`Program.envChan`, `ChanEndpointsWf`); the body of a declared and of an undeclared PD (`bodyOf_eq`, `protectedOf_eq`, `bodyOf_undeclared`) |
 | `CoreFi/Microkit/BootSound` | §Global Composition (G₀), §4 Entry Points | The boot is sound, what is proved of Init (`Microkit/Scheduler`): `InitWf` (receive-free, sync-free, straight-line `init`); distinct priorities fix the boot order (`InitWf.bootOrder_unique`); `Boot.invariants`; `deadlock_freedom_boot`, `determinism_boot`; `straight_mtr_length` (a constructor's runs are bounded by its size) |
 | `CoreFi/Microkit/Notify` | — (MicroKit's notifications) | Per channel, the receiver's request (`signalled`, sDDF's signal word) and MicroKit's pending notification (`pend`): a send that goes in (`sendsIn`) sets the signal word and notifies if a signal was requested (`signalledAfter`, `pendAfter`); a buffer holds a value (`hasValue`, `chanReady`); what a local step does to the buffers (`localTr_sendsIn_cases`, `localTr_sendsIn_hasValue`, `localTr_fills`) |
