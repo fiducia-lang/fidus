@@ -3,7 +3,7 @@ module
 public import CoreFi.Metatheory.DeterminismWf
 
 /-!
-# Offer determinism from well-formedness, and the bundle along runs
+# Offer determinism from well-formedness
 
 `G-Sync` fires a rendezvous from a `SendOffer` of the sender and a
 `RecvOffer` of the receiver. Per-label determinism of rendezvous labels
@@ -14,9 +14,9 @@ receive offers of the same value agree on the continuation.
 Offer determinism is proved here from `LocalWf`, as local determinism is
 (`Metatheory/DeterminismWf.lean`): an offer of a choice is an offer of one
 of its branches, and two enabled branches on the two sides of a choice both
-receive, on different channels. `LocalWf` is carried along
-runs (`DetInv`, for every declared PD's residual; a PD's invocation then has
-it, `DetInv.invocation`).
+receive, on different channels. `LocalWf` is carried along runs by `DFInv`
+(`Metatheory/DeadlockFree.lean`: every declared PD's residual has it, and so
+its invocation, `DFInv.invocation_localWf`).
 -/
 
 @[expose] public section
@@ -274,22 +274,8 @@ theorem recvOffer_det_wf {s s₁ s₂ : LocalState} {c : ChanId} {v : Val}
 end Offers
 
 -- ───────────────────────────────────────────────────────────────────
--- The determinism invariant along global runs
+-- The bundle of a `protected` body
 -- ───────────────────────────────────────────────────────────────────
-
-/-- Every declared PD's residual — of a `notified` run, or of a `protected`
-    run after a rendezvous — satisfies the bundle. -/
-structure DetInv (prog : Program) (gs : GlobalState) : Prop where
-  procs : ∀ p ∈ prog.pds, LocalWf (gs.proc p)
-
-/-- The bundle of a declared PD's invocation: the residual's, or the body's. -/
-theorem DetInv.invocation {prog : Program} {gs : GlobalState}
-    (hwf : WellFormed prog) (hdet : DetInv prog gs) {p : PDId} (hp : p ∈ prog.pds) :
-    LocalWf (gs.invocation prog p) := by
-  obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
-  rcases gs.invocation_cases prog p with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [h]
-  · rw [bodyOf_eq hpd]; exact hwf.bodyWf hpd
-  · exact hdet.procs p hp
 
 /-- The bundle of a declared PD's protected body. -/
 theorem WellFormed.protected_det {prog : Program} (hwf : WellFormed prog) {p : PDId}
@@ -297,54 +283,5 @@ theorem WellFormed.protected_det {prog : Program} (hwf : WellFormed prog) {p : P
   obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
   rw [protectedOf_eq hpd]
   exact hwf.protectedLocalWf hpd
-
-/-- `DetInv` holds at the initial configuration: every PD is in its event
-    loop, at `Skip`. -/
-theorem detInv_init (prog : Program) (initStore : InitStoreFn) (Γ₀ : ChanState) :
-    DetInv prog (initGlobalState initStore Γ₀) :=
-  ⟨fun _ _ => localWf_skip⟩
-
-/-- `DetInv` is preserved by every step of the glts on MicroKit: a residual
-    that moves is the target of a step, or of an offer, of a term that has
-    the bundle — the PD's invocation, or, for the
-    receiver of a rendezvous, its `protected` body. -/
-theorem detInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
-    {α : GlobalLabel} (hwf : WellFormed prog)
-    (h : GlobalTr MicroKit prog env gs α gs') (hinv : DetInv prog gs) : DetInv prog gs' := by
-  -- Settling leaves a residual as it is or resets it to `Skip`.
-  have hsettle : ∀ (gs₁ : GlobalState) (q : PDId),
-      LocalWf (gs₁.proc q) → LocalWf ((gs₁.settle prog).proc q) := by
-    intro gs₁ q hq
-    rcases GlobalState.settle_proc_cases prog gs₁ q with h | h <;> rw [h]
-    · exact localWf_skip
-    · exact hq
-  cases h with
-  | @ileave p₀ l sp' gs hloc =>
-    refine ⟨fun q hq => hsettle _ q ?_⟩
-    by_cases hqp : q = p₀
-    · subst hqp
-      rw [GlobalState.setLocalFrom_proc_self]
-      exact localWf_step hloc (hinv.invocation hwf hq)
-    · rw [gs.setLocalFrom_proc_ne sp' hqp]
-      exact hinv.procs q hq
-  | @gSync c ch v ss' sr' gs hch hkind hΓ hne hready hs hr =>
-    refine ⟨fun q hq => hsettle _ q ?_⟩
-    by_cases hqr : q = ch.receiver
-    · subst hqr
-      rw [GlobalState.setLocalFrom_proc_self]
-      exact localWf_recvOffer' hr (hwf.protected_det hq)
-    · rw [GlobalState.setLocalFrom_proc_ne _ sr' hqr]
-      by_cases hqs : q = ch.sender
-      · subst hqs
-        rw [GlobalState.setLocalFrom_proc_self]
-        exact localWf_sendOffer' hs (hinv.invocation hwf hq)
-      · rw [gs.setLocalFrom_proc_ne ss' hqs]
-        exact hinv.procs q hq
-
-/-- `DetInv` holds at every reachable configuration. -/
-theorem detInv_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
-    (hwf : WellFormed prog) (hinv₀ : DetInv prog gs₀)
-    (hreach : Reachable MicroKit prog env gs₀ gs) : DetInv prog gs :=
-  Reachable.invariant (fun _ _ _ h => detInv_step hwf h) hreach hinv₀
 
 end CoreFi
