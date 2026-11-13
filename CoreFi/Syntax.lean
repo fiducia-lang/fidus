@@ -84,22 +84,20 @@ abbrev ChanView := Finmap (fun _ : ChanId => List Val)
 -- Expressions and boolean guards (deep embedding)
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Expression syntax. Evaluated over `(σ, γ)` — paper `⟦e⟧_{σ,γ}`. -/
+/-- Expression syntax, read in the store: as fic's expressions, none reads a
+    channel's buffer. A received value is in the store once received. -/
 inductive Expr : Type where
   /-- Constant value. -/
   | const (v : Val) : Expr
   /-- Read store slot `x`. -/
   | var (x : ℕ) : Expr
-  /-- Read the `i`-th buffered value on channel `c` in place (head = 0).
-      Buffer contents only — never the communication state of a channel. -/
-  | bufNth (c : ChanId) (i : ℕ) : Expr
   deriving DecidableEq, Repr
 
-/-- Evaluate an expression in `(σ, γ)`. Out-of-domain reads default to `""`. -/
-def Expr.eval (σ : LocalStore) (γ : ChanView) : Expr → Val
+/-- Evaluate an expression — paper `⟦e⟧_{σ,γ}`, read in `σ` alone.
+    Out-of-domain reads default to `""`. -/
+def Expr.eval (σ : LocalStore) (_γ : ChanView) : Expr → Val
   | .const v   => v
   | .var x     => σ x
-  | .bufNth c i => (((γ.lookup c).getD []).getD i "")
 
 /-- Boolean guard syntax. Deep-embedded so guards can appear on labels (`[b]ℓ`)
     and be inspected by Wf3 (disjointness/exhaustiveness). -/
@@ -121,6 +119,20 @@ def BExpr.eval (σ : LocalStore) (γ : ChanView) : BExpr → Bool
   | .not b     => !(b.eval σ γ)
   | .and b₁ b₂ => b₁.eval σ γ && b₂.eval σ γ
   | .or  b₁ b₂ => b₁.eval σ γ || b₂.eval σ γ
+
+/-- An expression reads no buffer. -/
+theorem Expr.eval_view (σ : LocalStore) (γ γ' : ChanView) (e : Expr) :
+    e.eval σ γ = e.eval σ γ' := by
+  cases e <;> rfl
+
+/-- **A guard reads no buffer**: its value is the store's. -/
+theorem BExpr.eval_view (σ : LocalStore) (γ γ' : ChanView) :
+    ∀ b : BExpr, b.eval σ γ = b.eval σ γ'
+  | .tt | .ff => rfl
+  | .eq e₁ e₂ => by simp only [BExpr.eval, Expr.eval_view σ γ γ']
+  | .not b => by simp only [BExpr.eval, BExpr.eval_view σ γ γ' b]
+  | .and b₁ b₂ | .or b₁ b₂ => by
+      simp only [BExpr.eval, BExpr.eval_view σ γ γ' b₁, BExpr.eval_view σ γ γ' b₂]
 
 -- ───────────────────────────────────────────────────────────────────
 -- Computation event bodies (paper Table 1: Block α)
