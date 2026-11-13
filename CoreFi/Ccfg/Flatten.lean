@@ -54,6 +54,17 @@ def Proc.isSkip : Proc → Bool
   | .seq ρ₁ ρ₂ => ρ₁.isSkip && ρ₂.isSkip
   | _          => false
 
+/-- A skip-like term performs no event. -/
+theorem Proc.not_acts_of_isSkip : ∀ {ρ : Proc}, ρ.isSkip = true → ¬ ρ.acts
+  | .skip, _ => id
+  | .seq ρ₁ ρ₂, h => by
+      simp only [Proc.isSkip, Bool.and_eq_true] at h
+      rintro (h₁ | h₂)
+      · exact Proc.not_acts_of_isSkip h.1 h₁
+      · exact Proc.not_acts_of_isSkip h.2 h₂
+  | .div, h | .rvar _, h | .evtPfx _ _, h | .guard _ _, h | .extChoice _ _, h | .mu _ _, h => by
+      simp [Proc.isSkip] at h
+
 theorem Proc.isSkip_closed : ∀ ρ : Proc, ρ.isSkip = true → ρ.closed
   | .skip, _ => trivial
   | .seq ρ₁ ρ₂, h => by
@@ -388,6 +399,17 @@ example :
        ⟨2, none, some (.comp "forward" []), 3⟩,
        ⟨3, none, some (.send d2i (.var 0)), 1⟩] := by
   decide
+
+/-- A loop in the shape of fic's `Drain` (`demo/datadiode/eth_outer.fi`):
+    `poll -> Skip;` then a choice whose branch `[b] Drain()` recurses behind a
+    guard alone. The event on the left of `;` guards it (`Proc.recGuarded`). -/
+example :
+    (Proc.mu "D" (.seq (.evtPfx (.comp "poll" []) .skip)
+      (.extChoice (.guard (.eq (.var 1) (.const "1")) (.rvar "D"))
+        (.guard (.not (.eq (.var 1) (.const "1"))) .skip)))).grammatical := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;>
+    simp [Proc.closed, Proc.allMuGuarded, Proc.recGuarded, Proc.acts, Proc.musClosed,
+      Proc.closedUnder, Proc.tailRec]
 
 /-- A receive into a loop whose guarded branches forward or drop, and exit
     when neither guard holds (fic's `default Skip`, desugared). The guards

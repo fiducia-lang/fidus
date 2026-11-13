@@ -162,7 +162,7 @@ theorem branch_trichotomy {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
       rcases branch_trichotomy ρ₁ hg.1 (Or.inl hw'.1) (fun c hc => hsb c (Or.inl hc)) with
         hc | ht | ⟨c, hw₁⟩ | ⟨c, hw₁, hn⟩
       · exact Or.inl (Or.inl hc)
-      · rcases branch_trichotomy ρ₂ hg.2 (Or.inl hw'.2) (fun c hc => hsb c (Or.inr hc)) with
+      · rcases branch_trichotomy ρ₂ (hg.right ht) (Or.inl hw'.2) (fun c hc => hsb c (Or.inr hc)) with
           hc | ht₂ | ⟨c, hw₂⟩ | ⟨c, hw₂, hn⟩
         · exact Or.inl (Or.inr ⟨ht, hc⟩)
         · exact Or.inr (Or.inl ⟨ht, ht₂⟩)

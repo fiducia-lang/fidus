@@ -146,7 +146,7 @@ theorem localTr_subst_exact {env : FnEnv} {N : ChanId → ℕ} {x : Var} {A : Pr
   | seqStep _ ih => intro hr hg hm; exact .seqStep (ih hr.1 hg.1 hm.1)
   | seqTerm hterm _ ih =>
     intro hr hg hm
-    refine .seqTerm ?_ (ih hr.2 hg.2 hm.2)
+    refine .seqTerm ?_ (ih (hr.right hterm) hg.2 hm.2)
     rw [terminated_subst hr.1]; exact hterm
   | @muUnfold z ρ ρ'' σ σ' γ γ' l hstep _ =>
     intro _ hg hm
@@ -266,8 +266,16 @@ theorem OpenWf.choice_right {ρ₁ ρ₂} (h : OpenWf (.extChoice ρ₁ ρ₂)) 
 theorem OpenWf.seq_left {ρ₁ ρ₂} (h : OpenWf (.seq ρ₁ ρ₂)) : OpenWf ρ₁ :=
   ⟨h.recG.1, h.guarded.1, h.mus.1, h.tail.2.1, h.choices.1⟩
 
-theorem OpenWf.seq_right {ρ₁ ρ₂} (h : OpenWf (.seq ρ₁ ρ₂)) : OpenWf ρ₂ :=
-  ⟨h.recG.2, h.guarded.2, h.mus.2, h.tail.2.2, h.choices.2⟩
+/-- The right side of a `;`, once the left side has finished. -/
+theorem OpenWf.seq_right {ρ₁ ρ₂} {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
+    (h : OpenWf (.seq ρ₁ ρ₂)) (ht : terminated N σ γ ρ₁) : OpenWf ρ₂ :=
+  ⟨h.recG.right ht, h.guarded.2, h.mus.2, h.tail.2.2, h.choices.2⟩
+
+/-- The right side of a `;` whose left side is skip-like. -/
+theorem OpenWf.seq_right_skip {ρ₁ ρ₂} (h : OpenWf (.seq ρ₁ ρ₂)) (hsk : ρ₁.isSkip = true) :
+    OpenWf ρ₂ :=
+  ⟨h.recG.2.resolve_right fun h' => Proc.not_acts_of_isSkip hsk h'.1, h.guarded.2, h.mus.2,
+    h.tail.2.2, h.choices.2⟩
 
 theorem OpenWf.mu_body {y ρ} (h : OpenWf (.mu y ρ)) : OpenWf ρ :=
   ⟨h.guarded.1, h.guarded.2, h.mus.2, h.tail, h.choices⟩
@@ -339,12 +347,12 @@ theorem Located.silent_terminated_via {G : Ccfg} {N : ChanId → ℕ} {σ : Loca
     intro hwf hcap e he hevt hg hs hX
     obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inl h)))
     obtain ⟨-, ht₂, hs₂⟩ := h₂.silent_terminated_of hown hwf.choices.2
-      (ih₂ hwf.seq_right hcap) hs₁ (fun h => hX ((hL _).mpr (Or.inr h)))
+      (ih₂ (hwf.seq_right ht₁) hcap) hs₁ (fun h => hX ((hL _).mpr (Or.inr h)))
     refine ⟨hg', ?_, hs₂⟩
     rw [terminated]; exact ⟨ht₁, ht₂⟩
   | @seq_skipL _ ρ₁ ρ₂ _ _ _ _ _ hsk _ ih₂ =>
     intro hwf hcap e he hevt hg hs hX
-    obtain ⟨hg', ht₂, hs₂⟩ := ih₂ hwf.seq_right hcap e he hevt hg hs hX
+    obtain ⟨hg', ht₂, hs₂⟩ := ih₂ (hwf.seq_right_skip hsk) hcap e he hevt hg hs hX
     refine ⟨hg', ?_, hs₂⟩
     rw [terminated]; exact ⟨Proc.isSkip_terminated _ hsk, ht₂⟩
   | @seq_skipR _ ρ₁ ρ₂ _ _ _ _ _ hsk _ ih₁ =>
@@ -352,7 +360,7 @@ theorem Located.silent_terminated_via {G : Ccfg} {N : ChanId → ℕ} {σ : Loca
     obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left hcap e he hevt hg hs hX
     refine ⟨hg', ?_, hs₁⟩
     rw [terminated]; exact ⟨ht₁, Proc.isSkip_terminated _ hsk⟩
-  | seq_rvar => intro hwf; exact (show False from hwf.recG.2).elim
+  | seq_rvar => intro hwf; exact hwf.recG.2.elim (fun h => h.elim) (fun h => absurd rfl (h.2 _))
   | @mu _ y ρ _ _ _ _ _ _ ih =>
     intro hwf hcap e he hevt hg hs hX
     obtain ⟨-, ht, hs'⟩ := ih hwf.mu_body hcap e he hevt hg hs hX
@@ -521,7 +529,7 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
           (localTr_structure hstep hwf.tail.1 hwf.guarded.1 hwf.mus.1).1
         exact (show False from hcl).elim
     · obtain ⟨e', he', hsrc, hvia⟩ := hstep_m.via
-      obtain ⟨-, hres₂⟩ := ih₂ (Or.inl hown) hwf.seq_right hcap e' (hown e' he' hsrc) hvia
+      obtain ⟨-, hres₂⟩ := ih₂ (Or.inl hown) (hwf.seq_right ht₁) hcap e' (hown e' he' hsrc) hvia
       rcases hres₂ with ⟨ρ₂', l, hstep₂, hbase, hr⟩ | ⟨ht₂, hstep_o⟩
       · exact Or.inl ⟨ρ₂', l, .seqTerm ht₁ hstep₂, hbase,
           hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
@@ -531,7 +539,7 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     intro hexact hwf hcap e he hst
     have hexact₂ : G.Owns ℓᵢ E₂ ∨ ρ₂.leads ∨ g ≠ none :=
       hexact.imp id (Or.imp (fun h => (Proc.isSkip_not_leads _ hsk h).elim) id)
-    obtain ⟨hg, hres₂⟩ := ih₂ hexact₂ hwf.seq_right hcap e he hst
+    obtain ⟨hg, hres₂⟩ := ih₂ hexact₂ (hwf.seq_right_skip hsk) hcap e he hst
     refine ⟨hg, ?_⟩
     have ht₁ : terminated N σ γ ρ₁ := Proc.isSkip_terminated _ hsk
     rcases hres₂ with ⟨ρ₂', l, hstep₂, hbase, hr⟩ | ⟨ht₂, hstep_o⟩
@@ -554,7 +562,7 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
         exact (show False from hcl).elim
     · refine Or.inr ⟨?_, hstep_o⟩
       rw [terminated]; exact ⟨ht₁, Proc.isSkip_terminated _ hsk⟩
-  | seq_rvar => intro _ hwf; exact (show False from hwf.recG.2).elim
+  | seq_rvar => intro _ hwf; exact hwf.recG.2.elim (fun h => h.elim) (fun h => absurd rfl (h.2 _))
   | @mu env y ρ₀ ℓᵢ ℓₒ E L hne h ih =>
     intro hexact hwf hcap e he hst
     have hown : G.Owns ℓᵢ E :=
