@@ -24,6 +24,7 @@ public import CoreFi.Ccfg.Offers
 public import CoreFi.Ccfg.OfferFwd
 public import CoreFi.Ccfg.OfferBwd
 public import CoreFi.WellFormed
+public import CoreFi.Examples.Call
 public import CoreFi.Invariants
 public import CoreFi.Metatheory.Preservation
 public import CoreFi.Metatheory.DeterminismGlobal
@@ -114,6 +115,7 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Microkit/Graphs` | — (the graphs fic prints) | the entry points' graphs (`notifiedCcfg`, `protectedCcfg`, `initCcfg`); `EntryPoint` (`notified`, `ppcall`); the system of graphs (`GraphState`, `GraphTr`: Ileave, G-Sync and HandlerLoop on the graphs; `Ccfg.Returned`), `graphLTS` |
 | `CoreFi/Microkit/GraphsSound` | — (the system of graphs is the glts) | `SysRel`; `graphs_isBisimulation` (a `Cslib.LTS.IsBisimulation` between the glts on MicroKit and the system of graphs), `boot_graphs_correct` (from the boot); every run of `notified` and `protected`, async and sync channels alike |
 | `CoreFi/WellFormed` | def:well-formed | Wf1–Wf3 (on notifiedBody, guards over (σ,γ); Wf3 is fic's guard rule: at every choice the branches are apart, `branchesApart`, and exhaustive, and every side begins with an event or a guard, `Proc.choicesLead`); grammar (`Proc.grammatical`: closed, guarded, tail-recursive); the protected side (`ProtectedWf`: the same for a protected body, received sync channels only, at its head only); `WellFormed` bundle |
+| `CoreFi/Examples/Call` | def:well-formed | A well-formed program with a sync channel (`Examples.Call.wellFormed`, `call_sync`, `not_asyncOnly`): a client that calls a server. Well-formedness does not confine a program to async channels |
 | `CoreFi/Invariants` | §5/§6      | ΓBufWf (domain = async ∧ capacity bound); send/loss/recv buffer-update preservation lemmas |
 | `CoreFi/Metatheory/Preservation` | thm:preservation | `localTr_view_cases`; ΓBufWf preserved by every step of `GlobalTr MicroKit` (`preservation`, `invariants_reachable`) |
 | `CoreFi/Metatheory/DeterminismWf` | thm:determinism (local) | `localTr_branch` (a step of a choice is a step of an enabled branch); `ApartAt`; `terminated_not_canStep` (never both, for a well-formed term); `local_det_wf` from `LocalWf` |
