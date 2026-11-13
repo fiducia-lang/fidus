@@ -6,7 +6,7 @@ public import CoreFi.Metatheory.SubjectReduction
 public import CoreFi.Metatheory.DeadlockFree
 
 /-!
-# Local determinism from well-formedness (the Wf3 bridge)
+# Local determinism from well-formedness
 
 Per-base-label determinism of local steps, proved from the *syntactic*
 well-formedness bundle `LocalWf` — closed, μ-guarded, μ-closed, `choicesWf`
@@ -30,7 +30,7 @@ the same argument no well-formed term both has terminated and can step
 
 At a reachable configuration a declared PD's invocation — its residual, or
 the fresh body when the PD is in its event loop (`GlobalState.invocation`) —
-satisfies `LocalWf` (`DFInv.invocation_localWf`, `Metatheory/DeadlockFree.lean`),
+satisfies `LocalWf` (`DetInv.invocation`, `Metatheory/SyncDeterminismWf.lean`),
 so `local_det_wf` applies to it directly.
 -/
 
@@ -345,19 +345,6 @@ theorem localTr_det_apart {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
             (musClosed_subst hm ρ hm.2) (Or.inl (choicesWf_subst hw.mu hm ρ hm.2 hw.mu))
             hbase hstep₂
 
-/-- `LocalWf` of a `seq` yields `LocalWf` of both components. -/
-theorem LocalWf.seq_left {ρ₁ ρ₂ : Proc} (h : LocalWf (.seq ρ₁ ρ₂)) : LocalWf ρ₁ :=
-  ⟨h.1.1, h.2.1.1, h.2.2.1.1, h.2.2.2.1⟩
-theorem LocalWf.seq_right {ρ₁ ρ₂ : Proc} (h : LocalWf (.seq ρ₁ ρ₂)) : LocalWf ρ₂ :=
-  ⟨h.1.2, h.2.1.2, h.2.2.1.2, h.2.2.2.2⟩
-/-- `LocalWf` passes through μ-unfolding (the components of `localWf_preserved`'s
-    `muUnfold` case). -/
-theorem LocalWf.unfold {x : Var} {ρ : Proc} (h : LocalWf (.mu x ρ)) :
-    LocalWf (substProc x (.mu x ρ) ρ) :=
-  ⟨Proc.closed_substProc h.1 h.1,
-   allMuGuarded_subst h.2.1 ρ h.2.2.1.2 h.2.1.2,
-   musClosed_subst h.2.2.1 ρ h.2.2.1.2,
-   choicesWf_subst h.2.2.2 h.2.2.1 ρ h.2.2.1.2 h.2.2.2⟩
 theorem LocalWf.recGuarded {ρ : Proc} (h : LocalWf ρ) : ρ.recGuarded :=
   recGuarded_of_closed_allMuGuarded ρ h.1 h.2.1
 

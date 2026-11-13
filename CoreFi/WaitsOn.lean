@@ -8,7 +8,7 @@ public import CoreFi.Llts
 `waitsOn` and `waitsOnSend`: the receive-offers and the send-offers at the
 enabled frontier of a term, by the same descent as `canStep` (guards true,
 seq-left terminated). An offer with its buffer premise met is an enabled
-step (`canStep_of_waitsOn`, `canStep_of_waitsOnSend`), and an offer is a
+step (`canStep_of_waitsOn`), and an offer is a
 syntactic mention (`waitsOn_mentionsRecv`, `waitsOnSend_mentionsSend`).
 
 MicroKit's handler loop reads them (`Microkit/Scheduler.lean`): a run that is
@@ -98,12 +98,11 @@ theorem waitsOn_mentionsRecv {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanVi
 
 /-- `waitsOnSend N σ γ ρ c`: at the enabled frontier of `ρ` (the same descent
     as `waitsOn`) there is a send-offer on channel `c`. A frontier send on a
-    channel *with* a buffer entry always steps (Send or Loss —
-    `canStep_of_waitsOnSend`), so the only send frontier that does not step is
-    one on an entry-less channel: a declared **sync** channel awaiting its
-    rendezvous partner (`GammaBufWf`'s domain clause). That dichotomy is the
-    heart of the sync-aware deadlock-freedom rework: a bufferless send-offer
-    is a genuine *waiting* state, blocked on the receiver's readiness. -/
+    channel *with* a buffer entry always steps (Send or Loss), so the only
+    send frontier that does not step is one on an entry-less channel: a
+    declared **sync** channel awaiting its rendezvous partner (`GammaBufWf`'s
+    domain clause). A bufferless send-offer is a genuine *waiting* state,
+    blocked on the receiver's readiness. -/
 def waitsOnSend (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → ChanId → Prop
   | .evtPfx (.send c' _) _, c   => c' = c
   | .guard b ρ, c               => b.eval σ γ = true ∧ waitsOnSend N σ γ ρ c
@@ -112,39 +111,6 @@ def waitsOnSend (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc �
       waitsOnSend N σ γ ρ₁ c ∨ (terminated N σ γ ρ₁ ∧ waitsOnSend N σ γ ρ₂ c)
   | .mu _ ρ, c                  => waitsOnSend N σ γ ρ c
   | _, _                        => False
-
-/-- A ready send-offer on a channel with a buffer entry within capacity is an
-    enabled transition (Send, or Loss at capacity): `waitsOnSend` mirrors
-    `canStep`'s descent, and at the offer's `send` leaf the buffer entry is
-    exactly the Send/Loss premise. Contrapositive: a quiet send-offer sits on
-    an entry-less — i.e. declared-sync — channel. -/
-theorem canStep_of_waitsOnSend {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
-    ∀ ρ : Proc, ∀ c : ChanId, waitsOnSend N σ γ ρ c →
-      (∃ q, γ.lookup c = some q ∧ q.length ≤ N c) → canStep N σ γ ρ
-  | .skip, _, hw, _ | .div, _, hw, _ | .rvar _, _, hw, _ => hw.elim
-  | .evtPfx (.comp _ _) _, _, hw, _ => hw.elim
-  | .evtPfx (.recv _ _) _, _, hw, _ => hw.elim
-  | .evtPfx (.send c' e) k, c, hw, hbuf => by
-      rw [waitsOnSend] at hw
-      subst hw
-      exact hbuf
-  | .guard b ρ, c, hw, hbuf => by
-      rw [waitsOnSend] at hw
-      exact ⟨hw.1, canStep_of_waitsOnSend ρ c hw.2 hbuf⟩
-  | .extChoice ρ₁ ρ₂, c, hw, hbuf => by
-      rw [waitsOnSend] at hw
-      rcases hw with hw | hw
-      · exact Or.inl (canStep_of_waitsOnSend ρ₁ c hw hbuf)
-      · exact Or.inr (canStep_of_waitsOnSend ρ₂ c hw hbuf)
-  | .seq ρ₁ ρ₂, c, hw, hbuf => by
-      rw [waitsOnSend] at hw
-      rcases hw with hw | ⟨ht, hw⟩
-      · exact Or.inl (canStep_of_waitsOnSend ρ₁ c hw hbuf)
-      · exact Or.inr ⟨ht, canStep_of_waitsOnSend ρ₂ c hw hbuf⟩
-  | .mu x ρ, c, hw, hbuf => by
-      rw [waitsOnSend] at hw
-      rw [canStep]
-      exact canStep_of_waitsOnSend ρ c hw hbuf
 
 /-- A ready send-offer is a syntactic send mention (feeding `ChanUsageWf`
     through the mention invariant — the send analogue of

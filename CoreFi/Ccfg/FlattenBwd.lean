@@ -27,9 +27,7 @@ residual (`Located.subst`).
 ## Preservation
 
 What the simulations carry is invariant along a local step: the bundle
-(`FlattenWf.step`), the capacity bound (`hcap_localTr`) and the domain of the
-view (`localTr_view_dom`), so the sync predicate "not in the domain of γ"
-reads the same before and after.
+(`FlattenWf.step`) and the capacity bound (`hcap_localTr`).
 -/
 
 @[expose] public section
@@ -74,15 +72,6 @@ theorem Step.via {ℓ σ γ l s'} (h : Step G env N ⟨ℓ, σ, γ⟩ l s') :
   | loss he hevt hg hq hfull => cases hs; exact ⟨_, he, rfl, .loss hevt hg hq hfull⟩
   | recv he hevt hg hq => cases hs; exact ⟨_, he, rfl, .recv hevt hg hq⟩
   | eps he hevt hg hnext => cases hs; exact ⟨_, he, rfl, .eps hevt hg hnext⟩
-
-theorem StepVia.toStep {e σ γ l s'} (he : e ∈ G.edges) (h : StepVia G env N e σ γ l s') :
-    Step G env N ⟨e.src, σ, γ⟩ l s' := by
-  cases h with
-  | comp hevt hg => exact .comp he hevt hg
-  | send hevt hg hq hlt => exact .send he hevt hg hq hlt
-  | loss hevt hg hq hfull => exact .loss he hevt hg hq hfull
-  | recv hevt hg hq => exact .recv he hevt hg hq
-  | eps hevt hg hnext => exact .eps he hevt hg hnext
 
 /-- A step through an event edge is the local step of the prefix: the edge's
     guard holds, its target is reached, and the labels agree through `base`. -/
@@ -179,30 +168,6 @@ theorem tailRec_localTr {env : FnEnv} {N : ChanId → ℕ} :
     exact ih (Proc.tailRec_subst ht ρ ht) (allMuGuarded_subst hg ρ hm.2 hg.2)
       (musClosed_subst hm ρ hm.2)
 
-/-- A local step never changes which channels the view holds. -/
-theorem localTr_view_dom {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
-    (h : LocalTr env N s l s') : ∀ c, s'.view.lookup c = none ↔ s.view.lookup c = none := by
-  induction h with
-  | divStep => intro c; exact Iff.rfl
-  | evtComp => intro c; exact Iff.rfl
-  | @evtSend c' _ _ _ γ q hq _ =>
-    intro c
-    by_cases hc : c = c'
-    · subst hc; simp [Finmap.lookup_insert, hq]
-    · simp [Finmap.lookup_insert_of_ne _ hc]
-  | evtLoss _ _ => intro c; exact Iff.rfl
-  | @evtRecv c' _ _ _ γ v q' hq =>
-    intro c
-    by_cases hc : c = c'
-    · subst hc; simp [Finmap.lookup_insert, hq]
-    · simp [Finmap.lookup_insert_of_ne _ hc]
-  | guardT _ _ ih => exact ih
-  | extL _ ih => exact ih
-  | extR _ ih => exact ih
-  | seqStep _ ih => exact ih
-  | seqTerm _ _ ih => exact ih
-  | muUnfold _ ih => exact ih
-
 /-- Buffers stay within capacity along a local step. -/
 theorem hcap_localTr {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
     (h : LocalTr env N s l s') (hcap : ∀ c q, s.view.lookup c = some q → q.length ≤ N c) :
@@ -239,8 +204,7 @@ theorem hcap_localTr {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l :
   | seqTerm _ _ ih => exact ih hcap
   | muUnfold _ ih => exact ih hcap
 
-/-- The bundle is preserved by a local step of a closed term, with the sync
-    predicate read in the new view. -/
+/-- The bundle is preserved by a local step of a closed term. -/
 theorem FlattenWf.step {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
     (h : LocalTr env N s l s') (hw : FlattenWf s.proc) :
     FlattenWf s'.proc := by

@@ -6,18 +6,10 @@ public import CoreFi.Metatheory.DeterminismGlobal
 /-!
 # The boot is sound: what is proved of Init
 
-The boot (Init, `Scheduler.lean`) is sound as the start of the system: the
-configuration it reaches satisfies the invariants (`Boot.invariants`), so
-deadlock freedom and determinism hold from it (`deadlock_freedom_boot`,
-`determinism_boot`).
-
 The paper's `G₀` is the configuration reached once every `init()` has run
-(def:global-lts). It is defined rather than assumed (Init, `Scheduler.lean`):
-`Boot prog env gs₀`
-runs each declared PD's constructor, in priority order, from the empty store
-over the buffers the previous constructors left, starting from empty buffers
-(`emptyBuffers`); the result parks every PD (`initGlobalState`). Priorities
-are distinct (`InitWf.prioDistinct`), so the order is fixed: `bootOrder` is
+(def:global-lts). It is defined rather than assumed: `Boot prog env gs₀`
+(Init, `Scheduler.lean`). This file is what is proved of it. Priorities are
+distinct (`InitWf.prioDistinct`), so the boot order is fixed: `bootOrder` is
 the one priority-sorted arrangement of the PDs (`InitWf.bootOrder_unique`).
 
 A constructor run (`InitRun`) is an llts run of `init` to a terminated

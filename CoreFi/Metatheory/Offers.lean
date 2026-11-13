@@ -96,7 +96,7 @@ theorem localTr_mentions_back {env : FnEnv} {N : ChanId → ℕ} {P : Evt → Pr
       · rw [mentions]; exact h
 
 -- ───────────────────────────────────────────────────────────────────
--- Sync offers: the DF runtime invariant survives a rendezvous
+-- Sync offers: the `LocalWf` bundle survives an offer
 -- ───────────────────────────────────────────────────────────────────
 
 /-- The `LocalWf` bundle survives firing a send offer (offer analogue of

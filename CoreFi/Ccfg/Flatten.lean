@@ -277,8 +277,8 @@ def Proc.eventful : Bool → Proc → Prop
       else ρ₁.eventful gd ∧ ((∃ y, ρ₂ = .rvar y) ∨ ρ₂.eventful false)
   | _,  .mu _ ρ                    => ρ.eventful false
 
-/-- **Every silent edge carries a guard**: a `Skip` under a guard, the
-    fallthrough of a `default Skip`, or the entry of a guarded loop. -/
+/-- **Every silent edge carries a guard**: a `Skip` under a guard (what fic
+    desugars a `default Skip` to), or the entry of a guarded loop. -/
 theorem Proc.flatten_silent_guarded (env : LoopEnv) :
     ∀ (ρ : Proc) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ρ.eventful g.isSome →
       ∀ e ∈ (ρ.flatten env ℓᵢ ℓₒ g n).1, e.evt = none → e.guard ≠ none
