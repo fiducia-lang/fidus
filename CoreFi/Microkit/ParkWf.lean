@@ -1,6 +1,7 @@
 module
 
-public import CoreFi.Microkit.Park
+public import CoreFi.Microkit.Scheduler
+public import CoreFi.Metatheory.DeadlockFree
 
 /-!
 # What the park asks
@@ -47,14 +48,11 @@ structure ParkWf (prog : Program) (m : ParkState) : Prop where
     ∃ ch, prog.channels.lookup c = some ch ∧ ch.receiver = p
 
 /-- **A declared PD waits only on channels it is the receiver of**, in a
-    well-formed system (`ChanUsageWf`, through the mentions' bound). -/
+    well-formed system (the bound on its channels, `MentionsBounded`). -/
 theorem waits_receiver {prog : Program} {gs : GlobalState} {p : PDId} {c : ChanId}
     (hwf : WellFormed prog) (hdf : DFInv prog gs) (hp : p ∈ prog.pds)
-    (hw : gs.waits prog p c) : ∃ ch, prog.channels.lookup c = some ch ∧ ch.receiver = p := by
-  have hb := (hdf.invocation_mentionsBounded hp).2 c (waitsOn_mentionsRecv _ c hw)
-  obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
-  rw [bodyOf_eq hpd] at hb
-  exact (hwf.chanUsage p pd hpd).2 c hb
+    (hw : gs.waits prog p c) : ∃ ch, prog.channels.lookup c = some ch ∧ ch.receiver = p :=
+  (hdf.invocation_mentionsBounded hwf hp).2 c (waitsOn_mentionsRecv _ c hw)
 
 -- ───────────────────────────────────────────────────────────────────
 -- At the head

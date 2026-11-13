@@ -8,7 +8,7 @@ public import CoreFi.Glts
 A send on an async channel puts its value in the channel's buffer. Whether it
 also notifies the receiver (`microkit_notify`) is the receiver's choice: it
 requests a signal before it returns to the kernel, as fic's runtime ring
-does. Per channel, the park machine (`Park.lean`) holds:
+does. Per channel, the park machine (`Scheduler.lean`) holds:
 
 * `signalled`: the signal word, `false` when the receiver requests a signal.
   The names are those of `Ring/Ends.lean`, which are sDDF's.

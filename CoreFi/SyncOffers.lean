@@ -19,7 +19,7 @@ resolution by Wf3's sync clause are documented in `WellFormed.lean`
 
 The paper's G-Sync rule fires the sync event `c.v` when the sender's term
 offers `c!e` at its enabled frontier and the receiver's `protected` body
-offers `c?x` (a protected procedure call, `Microkit/PPCall.lean`).
+offers `c?x` (on MicroKit, its `protected` body, `Microkit/PPCall.lean`).
 Sync channels have **no buffer entry** — they are `∉ dom(γ)` locally and
 `∉ dom(Γ)` globally — so the llts rules `Send`/`Loss`/`Recv` (whose premises
 demand `γ.lookup c = some q`) can never fire for them: sync events are locally

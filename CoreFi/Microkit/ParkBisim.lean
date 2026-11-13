@@ -8,7 +8,8 @@ public import Cslib.Foundations.Semantics.LTS.Bisimulation
 
 For a well-formed program in the async fragment (`Program.asyncOnly`: no
 sync channel is declared; the machine has no G-Sync yet), the glts with
-MicroKit's notifications (`Park.lean`) and the glts are weakly bisimilar.
+MicroKit's notifications (`Scheduler.lean`) and the glts on MicroKit are
+weakly bisimilar.
 
 * `ParkTr.of_globalTr`: a step of the glts is a step of the machine, after at
   most one wake. This is where no lost wake-up is used.
@@ -32,18 +33,14 @@ open Cslib
 
 variable {prog : Program} {env : FnEnv}
 
-/-- In the async fragment, with no call in progress, every step of the glts
-    is a step of a PD's own invocation. -/
+/-- In the async fragment every step of the glts on MicroKit is a step of a
+    PD's invocation: there is no rendezvous. -/
 theorem GlobalTr.ileave_of_asyncOnly {gs gs' : GlobalState} {α : GlobalLabel}
-    (hasync : prog.asyncOnly) (hcalls : ∀ q, gs.calls q = [])
-    (h : GlobalTr prog env gs α gs') :
+    (hasync : prog.asyncOnly) (h : GlobalTr MicroKit prog env gs α gs') :
     ∃ p l sp', α = liftLabel p l ∧ gs' = (gs.setLocalFrom p sp').settle prog ∧
       LocalTr env prog.capacity (gs.invocationState prog p) l sp' := by
   cases h with
-  | @ileave p l sp' _ _ h =>
-    refine ⟨p, l, sp', by rw [GlobalState.runner_of_nil (hcalls p)], ?_, ?_⟩
-    · rw [GlobalState.setRun_of_nil (hcalls p)]
-    · rwa [GlobalState.runState_of_nil (hcalls p)] at h
+  | @ileave p l sp' _ h => exact ⟨p, l, sp', rfl, rfl, h⟩
   | gSync hch hkind => rw [hasync _ _ hch] at hkind; cases hkind
 
 /-- **A step of the glts is a step of the machine, after at most one wake.**
@@ -51,11 +48,11 @@ theorem GlobalTr.ileave_of_asyncOnly {gs gs' : GlobalState} {α : GlobalLabel}
     notification pending (no lost wake-up): it is woken, and takes the step. -/
 theorem ParkTr.of_globalTr (hwf : WellFormed prog) (hasync : prog.asyncOnly)
     {m : ParkState} {α : GlobalLabel} {gs' : GlobalState}
-    (h : GlobalTr prog env m.gs α gs') (hinv : ParkInv prog m)
+    (h : GlobalTr MicroKit prog env m.gs α gs') (hinv : ParkInv prog m)
     (inv : NoLostWakeup prog m) :
     ∃ m₁ m', (m₁ = m ∨ ParkTr prog env m .τ m₁) ∧ ParkTr prog env m₁ (.vis α) m' ∧
       m'.gs = gs' ∧ ParkInv prog m' ∧ NoLostWakeup prog m' := by
-  obtain ⟨p, l, sp', rfl, rfl, hl⟩ := h.ileave_of_asyncOnly hasync hinv.nocalls
+  obtain ⟨p, l, sp', rfl, rfl, hl⟩ := h.ileave_of_asyncOnly hasync
   have hpw := hinv.parkWf hwf
   by_cases hawake : m.awake p = true
   · have htr := ParkTr.ileave hawake hl
@@ -76,10 +73,10 @@ theorem ParkTr.of_globalTr (hwf : WellFormed prog) (hasync : prog.asyncOnly)
 -- The weak bisimulation
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The glts, its labels read as the machine's visible ones. -/
+/-- The glts on MicroKit, its labels read as the machine's visible ones. -/
 def globalVisLTS (prog : Program) (env : FnEnv) : LTS GlobalState ParkLabel where
   Tr
-    | gs, .vis α, gs' => GlobalTr prog env gs α gs'
+    | gs, .vis α, gs' => GlobalTr MicroKit prog env gs α gs'
     | _, .τ, _ => False
 
 /-- A machine state and its glts configuration, with the invariants. -/
@@ -99,7 +96,7 @@ theorem park_isWeakBisimulation (hwf : WellFormed prog) (hasync : prog.asyncOnly
     have htr' : ParkTr prog env m μ m' := htr
     have hrel : ParkInv prog m' ∧ NoLostWakeup prog m' :=
       ⟨htr'.parkInv hwf hasync hinv, htr'.noLostWakeup (hinv.parkWf hwf) inv⟩
-    rcases htr'.forget hinv.nocalls with ⟨α, rfl, hglobal⟩ | ⟨rfl, hgs⟩
+    rcases htr'.forget with ⟨α, rfl, hglobal⟩ | ⟨rfl, hgs⟩
     · exact ⟨m'.gs, LTS.STr.single hglobal, rfl, hrel⟩
     · exact ⟨m.gs, LTS.STr.refl, hgs, hrel⟩
   · -- A step of the glts: the machine's, after at most one wake.
@@ -107,7 +104,7 @@ theorem park_isWeakBisimulation (hwf : WellFormed prog) (hasync : prog.asyncOnly
     match μ, htr with
     | .vis α, htr =>
       obtain ⟨m₁, m', hwake, hstep, hgs, hinv', inv'⟩ :=
-        ParkTr.of_globalTr hwf hasync (show GlobalTr prog env m.gs α gs' from htr) hinv inv
+        ParkTr.of_globalTr hwf hasync (show GlobalTr MicroKit prog env m.gs α gs' from htr) hinv inv
       refine ⟨m', ?_, hgs, hinv', inv'⟩
       rcases hwake with rfl | hwake
       · exact LTS.STr.single hstep
@@ -130,7 +127,7 @@ theorem park_deadlock_freedom (hwf : WellFormed prog) (hasync : prog.asyncOnly)
     (hrun : (parkLTS prog env).MTr (ParkState.boot gs₀) μs m) :
     (∃ μ m', ParkTr prog env m μ m') ∨ (∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog m.gs p c) := by
   obtain ⟨hinv, inv⟩ := park_run hwf hasync hrun hboot.parkInv (hboot.noLostWakeup hwf)
-  rcases deadlock_freedom (env := env) hwf hne hinv.inv hinv.df hinv.callInv ⟨[], .refl⟩ with
+  rcases deadlock_freedom (env := env) hwf hne hinv.inv hinv.df hinv.settled ⟨[], .refl⟩ with
     ⟨α, gs', h⟩ | henv
   · obtain ⟨m₁, m', hwake, hstep, -⟩ := ParkTr.of_globalTr hwf hasync h hinv inv
     rcases hwake with rfl | hwake

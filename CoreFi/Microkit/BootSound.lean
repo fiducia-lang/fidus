@@ -204,18 +204,19 @@ theorem Boot.exists_init {prog : Program} {env : FnEnv} {gs₀ : GlobalState}
 /-- Deadlock freedom from well-formedness and the boot alone. -/
 theorem deadlock_freedom_boot {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
     (hwf : WellFormed prog) (hne : prog.pds.Nonempty)
-    (hboot : Boot prog env gs₀) (hreach : Reachable prog env gs₀ gs) :
-    (∃ α gs', GlobalTr prog env gs α gs') ∨
+    (hboot : Boot prog env gs₀) (hreach : Reachable MicroKit prog env gs₀ gs) :
+    (∃ α gs', GlobalTr MicroKit prog env gs α gs') ∨
     (∃ p ∈ prog.pds, ∃ c, WaitsOnEnv prog gs p c) := by
   obtain ⟨store, Γ₀, rfl⟩ := hboot.exists_init
   exact deadlock_freedom hwf hne hboot.invariants (dfInv_init prog store Γ₀)
-    (callInv_init prog store Γ₀) hreach
+    (settled_init prog store Γ₀) hreach
 
 /-- Determinism from well-formedness and the boot alone. -/
 theorem determinism_boot {prog : Program} {env : FnEnv} {gs₀ gs gs₁ gs₂ : GlobalState}
     {α : GlobalLabel} (hwf : WellFormed prog) (hboot : Boot prog env gs₀)
-    (hreach : Reachable prog env gs₀ gs)
-    (h₁ : GlobalTr prog env gs α gs₁) (h₂ : GlobalTr prog env gs α gs₂) : gs₁ = gs₂ := by
+    (hreach : Reachable MicroKit prog env gs₀ gs)
+    (h₁ : GlobalTr MicroKit prog env gs α gs₁) (h₂ : GlobalTr MicroKit prog env gs α gs₂) :
+    gs₁ = gs₂ := by
   obtain ⟨store, Γ₀, rfl⟩ := hboot.exists_init
   exact determinism_init hwf hreach h₁ h₂
 
