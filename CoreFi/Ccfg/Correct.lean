@@ -14,8 +14,9 @@ the head `⟨0, σ, γ⟩`. `IRel` relates a residual to the location it is loca
 at, exactly (`Located`, owning the location's edges — none at the exit), over
 the same store and view; `IRel.fwd` and `IRel.bwd` are the two clauses
 (`Located.fwd`, `Located.bwd`), and `invocation_isBisimulation` states them
-as a `Cslib.LTS.IsHomBisimulation` on the sum of the two systems labelled by
-event.
+as a `Cslib.LTS.IsBisimulation` between the llts and the graph's
+interpretation, each labelled by the event (`localEventLTS`,
+`Ccfg.eventLTS`).
 
 The re-invocation is not the graph's: MK-Restart is a rule of the global
 composition (`GlobalState.invocation`), where a PD in its event loop is
@@ -135,54 +136,27 @@ theorem IRel.bwd {body : Proc} {envF : FnEnv} {N : ChanId → ℕ} {s : LocalSta
 -- As a CSLib bisimulation
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The body's llts and its graph's interpretation side by side, labelled by
-    the event (`base`). -/
-def invocationLTS (body : Proc) (envF : FnEnv) (N : ChanId → ℕ) :
-    LTS (LocalState ⊕ CcfgState) PrimEvent where
-  Tr := fun a μ b =>
-    match a, b with
-    | .inl s, .inl s' => ∃ l, LocalTr envF N s l s' ∧ l.base = μ
-    | .inr c, .inr c' => ∃ l, Ccfg.Step body.toCcfg envF N c l c' ∧ l.base = μ
-    | _, _ => False
+/-- The llts, labelled by the event (`base`). -/
+def localEventLTS (envF : FnEnv) (N : ChanId → ℕ) : LTS LocalState PrimEvent where
+  Tr s μ s' := ∃ l, LocalTr envF N s l s' ∧ l.base = μ
 
-/-- `IRel` on the sum, in both directions. -/
-def irelSum (body : Proc) (N : ChanId → ℕ) :
-    (LocalState ⊕ CcfgState) → (LocalState ⊕ CcfgState) → Prop
-  | .inl s, .inr c => IRel body N s c
-  | .inr c, .inl s => IRel body N s c
-  | _, _ => False
+/-- A graph's interpretation, labelled by the event. -/
+def Ccfg.eventLTS (G : Ccfg) (envF : FnEnv) (N : ChanId → ℕ) : LTS CcfgState PrimEvent where
+  Tr c μ c' := ∃ l, Ccfg.Step G envF N c l c' ∧ l.base = μ
 
 /-- **The flattening is correct, per invocation.** `IRel` is a bisimulation
-    between a body's llts and its graph's interpretation, labels compared by
-    event. -/
+    between the llts and the interpretation of a body's graph, labels
+    compared by event. -/
 theorem invocation_isBisimulation (body : Proc) (envF : FnEnv) (N : ChanId → ℕ) :
-    LTS.IsHomBisimulation (invocationLTS body envF N) (irelSum body N) := by
-  intro a b hr μ
-  rcases a with s | c <;> rcases b with s' | c'
-  · exact hr.elim
-  · refine ⟨?_, ?_⟩
-    · rintro (s₁ | c₁) htr
-      · obtain ⟨l, hstep, rfl⟩ := htr
-        obtain ⟨c₂, l', hst, hb, hR⟩ := IRel.fwd hstep hr
-        exact ⟨.inr c₂, ⟨l', hst, hb⟩, hR⟩
-      · exact htr.elim
-    · rintro (s₁ | c₁) htr
-      · exact htr.elim
-      · obtain ⟨l', hst, rfl⟩ := htr
-        obtain ⟨s₂, l, hstep, hb, hR⟩ := IRel.bwd hst hr
-        exact ⟨.inl s₂, ⟨l, hstep, hb⟩, hR⟩
-  · refine ⟨?_, ?_⟩
-    · rintro (s₁ | c₁) htr
-      · exact htr.elim
-      · obtain ⟨l', hst, rfl⟩ := htr
-        obtain ⟨s₂, l, hstep, hb, hR⟩ := IRel.bwd hst hr
-        exact ⟨.inl s₂, ⟨l, hstep, hb⟩, hR⟩
-    · rintro (s₁ | c₁) htr
-      · obtain ⟨l, hstep, rfl⟩ := htr
-        obtain ⟨c₂, l', hst, hb, hR⟩ := IRel.fwd hstep hr
-        exact ⟨.inr c₂, ⟨l', hst, hb⟩, hR⟩
-      · exact htr.elim
-  · exact hr.elim
+    LTS.IsBisimulation (localEventLTS envF N) (body.toCcfg.eventLTS envF N) (IRel body N) := by
+  intro s c hr μ
+  refine ⟨?_, ?_⟩
+  · rintro s₁ ⟨l, hstep, rfl⟩
+    obtain ⟨c₂, l', hst, hb, hR⟩ := IRel.fwd hstep hr
+    exact ⟨c₂, ⟨l', hst, hb⟩, hR⟩
+  · rintro c₁ ⟨l', hst, rfl⟩
+    obtain ⟨s₂, l, hstep, hb, hR⟩ := IRel.bwd hst hr
+    exact ⟨s₂, ⟨l, hstep, hb⟩, hR⟩
 
 /-- A PD's body and its `notified` graph are bisimilar from a fresh
     invocation and the head. -/
@@ -190,10 +164,9 @@ theorem Orchestration.notifiedCcfg_correct (d : Orchestration) (envF : FnEnv) (N
     {σ : LocalStore} {γ : ChanView}
     (hwf : FlattenWf (fun c => γ.lookup c = none) d.notifiedBody)
     (hcap : ∀ c q, γ.lookup c = some q → q.length ≤ N c) :
-    LTS.IsHomBisimulation (invocationLTS d.notifiedBody envF N)
-        (irelSum d.notifiedBody N) ∧
-      irelSum d.notifiedBody N (.inl ⟨d.notifiedBody, σ, γ⟩)
-        (.inr ⟨d.notifiedCcfg.init, σ, γ⟩) :=
+    LTS.IsBisimulation (localEventLTS envF N) (d.notifiedCcfg.eventLTS envF N)
+        (IRel d.notifiedBody N) ∧
+      IRel d.notifiedBody N ⟨d.notifiedBody, σ, γ⟩ ⟨d.notifiedCcfg.init, σ, γ⟩ :=
   ⟨invocation_isBisimulation _ _ _, IRel.init hwf hcap⟩
 
 -- ───────────────────────────────────────────────────────────────────
@@ -312,10 +285,10 @@ theorem parked_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ gs : Gl
     (hinv₀ : Invariants prog prog.capacity gs₀) (hreach : Reachable prog envF gs₀ gs)
     (hd : prog.orchestrations.lookup p = some pd)
     (hparked : gs.proc p = .skip) :
-    LTS.IsHomBisimulation (invocationLTS pd.notifiedBody envF prog.capacity)
-        (irelSum pd.notifiedBody prog.capacity) ∧
-      irelSum pd.notifiedBody prog.capacity (.inl (gs.invocationState prog p))
-        (.inr ⟨pd.notifiedCcfg.init, gs.store p, gs.chan⟩) := by
+    LTS.IsBisimulation (localEventLTS envF prog.capacity)
+        (pd.notifiedCcfg.eventLTS envF prog.capacity) (IRel pd.notifiedBody prog.capacity) ∧
+      IRel pd.notifiedBody prog.capacity (gs.invocationState prog p)
+        ⟨pd.notifiedCcfg.init, gs.store p, gs.chan⟩ := by
   have hΓ : GammaBufWf prog prog.capacity gs.chan := (invariants_reachable hinv₀ hreach).gamWf
   have hinv : gs.invocationState prog p = ⟨pd.notifiedBody, gs.store p, gs.chan⟩ := by
     rw [GlobalState.invocationState, gs.invocation_of_skip hparked, bodyOf_eq hd]
@@ -328,10 +301,10 @@ theorem parked_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ gs : Gl
 theorem boot_invocation_correct {prog : Program} {envF : FnEnv} {gs₀ : GlobalState}
     {p : PDId} {pd : Orchestration} (hwf : WellFormed prog) (hboot : Boot prog envF gs₀)
     (hd : prog.orchestrations.lookup p = some pd) :
-    LTS.IsHomBisimulation (invocationLTS pd.notifiedBody envF prog.capacity)
-        (irelSum pd.notifiedBody prog.capacity) ∧
-      irelSum pd.notifiedBody prog.capacity (.inl (gs₀.invocationState prog p))
-        (.inr ⟨pd.notifiedCcfg.init, gs₀.store p, gs₀.chan⟩) := by
+    LTS.IsBisimulation (localEventLTS envF prog.capacity)
+        (pd.notifiedCcfg.eventLTS envF prog.capacity) (IRel pd.notifiedBody prog.capacity) ∧
+      IRel pd.notifiedBody prog.capacity (gs₀.invocationState prog p)
+        ⟨pd.notifiedCcfg.init, gs₀.store p, gs₀.chan⟩ := by
   obtain ⟨store, Γ₀, rfl⟩ := hboot.exists_init
   exact parked_invocation_correct hwf hboot.invariants ⟨[], .refl⟩ hd rfl
 
