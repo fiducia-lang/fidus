@@ -76,20 +76,9 @@ theorem park_deadlock_freedom (hwf : WellFormed prog) (hne : prog.pds.Nonempty)
         | false =>
           obtain ⟨m', hwake, -⟩ := inv.wake (env := env) hawake (fun hq => hq hcan)
           exact hstuck ⟨_, _, hwake⟩
-      -- A quiet PD waits on a receive with no message, or on a sync send.
-      rcases hinv.df.invocation_waits hwf hp (hinv.settled p) hq
-          (send_bound hinv.inv (hinv.df.invocation_sends hwf hp)) with ⟨c, hwc⟩ | ⟨c, hwc, hn⟩
-      · obtain ⟨ch, hch, hrecv⟩ :=
-          (hinv.df.invocation_mentionsBounded hwf hp).2 c (waitsOn_mentionsRecv _ c hwc)
-        by_cases hs : ch.sender ∈ prog.pds
-        · refine ⟨ch.sender, hs, c, ?_, ?_⟩
-          · simp only [Program.chans]
-            exact Finmap.mem_keys.mpr (Finmap.mem_iff.mpr ⟨_, hch⟩)
-          · simp only [hch]
-            exact Or.inl ⟨waitsOn_async hwf hp (hinv.settled p) hwc hch, hrecv.symm, trivial⟩
-        · exact absurd ⟨p, hp, c, hwc, ⟨ch, hch, hs⟩, fun v q' hlk =>
-            hq (canStep_of_waitsOn _ c hwc ⟨v, q', hlk⟩)⟩ henv
-      · exact dependsOn_of_waitsOnSend hwf hinv.inv (hinv.df.invocation_sends hwf hp) hwc hn
+      -- A quiet PD depends on another: no PD waits on the environment.
+      exact (quiet_dependsOn hwf hinv.inv hinv.df hp (hinv.settled p) hq).resolve_right
+        fun ⟨c, hc⟩ => henv ⟨p, hp, c, hc⟩
   obtain ⟨pstar, hpstar, hsink⟩ := dag_has_sink prog.pds hne hwf.wf2
   obtain ⟨q, hq, hdep⟩ := hedge pstar hpstar
   exact hsink q hq hdep

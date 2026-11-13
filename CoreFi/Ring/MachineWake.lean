@@ -59,15 +59,6 @@ private theorem parkInv_ileave (hwf : WellFormed prog) {m m' : Machine} {p : PDI
   ((ParkTr.ileave (prog := prog) (env := env) (m := m.toPark) hawake
     ⟨rfl, fun _ ⟨_, hq⟩ => by simp [Machine.toPark] at hq⟩ hstep).parkInv hwf h).of_eq hgs ha rfl
 
-/-- The receiver of an async channel is the PD that is its receiver. -/
-private theorem ringReceiver_eq {c : ChanId} {p q : PDId} (hr : prog.ringReceiver c p)
-    (hq : ∃ ch, prog.channels.lookup c = some ch ∧ ch.receiver = q) : p = q := by
-  obtain ⟨ch, hch, -, rfl⟩ := hr
-  obtain ⟨ch', hch', rfl⟩ := hq
-  rw [hch] at hch'
-  cases hch'
-  rfl
-
 -- ───────────────────────────────────────────────────────────────────
 -- The request
 -- ───────────────────────────────────────────────────────────────────
@@ -126,7 +117,7 @@ theorem MachineTr.winv (hwf : WellFormed prog) {m m' : Machine} {μ : ParkLabel}
     have hwait₀ := hstay hp' hq hq hwait
     by_cases hc : c = c₀
     · subst hc
-      obtain rfl := ringReceiver_eq hr (hw.park.receives hwf hwait₀)
+      obtain rfl := Program.ringReceiver.eq hr (hw.park.receives hwf hwait₀)
       cases hawake.symm.trans hq
     · simpa [Machine.setRing, hc] using hw.requested q hq c hwait₀
   | @send p c₀ r _ _ _ hstep hrpc hring _ =>
@@ -140,18 +131,17 @@ theorem MachineTr.winv (hwf : WellFormed prog) {m m' : Machine} {μ : ParkLabel}
     refine ⟨hminv, hw.park, hsig, fun q hq c hwait => ?_⟩
     by_cases hc : c = c₀
     · subst hc
-      obtain rfl := ringReceiver_eq hr (hw.park.receives hwf hwait)
+      obtain rfl := Program.ringReceiver.eq hr (hw.park.receives hwf hwait)
       cases hawake.symm.trans hq
     · simpa [Machine.setRing, hc] using hw.requested q hq c hwait
   | @park p hawake _ hskip hdrained =>
     have hring : ∀ c, ((m.parkPD prog p).rings c).ghost.requested = (m.rings c).ghost.requested :=
       fun c => by by_cases hcp : prog.ringReceiver c p <;> simp [Machine.parkPD, hcp]
-    refine ⟨hminv, ⟨hw.park.inv, hw.park.df, hw.park.settled, hw.park.undeclared,
-      fun q hq => ?_, hw.park.calls⟩, hsig, fun q hq c hwait => ?_⟩
+    refine ⟨hminv, hw.park.of_parked rfl (fun q hq => ?_) (fun _ _ h => h), hsig,
+      fun q hq c hwait => ?_⟩
     · by_cases hqp : q = p
-      · subst hqp
-        exact hskip
-      · exact hw.park.ended q (by simpa [Machine.toPark, Machine.parkPD, hqp] using hq)
+      · exact .inr (hqp ▸ hskip)
+      · exact .inl (by simpa [Machine.toPark, Machine.parkPD, hqp] using hq)
     · rw [hring]
       by_cases hqp : q = p
       · subst hqp
@@ -161,27 +151,26 @@ theorem MachineTr.winv (hwf : WellFormed prog) {m m' : Machine} {μ : ParkLabel}
     have hring : ∀ c, c ≠ c₀ →
         ((m.wakePD prog p c₀).rings c).ghost.requested = (m.rings c).ghost.requested :=
       fun c hc => by by_cases hcp : prog.ringReceiver c p <;> simp [Machine.wakePD, hc, hcp]
-    refine ⟨hminv, ⟨hw.park.inv, hw.park.df, hw.park.settled, hw.park.undeclared,
-      fun q hq => ?_, hw.park.calls⟩, hsig, fun q hq c hwait => ?_⟩
+    refine ⟨hminv, hw.park.of_parked rfl (fun q hq => .inl ?_) (fun _ _ h => h), hsig,
+      fun q hq c hwait => ?_⟩
     · have hqp : q ≠ p := by
         rintro rfl
         simp [Machine.toPark, Machine.wakePD] at hq
-      exact hw.park.ended q (by simpa [Machine.toPark, Machine.wakePD, hqp] using hq)
+      simpa [Machine.toPark, Machine.wakePD, hqp] using hq
     · have hqp : q ≠ p := by
         rintro rfl
         simp [Machine.wakePD] at hq
       have hc : c ≠ c₀ := by
         rintro rfl
-        exact hqp (ringReceiver_eq hr (hw.park.receives hwf hwait)).symm
+        exact hqp (Program.ringReceiver.eq hr (hw.park.receives hwf hwait)).symm
       rw [hring c hc]
       exact hw.requested q (by simpa [Machine.wakePD, hqp] using hq) c hwait
 
 /-- **Along a run of the machine** the invariant holds. -/
 theorem machine_run (hwf : WellFormed prog) {m₀ m : Machine} {μs : List ParkLabel}
-    (hrun : (machineLTS prog env).MTr m₀ μs m) (h₀ : WInv prog m₀) : WInv prog m := by
-  induction hrun with
-  | refl => exact h₀
-  | stepL htr _ ih => exact ih (MachineTr.winv hwf htr h₀)
+    (hrun : (machineLTS prog env).MTr m₀ μs m) (h₀ : WInv prog m₀) : WInv prog m :=
+  LTS.mtrInv_of_trInv (lts := machineLTS prog env) (p := WInv prog)
+    (fun _ _ _ htr h => MachineTr.winv hwf htr h) _ _ _ hrun h₀
 
 /-- **The invariant holds after the boot.** Every PD is parked, its request
     standing on every channel: no receive has run yet. -/
@@ -219,24 +208,15 @@ theorem WInv.owes {m : Machine} {p : PDId} {c : ChanId} (hw : WInv prog m)
 theorem WInv.no_lost_wakeup (hwf : WellFormed prog) {m : Machine} {p : PDId}
     (hw : WInv prog m) (hpark : m.awake p = false) (hcan : ¬ m.gs.quiet prog p) :
     ∃ c, prog.ringReceiver c p ∧ Owed (m.rings c) := by
-  have hskip : m.gs.proc p = .skip := hw.park.ended p hpark
-  by_cases hp : p ∈ prog.pds
-  · obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
-    obtain ⟨c, hwait, hv⟩ := value_of_skip hskip
-      (by rw [bodyOf_eq hpd]; exact hwf.recvHeadedBodies p pd hpd) hcan
-    obtain ⟨ch, hch, hrecv⟩ := hw.park.receives hwf hwait
-    have hkind : ch.kind = .async := by
-      obtain ⟨v, q, hq⟩ := hv
-      have hc := hw.minv.inv.gamWf.async_of_lookup hq
-      cases hk : ch.kind
-      · rfl
-      · exact absurd hc (Program.not_mem_asyncChans_of_sync hch hk)
-    exact ⟨c, ⟨ch, hch, hkind, hrecv⟩, hw.owes hpark hwait hv⟩
-  · exfalso
-    apply hcan
-    show ¬ canStep _ _ _ (m.gs.invocation prog p)
-    rw [GlobalState.invocation_of_skip hskip, bodyOf_undeclared hp]
-    exact id
+  obtain ⟨c, hwait, hv⟩ := value_of_skip_wf hwf (hw.park.ended p hpark) hcan
+  obtain ⟨ch, hch, hrecv⟩ := hw.park.receives hwf hwait
+  have hkind : ch.kind = .async := by
+    obtain ⟨v, q, hq⟩ := hv
+    have hc := hw.minv.inv.gamWf.async_of_lookup hq
+    cases hk : ch.kind
+    · rfl
+    · exact absurd hc (Program.not_mem_asyncChans_of_sync hch hk)
+  exact ⟨c, ⟨ch, hch, hkind, hrecv⟩, hw.owes hpark hwait hv⟩
 
 /-- A pending notification wakes its parked receiver, the configuration
     unchanged. -/

@@ -647,4 +647,30 @@ theorem skip_no_localTr {env : FnEnv} {N : ChanId → ℕ} {σ : LocalStore} {γ
     {l : LocalLabel} {s' : LocalState} (h : LocalTr env N ⟨.skip, σ, γ⟩ l s') : False := by
   cases h
 
+-- ───────────────────────────────────────────────────────────────────
+-- What a step does to the buffers
+-- ───────────────────────────────────────────────────────────────────
+
+/-- **What a local step does to the buffers, by its event**: a computation
+    event leaves them; a send on `c` appends its value where `c`'s buffer has
+    room and leaves them where it is full; a receive on `c` takes the first
+    value of `c`'s buffer. The one induction on the llts's rules that reads
+    the buffers: what `preservation`, the notifications and the ring say of
+    a step are its cases. -/
+theorem localTr_view {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
+    (h : LocalTr env N s l s') :
+    (∃ a, l.base = .comp a ∧ s'.view = s.view) ∨
+    (∃ c v q, l.base = .send c v ∧ s.view.lookup c = some q ∧
+      ((q.length < N c ∧ s'.view = s.view.insert c (q ++ [v])) ∨
+       (q.length = N c ∧ s'.view = s.view))) ∨
+    (∃ c v q', l.base = .recv c v ∧ s.view.lookup c = some (v :: q') ∧
+      s'.view = s.view.insert c q') := by
+  induction h with
+  | divStep | evtComp => exact .inl ⟨_, rfl, rfl⟩
+  | evtSend hq hlt => exact .inr (.inl ⟨_, _, _, rfl, hq, .inl ⟨hlt, rfl⟩⟩)
+  | evtLoss hq hfull => exact .inr (.inl ⟨_, _, _, rfl, hq, .inr ⟨hfull, rfl⟩⟩)
+  | evtRecv hq => exact .inr (.inr ⟨_, _, _, rfl, hq, rfl⟩)
+  | guardT _ _ ih => rw [gmerge_base]; exact ih
+  | extL _ ih | extR _ ih | seqStep _ ih | seqTerm _ _ ih | muUnfold _ ih => exact ih
+
 end CoreFi

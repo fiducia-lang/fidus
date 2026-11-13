@@ -114,19 +114,6 @@ inductive RecvOffer (env : FnEnv) (N : ChanId → ℕ) :
 -- §2  View preservation and Skip inversion
 -- ───────────────────────────────────────────────────────────────────
 
-/-- `RecvOffer` analogue of `SendOffer.view_eq`: the received value goes to
-    the store, never the view. -/
-theorem RecvOffer.view_eq {s : LocalState} {c : ChanId} {v : Val}
-    {s' : LocalState} (h : RecvOffer env N s c v s') : s'.view = s.view := by
-  induction h with
-  | here => rfl
-  | guardT _ _ ih => exact ih
-  | extL _ ih => exact ih
-  | extR _ ih => exact ih
-  | seqStep _ ih => exact ih
-  | seqTerm _ _ ih => exact ih
-  | muUnfold _ ih => exact ih
-
 /-- `Skip` makes no send offer (no constructor applies) — the offer analogue
     of `skip_no_localTr`, feeding the `UndeclaredSkip` routing argument. -/
 theorem skip_no_sendOffer {σ : LocalStore} {γ : ChanView} {c : ChanId}
@@ -223,6 +210,11 @@ theorem EvtOffer.view_eq {fire} {s s' : LocalState} (h : EvtOffer N fire s s') :
   | here => rfl
   | guardT _ _ ih | extL _ ih | extR _ ih | seqTerm _ _ ih | muUnfold _ ih => exact ih
   | seqStep _ ih => exact ih
+
+/-- A receive offer leaves the view: the received value goes to the store. -/
+theorem RecvOffer.view_eq {s : LocalState} {c : ChanId} {v : Val}
+    {s' : LocalState} (h : RecvOffer env N s c v s') : s'.view = s.view :=
+  h.toEvtOffer.view_eq
 
 /-- A receive is no computation event. -/
 theorem recvFire_not_comp {c : ChanId} {v : Val} :

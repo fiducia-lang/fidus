@@ -286,6 +286,14 @@ theorem recvHeadedBodies (hwf : WellFormed prog) :
     prog.allPDs fun pd => recvHeaded pd.notifiedBody :=
   fun p pd h => recvHeaded_of_recvAtHead _ (hwf.notifiedHeaded p pd h)
 
+/-- A PD's `notified` body is receive-headed, or `Skip`: an undeclared PD's. -/
+theorem bodyOf_cases (hwf : WellFormed prog) (p : PDId) :
+    recvHeaded (bodyOf prog p) ∨ bodyOf prog p = .skip := by
+  by_cases hp : p ∈ prog.pds
+  · obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hp
+    exact .inl (by rw [bodyOf_eq hpd]; exact hwf.recvHeadedBodies p pd hpd)
+  · exact .inr (bodyOf_undeclared hp)
+
 theorem notifiedClosed (hwf : WellFormed prog) : prog.allPDs fun pd => pd.notifiedBody.closed :=
   fun p pd h => (hwf.notifiedGrammatical p pd h).1
 

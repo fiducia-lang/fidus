@@ -68,28 +68,25 @@ theorem GammaBufWf.sync_of_lookup_none {prog : Program} {N : ChanId → ℕ}
 structure Invariants (prog : Program) (N : ChanId → ℕ) (gs : GlobalState) : Prop where
   gamWf : GammaBufWf prog N gs.chan
 
--- ── Finmap helpers ───────────────────────────────────────────────────
-
-private lemma qlen_insert_eq (Γ : ChanState) (c : ChanId) (q : List Val) :
-    ChanState.qlen (Γ.insert c q) c = q.length := by
-  simp [ChanState.qlen, Finmap.lookup_insert]
-
-private lemma qlen_insert_ne (Γ : ChanState) (c c' : ChanId) (q : List Val) (h : c' ≠ c) :
-    ChanState.qlen (Γ.insert c q) c' = Γ.qlen c' := by
-  simp [ChanState.qlen, Finmap.lookup_insert_of_ne _ h]
-
 -- ── Preservation lemmas (the two buffer updates; Loss leaves Γ as is) ─
 
-/-- Helper: domain (`isSome ↔ async`) is preserved by inserting at an async key. -/
-private lemma dom_insert
-    {prog : Program} {Γ : ChanState} {c : ChanId} {x : List Val}
-    (hdom : ∀ c', (Γ.lookup c').isSome ↔ c' ∈ prog.asyncChans)
-    (hasync : c ∈ prog.asyncChans) :
-    ∀ c', ((Γ.insert c x).lookup c').isSome ↔ c' ∈ prog.asyncChans := by
-  intro c'
-  by_cases hcc : c' = c
-  · subst hcc; rw [Finmap.lookup_insert]; simp [hasync]
-  · rw [Finmap.lookup_insert_of_ne _ hcc]; exact hdom c'
+/-- An async channel has a buffer, within its capacity. -/
+theorem GammaBufWf.buffer {prog : Program} {N : ChanId → ℕ} {Γ : ChanState} {c : ChanId}
+    (hwf : GammaBufWf prog N Γ) (hc : c ∈ prog.asyncChans) :
+    ∃ q, Γ.lookup c = some q ∧ q.length ≤ N c := by
+  obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp ((hwf.1 c).mpr hc)
+  exact ⟨q, hq, by simpa [ChanState.qlen, hq] using hwf.2 c hc⟩
+
+/-- A queue within capacity put at an async channel keeps the invariant: both
+    buffer updates at once. -/
+theorem GammaBufWf.insert {prog : Program} {N : ChanId → ℕ} {Γ : ChanState} {c : ChanId}
+    {q : List Val} (hwf : GammaBufWf prog N Γ) (hc : c ∈ prog.asyncChans) (hq : q.length ≤ N c) :
+    GammaBufWf prog N (Γ.insert c q) := by
+  refine ⟨fun c' => ?_, fun c' hc' => ?_⟩ <;> by_cases h : c' = c
+  · subst h; simp [hc]
+  · rw [Finmap.lookup_insert_of_ne _ h]; exact hwf.1 c'
+  · subst h; simpa [ChanState.qlen] using hq
+  · simpa [ChanState.qlen, Finmap.lookup_insert_of_ne _ h] using hwf.2 c' hc'
 
 /-- **Send**: inserting `q ++ [v]` when `c` has room preserves ΓBufWf. -/
 theorem gammaBufWf_send
@@ -97,31 +94,18 @@ theorem gammaBufWf_send
     (hwf    : GammaBufWf prog N Γ)
     (hlook  : Γ.lookup c = some q)
     (hroom  : q.length < N c) :
-    GammaBufWf prog N (Γ.insert c (q ++ [v])) := by
-  obtain ⟨hDom, hCap⟩ := hwf
-  have hasync : c ∈ prog.asyncChans := (hDom c).mp (by rw [hlook]; rfl)
-  refine ⟨dom_insert hDom hasync, ?_⟩
-  intro c' hc'
-  by_cases hcc : c' = c
-  · subst hcc; rw [qlen_insert_eq]
-    simp only [List.length_append, List.length_cons, List.length_nil]; omega
-  · rw [qlen_insert_ne _ _ _ _ hcc]; exact hCap c' hc'
+    GammaBufWf prog N (Γ.insert c (q ++ [v])) :=
+  hwf.insert (hwf.async_of_lookup hlook) (by simp; omega)
 
 /-- **Recv**: inserting the tail `q'` (after dequeuing the head) preserves ΓBufWf. -/
 theorem gammaBufWf_recv
     {prog : Program} {N : ChanId → ℕ} {Γ : ChanState} {c : ChanId} {v : Val} {q' : List Val}
     (hwf    : GammaBufWf prog N Γ)
     (hbuf   : Γ.lookup c = some (v :: q')) :
-    GammaBufWf prog N (Γ.insert c q') := by
-  obtain ⟨hDom, hCap⟩ := hwf
-  have hasync : c ∈ prog.asyncChans := (hDom c).mp (by rw [hbuf]; rfl)
-  refine ⟨dom_insert hDom hasync, ?_⟩
-  intro c' hc'
-  by_cases hcc : c' = c
-  · subst hcc; rw [qlen_insert_eq]
-    have hlen := hCap c' hasync
-    simp only [ChanState.qlen, hbuf, Option.getD_some, List.length_cons] at hlen
-    omega
-  · rw [qlen_insert_ne _ _ _ _ hcc]; exact hCap c' hc'
+    GammaBufWf prog N (Γ.insert c q') :=
+  hwf.insert (hwf.async_of_lookup hbuf) (by
+    have := hwf.2 c (hwf.async_of_lookup hbuf)
+    simp only [ChanState.qlen, hbuf, Option.getD_some, List.length_cons] at this
+    omega)
 
 end CoreFi

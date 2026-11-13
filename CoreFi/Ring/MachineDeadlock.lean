@@ -199,10 +199,9 @@ theorem dInv_boot {gs₀ : GlobalState} (hwf : WellFormed prog) (hboot : Boot pr
     fun _ _ _ h => absurd (by simp [Machine.boot, bootRing, ringAfter, Ends.init]) h⟩
 
 theorem machine_run_dInv (hwf : WellFormed prog) {m₀ m : Machine} {μs : List ParkLabel}
-    (hrun : (machineLTS prog env).MTr m₀ μs m) (h₀ : DInv prog env m₀) : DInv prog env m := by
-  induction hrun with
-  | refl => exact h₀
-  | stepL htr _ ih => exact ih (MachineTr.dInv hwf htr h₀)
+    (hrun : (machineLTS prog env).MTr m₀ μs m) (h₀ : DInv prog env m₀) : DInv prog env m :=
+  LTS.mtrInv_of_trInv (lts := machineLTS prog env) (p := DInv prog env)
+    (fun _ _ _ htr h => MachineTr.dInv hwf htr h) _ _ _ hrun h₀
 
 /-- **The machine with rings is deadlock-free, from the boot.** In every state
     the machine reaches from the boot, it can step, or some PD waits on a

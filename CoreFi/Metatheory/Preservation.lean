@@ -29,18 +29,10 @@ variable {env : FnEnv} {N : ChanId → ℕ}
 /-- A computation-labelled local step leaves the channel view unchanged. -/
 theorem localTr_comp_view {s l s'} (h : LocalTr env N s l s') :
     (∃ a, l.base = .comp a) → s'.view = s.view := by
-  induction h with
-  | divStep => intro _; rfl
-  | evtComp => intro _; rfl
-  | evtSend => intro hc; obtain ⟨a, ha⟩ := hc; simp [LocalLabel.base] at ha
-  | evtLoss => intro hc; obtain ⟨a, ha⟩ := hc; simp [LocalLabel.base] at ha
-  | evtRecv => intro hc; obtain ⟨a, ha⟩ := hc; simp [LocalLabel.base] at ha
-  | guardT _ _ ih => intro hc; exact ih (by rw [gmerge_base] at hc; exact hc)
-  | extL _ ih => intro hc; exact ih hc
-  | extR _ ih => intro hc; exact ih hc
-  | seqStep _ ih => intro hc; exact ih hc
-  | seqTerm _ _ ih => intro hc; exact ih hc
-  | muUnfold _ ih => intro hc; exact ih hc
+  rintro ⟨a, hl⟩
+  rcases localTr_view h with ⟨_, _, h⟩ | ⟨_, _, _, hl', _⟩ | ⟨_, _, _, hl', _⟩
+  · exact h
+  all_goals rw [hl] at hl'; cases hl'
 
 /-- The three ways a local step changes the channel view: unchanged (computation
     or loss), a bounded send-`insert`, or a recv-`insert` of the tail. -/
@@ -49,20 +41,31 @@ theorem localTr_view_cases {s l s'} (h : LocalTr env N s l s') :
     ∨ (∃ c v q, s.view.lookup c = some q ∧ q.length < N c ∧
         s'.view = s.view.insert c (q ++ [v]))
     ∨ (∃ c v q', s.view.lookup c = some (v :: q') ∧ s'.view = s.view.insert c q') := by
-  induction h with
-  | divStep => exact Or.inl rfl
-  | evtComp => exact Or.inl rfl
-  | @evtSend c e k σ γ q hq hlt => exact Or.inr (Or.inl ⟨c, e.eval σ γ, q, hq, hlt, rfl⟩)
-  | evtLoss => exact Or.inl rfl
-  | @evtRecv c x k σ γ v q' hq => exact Or.inr (Or.inr ⟨c, v, q', hq, rfl⟩)
-  | guardT _ _ ih => exact ih
-  | extL _ ih => exact ih
-  | extR _ ih => exact ih
-  | seqStep _ ih => exact ih
-  | seqTerm _ _ ih => exact ih
-  | muUnfold _ ih => exact ih
+  rcases localTr_view h with ⟨_, _, h⟩ | ⟨c, v, q, _, hq, ⟨hlt, h⟩ | ⟨_, h⟩⟩ | ⟨c, v, q', _, hq, h⟩
+  · exact .inl h
+  · exact .inr (.inl ⟨c, v, q, hq, hlt, h⟩)
+  · exact .inl h
+  · exact .inr (.inr ⟨c, v, q', hq, h⟩)
 
 -- ── Preservation over the direct composition ─────────────────────────
+
+/-- The local half of `preservation`: a local step changes the view by at
+    most one bounded send or one receive, so it keeps the buffer invariant. -/
+theorem localTr_gammaBufWf {prog : Program} {env : FnEnv} {s : LocalState} {l : LocalLabel}
+    {s' : LocalState} (h : LocalTr env prog.capacity s l s')
+    (hΓ : GammaBufWf prog prog.capacity s.view) : GammaBufWf prog prog.capacity s'.view := by
+  rcases localTr_view_cases h with heq | ⟨c, v, q, hlk, hroom, hins⟩ | ⟨c, v, q', hlk, hins⟩
+  · rw [heq]; exact hΓ
+  · rw [hins]; exact gammaBufWf_send hΓ hlk hroom
+  · rw [hins]; exact gammaBufWf_recv hΓ hlk
+
+/-- So does a run of the llts. -/
+theorem mtr_gammaBufWf {prog : Program} {env : FnEnv} {s s' : LocalState}
+    {μs : List LocalLabel} (h : (localLTS env prog.capacity).MTr s μs s')
+    (hΓ : GammaBufWf prog prog.capacity s.view) : GammaBufWf prog prog.capacity s'.view :=
+  LTS.mtrInv_of_trInv (lts := localLTS env prog.capacity)
+    (p := fun s => GammaBufWf prog prog.capacity s.view)
+    (fun _ _ _ htr h => localTr_gammaBufWf htr h) _ _ _ h hΓ
 
 /-- **thm:preservation**: `GammaBufWf` is preserved by every step of the glts
     on MicroKit. `Ileave` writes back the result view of the step, which
@@ -76,13 +79,7 @@ theorem preservation {prog : Program} {env : FnEnv} {gs gs' : GlobalState} {α :
   | @ileave p l sp' gs h =>
       refine ⟨?_⟩
       show GammaBufWf prog prog.capacity sp'.view
-      have hview : (gs.runState MicroKit prog p).view = gs.chan := rfl
-      rcases localTr_view_cases h with heq | ⟨c, v, q, hlk, hroom, hins⟩ | ⟨c, v, q', hlk, hins⟩
-      · rw [heq, hview]; exact hinv.gamWf
-      · rw [hview] at hlk hins
-        rw [hins]; exact gammaBufWf_send hinv.gamWf hlk hroom
-      · rw [hview] at hlk hins
-        rw [hins]; exact gammaBufWf_recv hinv.gamWf hlk
+      exact localTr_gammaBufWf h hinv.gamWf
   | @gSync c ch v ss' sr' gs hch hkind hΓ hne hready hs hr =>
       refine ⟨?_⟩
       show GammaBufWf prog prog.capacity sr'.view
@@ -93,11 +90,7 @@ theorem preservation {prog : Program} {env : FnEnv} {gs gs' : GlobalState} {α :
 theorem invariants_reachable {prog : Program} {env : FnEnv} {gs₀ gs : GlobalState}
     (hinv₀  : Invariants prog prog.capacity gs₀)
     (hreach : Reachable MicroKit prog env gs₀ gs) :
-    Invariants prog prog.capacity gs := by
-  obtain ⟨μs, hsteps⟩ := hreach
-  revert hinv₀
-  induction hsteps with
-  | refl => exact id
-  | stepL hstep _ ih => exact fun h => ih (preservation h hstep)
+    Invariants prog prog.capacity gs :=
+  Reachable.invariant (fun _ _ _ h hi => preservation hi h) hreach hinv₀
 
 end CoreFi

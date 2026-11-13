@@ -67,8 +67,7 @@ private theorem sendOffer_keep {m m' : Machine} {c : ChanId} {p : PDId} {v : Val
     ∃ l sp', l.base = .send c v ∧
       LocalTr env prog.capacity (m'.gs.invocationState prog p) l sp' := by
   obtain ⟨l, sp', hl, hlt⟩ := h
-  obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp ((hinv'.gamWf.1 c).mpr hc)
-  have hle : q.length ≤ prog.capacity c := by simpa [ChanState.qlen, hq] using hinv'.gamWf.2 c hc
+  obtain ⟨q, hq, hle⟩ := hinv'.gamWf.buffer hc
   obtain ⟨l', s'', hlt', hl'⟩ := localTr_send_view hlt hl hq hle
   exact ⟨l', s'', hl', by rw [invocationState_eq hproc hstore]; exact hlt'⟩
 
