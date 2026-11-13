@@ -278,8 +278,7 @@ theorem Located.silent_terminated_via {G : Ccfg} {N : ChanId → ℕ} {σ : Loca
     intro hwf hcap e he hevt hg hs hX
     obtain ⟨hpg, ht, hs'⟩ := ih hwf.guard_body hcap e he hevt hg hs hX
     obtain ⟨hg', hb⟩ := (guardHolds_pendGuard g b).mp hpg
-    refine ⟨hg', ?_, hs'⟩
-    rw [terminated]; exact ⟨hb, ht⟩
+    exact ⟨hg', ⟨hb, ht⟩, hs'⟩
   | @extChoice _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ hL ih₁ ih₂ =>
     intro hwf hcap e he hevt hg hs hX
     -- The choice has terminated through the branch the silent path leaves by.
@@ -295,24 +294,20 @@ theorem Located.silent_terminated_via {G : Ccfg} {N : ChanId → ℕ} {σ : Loca
     obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left hcap e he hevt hg hs (fun h => hX ((hL _).mpr (Or.inl h)))
     obtain ⟨-, ht₂, hs₂⟩ := h₂.silent_terminated_of hown hwf.choices.2
       (ih₂ (hwf.seq_right ht₁) hcap) hs₁ (fun h => hX ((hL _).mpr (Or.inr h)))
-    refine ⟨hg', ?_, hs₂⟩
-    rw [terminated]; exact ⟨ht₁, ht₂⟩
+    exact ⟨hg', ⟨ht₁, ht₂⟩, hs₂⟩
   | @seq_skipL _ ρ₁ ρ₂ _ _ _ _ _ hsk _ ih₂ =>
     intro hwf hcap e he hevt hg hs hX
     obtain ⟨hg', ht₂, hs₂⟩ := ih₂ (hwf.seq_right_skip hsk) hcap e he hevt hg hs hX
-    refine ⟨hg', ?_, hs₂⟩
-    rw [terminated]; exact ⟨Proc.isSkip_terminated _ hsk, ht₂⟩
+    exact ⟨hg', ⟨Proc.isSkip_terminated _ hsk, ht₂⟩, hs₂⟩
   | @seq_skipR _ ρ₁ ρ₂ _ _ _ _ _ hsk _ ih₁ =>
     intro hwf hcap e he hevt hg hs hX
     obtain ⟨hg', ht₁, hs₁⟩ := ih₁ hwf.seq_left hcap e he hevt hg hs hX
-    refine ⟨hg', ?_, hs₁⟩
-    rw [terminated]; exact ⟨ht₁, Proc.isSkip_terminated _ hsk⟩
+    exact ⟨hg', ⟨ht₁, Proc.isSkip_terminated _ hsk⟩, hs₁⟩
   | seq_rvar => intro hwf; exact hwf.recG.2.elim (fun h => h.elim) (fun h => absurd rfl (h.2 _))
   | @mu _ y ρ _ _ _ _ _ _ ih =>
     intro hwf hcap e he hevt hg hs hX
     obtain ⟨-, ht, hs'⟩ := ih hwf.mu_body hcap e he hevt hg hs hX
-    refine ⟨trivial, ?_, hs'⟩
-    rw [terminated]; exact ht
+    exact ⟨trivial, ht, hs'⟩
 
 /-- **A silent path out of a located term goes through its exit.** -/
 theorem Located.silent_terminated {G : Ccfg} {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}

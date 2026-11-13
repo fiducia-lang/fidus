@@ -157,32 +157,19 @@ def substProc (x : Var) (ρ_sub : Proc) : Proc → Proc
 -- ── Substitution is the identity on closed terms ────────────────────
 
 /-- Substitution for a variable outside the allowed set is the identity. -/
-theorem substProc_id_of_closedIn {x : Var} {A : Proc} :
-    ∀ (ρ : Proc) (P : Var → Prop), ρ.closedIn P → ¬ P x → substProc x A ρ = ρ
-  | .skip, _, _, _ | .div, _, _, _ => rfl
-  | .rvar y, P, hc, hnx => by
-      have hxy : ¬ (x == y) := by
-        intro h
-        have hxy' : x = y := by simpa [beq_iff_eq] using h
-        exact hnx (hxy' ▸ hc)
-      simp [substProc, hxy]
-  | .seq ρ₁ ρ₂, P, hc, hnx => by
-      simp [substProc, substProc_id_of_closedIn ρ₁ P hc.1 hnx,
-        substProc_id_of_closedIn ρ₂ P hc.2 hnx]
-  | .evtPfx e k, P, hc, hnx => by
-      simp [substProc, substProc_id_of_closedIn k P hc hnx]
-  | .guard b ρ, P, hc, hnx => by
-      simp [substProc, substProc_id_of_closedIn ρ P hc hnx]
-  | .extChoice ρ₁ ρ₂, P, hc, hnx => by
-      simp [substProc, substProc_id_of_closedIn ρ₁ P hc.1 hnx,
-        substProc_id_of_closedIn ρ₂ P hc.2 hnx]
-  | .mu y ρ, P, hc, hnx => by
-      by_cases hxy : x == y
+theorem substProc_id_of_closedIn {x : Var} {A : Proc} (ρ : Proc) (P : Var → Prop)
+    (hc : ρ.closedIn P) (hnx : ¬ P x) : substProc x A ρ = ρ := by
+  induction ρ generalizing P with
+  | skip | div => rfl
+  | rvar y =>
+      have : x ≠ y := fun h => hnx (h ▸ hc)
+      simp [substProc, this]
+  | seq _ _ ih₁ ih₂ | extChoice _ _ ih₁ ih₂ => simp [substProc, ih₁ P hc.1 hnx, ih₂ P hc.2 hnx]
+  | evtPfx _ _ ih | guard _ _ ih => simp [substProc, ih P hc hnx]
+  | mu y ρ ih =>
+      by_cases hxy : x = y
       · simp [substProc, hxy]
-      · have : substProc x A ρ = ρ :=
-          substProc_id_of_closedIn ρ (fun z => P z ∨ z = y) hc
-            (fun h => h.elim hnx (fun h' => hxy (by simpa [beq_iff_eq] using h')))
-        simp [substProc, hxy, this]
+      · simp [substProc, hxy, ih _ hc (fun h => h.elim hnx hxy)]
 
 /-- Substitution is the identity on closed terms. -/
 theorem substProc_closed_id {x : Var} {A : Proc} {ρ : Proc} (hc : ρ.closed) :
@@ -210,25 +197,6 @@ def Proc.musClosed : Proc → Prop
 -- §5.3.5  Enabledness and termination (by structural descent)
 -- ───────────────────────────────────────────────────────────────────
 
-mutual
-
-/-- `canStep N σ γ ρ`: ρ has an enabled transition in `(σ, γ)`.
-    Computed by structural descent on the term; the `mu` case descends into
-    the body without
-    unfolding, sound for guarded recursion (`recGuarded`); see
-    `canStep_of_localTr` and `localTr_of_canStep`. -/
-def canStep (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Prop
-  | .skip     => False
-  | .div      => True
-  | .rvar _   => False
-  | .evtPfx (.comp _ _) _ => True
-  | .evtPfx (.send c _) _ => ∃ q, γ.lookup c = some q ∧ q.length ≤ N c
-  | .evtPfx (.recv c _) _ => ∃ v q', γ.lookup c = some (v :: q')
-  | .guard b ρ => b.eval σ γ = true ∧ canStep N σ γ ρ
-  | .extChoice ρ₁ ρ₂ => canStep N σ γ ρ₁ ∨ canStep N σ γ ρ₂
-  | .seq ρ₁ ρ₂ => canStep N σ γ ρ₁ ∨ (terminated N σ γ ρ₁ ∧ canStep N σ γ ρ₂)
-  | .mu _ ρ => canStep N σ γ ρ
-
 /-- `terminated N σ γ ρ`: ρ has *successfully finished* in `(σ, γ)`. It
     depends on the state: `[b] Skip` is terminated when `b` holds, and a
     choice when one of its branches is. -/
@@ -242,7 +210,21 @@ def terminated (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc →
   | .seq ρ₁ ρ₂ => terminated N σ γ ρ₁ ∧ terminated N σ γ ρ₂
   | .mu _ ρ => terminated N σ γ ρ
 
-end
+/-- `canStep N σ γ ρ`: ρ has an enabled transition in `(σ, γ)`.
+    Computed by structural descent on the term; the `mu` case descends into
+    the body without unfolding, sound for guarded recursion (`recGuarded`); see
+    `canStep_of_localTr` and `localTr_of_canStep`. -/
+def canStep (N : ChanId → ℕ) (σ : LocalStore) (γ : ChanView) : Proc → Prop
+  | .skip     => False
+  | .div      => True
+  | .rvar _   => False
+  | .evtPfx (.comp _ _) _ => True
+  | .evtPfx (.send c _) _ => ∃ q, γ.lookup c = some q ∧ q.length ≤ N c
+  | .evtPfx (.recv c _) _ => ∃ v q', γ.lookup c = some (v :: q')
+  | .guard b ρ => b.eval σ γ = true ∧ canStep N σ γ ρ
+  | .extChoice ρ₁ ρ₂ => canStep N σ γ ρ₁ ∨ canStep N σ γ ρ₂
+  | .seq ρ₁ ρ₂ => canStep N σ γ ρ₁ ∨ (terminated N σ γ ρ₁ ∧ canStep N σ γ ρ₂)
+  | .mu _ ρ => canStep N σ γ ρ
 
 /-- **A term that acts is never terminated**, in any store and buffers. -/
 theorem Proc.acts.not_terminated {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView} :
@@ -404,88 +386,42 @@ theorem recGuarded_subst {x : Var} {ρsub : Proc} :
         rw [substProc, ite_eq_right hbeq]
         exact ih hg
 
-/-- Under `recGuarded`, substituting a recursion variable does not change
-    `canStep`/`terminated`: both predicates only ever inspect the *shallow*
-    structure of a term (they stop at the first event prefix and never
-    unfold `mu`), and guardedness guarantees no bare `rvar` is reachable at
-    that shallow level. Proved together since `seq`'s `canStep` case reads
-    `terminated` of its left component. -/
-theorem canStep_terminated_subst {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
-    {x : Var} {ρsub : Proc} :
-    ∀ ρ : Proc, ρ.recGuarded →
-      canStep N σ γ (substProc x ρsub ρ) = canStep N σ γ ρ ∧
-      terminated N σ γ (substProc x ρsub ρ) = terminated N σ γ ρ := by
-  intro ρ
-  induction ρ with
-  | skip => intro _; exact ⟨rfl, rfl⟩
-  | div => intro _; exact ⟨rfl, rfl⟩
-  | rvar y => intro hg; exact absurd hg (by simp [Proc.recGuarded])
-  | evtPfx e k _ =>
-      intro _
-      cases e <;> exact ⟨rfl, rfl⟩
-  | guard b ρ' ih =>
-      intro hg
-      obtain ⟨hc, ht⟩ := ih hg
-      constructor
-      · show (_ ∧ canStep N σ γ (substProc x ρsub ρ')) = (_ ∧ canStep N σ γ ρ')
-        rw [hc]
-      · show (_ ∧ terminated N σ γ (substProc x ρsub ρ')) = (_ ∧ terminated N σ γ ρ')
-        rw [ht]
-  | seq ρ1 ρ2 ih1 ih2 =>
-      intro hg
-      obtain ⟨hc1, ht1⟩ := ih1 hg.1
-      rcases hg.2 with hg2 | ⟨hact, -⟩
-      swap
-      · -- The left side never finishes: the right side is never read.
-        have h1 : ¬ terminated N σ γ ρ1 := hact.not_terminated
-        refine ⟨?_, ?_⟩
-        · show (canStep N σ γ (substProc x ρsub ρ1) ∨
-              (terminated N σ γ (substProc x ρsub ρ1) ∧ canStep N σ γ (substProc x ρsub ρ2)))
-            = (canStep N σ γ ρ1 ∨ (terminated N σ γ ρ1 ∧ canStep N σ γ ρ2))
-          rw [hc1, ht1]
-          simp [h1]
-        · show (terminated N σ γ (substProc x ρsub ρ1) ∧ terminated N σ γ (substProc x ρsub ρ2))
-            = (terminated N σ γ ρ1 ∧ terminated N σ γ ρ2)
-          rw [ht1]
-          simp [h1]
-      obtain ⟨hc2, ht2⟩ := ih2 hg2
-      refine ⟨?_, ?_⟩
-      · show (canStep N σ γ (substProc x ρsub ρ1) ∨
-            (terminated N σ γ (substProc x ρsub ρ1) ∧ canStep N σ γ (substProc x ρsub ρ2)))
-          = (canStep N σ γ ρ1 ∨ (terminated N σ γ ρ1 ∧ canStep N σ γ ρ2))
-        rw [hc1, ht1, hc2]
-      · show (terminated N σ γ (substProc x ρsub ρ1) ∧ terminated N σ γ (substProc x ρsub ρ2))
-          = (terminated N σ γ ρ1 ∧ terminated N σ γ ρ2)
-        rw [ht1, ht2]
-  | extChoice ρ1 ρ2 ih1 ih2 =>
-      intro hg
-      obtain ⟨hc1, ht1⟩ := ih1 hg.1
-      obtain ⟨hc2, ht2⟩ := ih2 hg.2
-      refine ⟨?_, ?_⟩
-      · show (canStep N σ γ (substProc x ρsub ρ1) ∨ canStep N σ γ (substProc x ρsub ρ2))
-          = (canStep N σ γ ρ1 ∨ canStep N σ γ ρ2)
-        rw [hc1, hc2]
-      · show (terminated N σ γ (substProc x ρsub ρ1) ∨ terminated N σ γ (substProc x ρsub ρ2))
-          = (terminated N σ γ ρ1 ∨ terminated N σ γ ρ2)
-        rw [ht1, ht2]
-  | mu y ρ' ih =>
-      intro hg
-      by_cases hxy : x = y
-      · subst hxy; simp [substProc]
-      · have hbeq : ¬ (x == y) := by simpa [beq_iff_eq] using hxy
-        obtain ⟨hc, ht⟩ := ih hg
-        simp only [substProc, ite_eq_right hbeq]
-        exact ⟨hc, ht⟩
-
-theorem canStep_subst {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
-    {x : Var} {ρsub ρ : Proc} (hg : ρ.recGuarded) :
-    canStep N σ γ (substProc x ρsub ρ) = canStep N σ γ ρ :=
-  (canStep_terminated_subst ρ hg).1
-
+/-- Under `recGuarded`, substitution does not change `terminated`. -/
 theorem terminated_subst {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
     {x : Var} {ρsub ρ : Proc} (hg : ρ.recGuarded) :
-    terminated N σ γ (substProc x ρsub ρ) = terminated N σ γ ρ :=
-  (canStep_terminated_subst ρ hg).2
+    terminated N σ γ (substProc x ρsub ρ) = terminated N σ γ ρ := by
+  induction ρ with
+  | skip | div | evtPfx => rfl
+  | rvar => exact hg.elim
+  | guard b ρ ih => simp only [substProc, terminated, ih hg]
+  | extChoice ρ₁ ρ₂ ih₁ ih₂ => simp only [substProc, terminated, ih₁ hg.1, ih₂ hg.2]
+  | seq ρ₁ ρ₂ ih₁ ih₂ =>
+      rcases hg.2 with hg₂ | ⟨hact, -⟩
+      · simp only [substProc, terminated, ih₁ hg.1, ih₂ hg₂]
+      · simp [substProc, terminated, ih₁ hg.1, hact.not_terminated]
+  | mu y ρ ih =>
+      simp only [substProc]; split
+      · rfl
+      · exact ih hg
+
+/-- Under `recGuarded`, substitution does not change `canStep`. -/
+theorem canStep_subst {N : ChanId → ℕ} {σ : LocalStore} {γ : ChanView}
+    {x : Var} {ρsub ρ : Proc} (hg : ρ.recGuarded) :
+    canStep N σ γ (substProc x ρsub ρ) = canStep N σ γ ρ := by
+  induction ρ with
+  | skip | div => rfl
+  | rvar => exact hg.elim
+  | evtPfx e k => cases e <;> rfl
+  | guard b ρ ih => simp only [substProc, canStep, ih hg]
+  | extChoice ρ₁ ρ₂ ih₁ ih₂ => simp only [substProc, canStep, ih₁ hg.1, ih₂ hg.2]
+  | seq ρ₁ ρ₂ ih₁ ih₂ =>
+      rcases hg.2 with hg₂ | ⟨hact, -⟩
+      · simp only [substProc, canStep, ih₁ hg.1, ih₂ hg₂, terminated_subst hg.1]
+      · simp [substProc, canStep, ih₁ hg.1, terminated_subst hg.1, hact.not_terminated]
+  | mu y ρ ih =>
+      simp only [substProc]; split
+      · rfl
+      · exact ih hg
 
 /-- **Agreement, existence direction**: an actual local step from `ρ` witnesses
     `canStep`. (The converse, enabledness yields a step, is

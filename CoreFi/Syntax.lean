@@ -432,32 +432,15 @@ theorem Proc.closedIn_mono {P Q : Var → Prop} (hPQ : ∀ z, P z → Q z)
 /-- `closedUnder x ρ` is equivalent to `closedIn (· = x) ρ`. -/
 theorem Proc.closedUnder_iff_closedIn (x : Var) (ρ : Proc) :
     ρ.closedUnder x ↔ ρ.closedIn (· = x) := by
-  induction ρ with
-  | skip | div | rvar _ => simp [closedUnder, closedIn]
-  | seq _ _ ih₁ ih₂ => simp [closedUnder, closedIn, ih₁, ih₂]
-  | evtPfx _ _ ih => simp [closedUnder, closedIn, ih]
-  | guard _ _ ih => simp [closedUnder, closedIn, ih]
-  | extChoice _ _ ih₁ ih₂ => simp [closedUnder, closedIn, ih₁, ih₂]
-  | mu _ _ _ => simp [closedUnder, closedIn]
+  induction ρ <;> simp_all [Proc.closedUnder, Proc.closedIn]
 
 /-- `closed` is equivalent to `closedIn (fun _ => False)`. -/
 theorem Proc.closed_iff_closedIn (ρ : Proc) :
     ρ.closed ↔ ρ.closedIn (fun _ => False) := by
   induction ρ with
-  | skip | div | rvar _ => simp [closed, closedIn]
-  | seq _ _ ih₁ ih₂ => simp [closed, closedIn, ih₁, ih₂]
-  | evtPfx _ _ ih => simp [closed, closedIn, ih]
-  | guard _ _ ih => simp [closed, closedIn, ih]
-  | extChoice _ _ ih₁ ih₂ => simp [closed, closedIn, ih₁, ih₂]
   | mu y _ _ =>
-    simp only [closed, closedIn]
-    constructor
-    · intro h
-      exact Proc.closedIn_mono (fun z hz => Or.inr hz) _
-        ((Proc.closedUnder_iff_closedIn _ _).mp h)
-    · intro h
-      exact (Proc.closedUnder_iff_closedIn _ _).mpr
-        (Proc.closedIn_mono (fun z hz => hz.elim (fun h => absurd h id) id) _ h)
+    simp only [Proc.closed, Proc.closedIn, Proc.closedUnder_iff_closedIn, false_or]
+  | _ => simp_all [Proc.closed, Proc.closedIn]
 
 -- ───────────────────────────────────────────────────────────────────
 -- Event mentions

@@ -12,8 +12,8 @@ instance. Guards and structure emit no edge of their own: a guard pends
 variable is a back-edge to its loop head, and a prefix or `;` joins a
 skip-like continuation or operand (`Proc.isSkip`). Silent edges, with no event, arise only for a `Skip`, a
 variable or a guarded loop entry; under `Proc.eventful` each carries a guard
-(`Proc.flatten_silent_guarded`). The equation lemmas restate one case of the
-function each, with its side conditions as hypotheses.
+(`Proc.flatten_silent_guarded`). Proofs about the flattening go by functional
+induction on it (`fun_induction Proc.flatten`), one case per equation.
 
 `Proc.toCcfg` is the graph of one invocation; MicroKit's entry points as
 graphs, and the system they make, are in `Microkit/Graphs.lean`.
@@ -160,103 +160,6 @@ def Proc.flatten (env : LoopEnv) : Proc → ℕ → ℕ → Option BExpr → ℕ
           (⟨ℓᵢ, g, none, n⟩ :: r.1, r.2)
 
 -- ───────────────────────────────────────────────────────────────────
--- Equations of the flattening for the generic cases
--- ───────────────────────────────────────────────────────────────────
-
-namespace Proc
-
-/-- `evt → k` for a skip-like continuation: the event edge goes to the exit. -/
-theorem flatten_evtPfx_skip (env : LoopEnv) {e : Evt} {k : Proc} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
-    {n : ℕ} (hs : k.isSkip = true) :
-    (Proc.evtPfx e k).flatten env ℓᵢ ℓₒ g n = ([⟨ℓᵢ, g, some e, ℓₒ⟩], n) := by
-  simp [flatten, hs]
-
-/-- `evt → X` for a bound variable: the event edge goes to the loop head. -/
-theorem flatten_evtPfx_rvar (env : LoopEnv) {e : Evt} {y : Var} {ℓᵢ ℓₒ ℓ_h : ℕ} {g : Option BExpr}
-    {n : ℕ} (hy : env y = some ℓ_h) :
-    (Proc.evtPfx e (.rvar y)).flatten env ℓᵢ ℓₒ g n = ([⟨ℓᵢ, g, some e, ℓ_h⟩], n) := by
-  simp [flatten, isSkip, hy]
-
-theorem flatten_evtPfx_rvar_none (env : LoopEnv) {e : Evt} {y : Var} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
-    {n : ℕ} (hy : env y = none) :
-    (Proc.evtPfx e (.rvar y)).flatten env ℓᵢ ℓₒ g n = ([⟨ℓᵢ, g, some e, n⟩], n + 1) := by
-  simp [flatten, isSkip, hy]
-
-/-- `evt → k` for a continuation that is neither skip-like nor a variable. -/
-theorem flatten_evtPfx_gen (env : LoopEnv) {e : Evt} {k : Proc} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
-    {n : ℕ} (hs : k.isSkip = false) (hr : ∀ y, k ≠ .rvar y) :
-    (Proc.evtPfx e k).flatten env ℓᵢ ℓₒ g n =
-      (⟨ℓᵢ, g, some e, n⟩ :: (k.flatten env n ℓₒ none (n + 1)).1,
-        (k.flatten env n ℓₒ none (n + 1)).2) := by
-  cases k <;> first | exact absurd rfl (hr _) | (simp [isSkip] at hs; done) | simp [flatten, hs]
-
-/-- The four shapes of `evt → k`, in the order the flattening tests them. -/
-theorem evtPfx_cases (env : LoopEnv) (k : Proc) :
-    k.isSkip = true ∨
-    (k.isSkip = false ∧ ∃ y ℓ_h, k = .rvar y ∧ env y = some ℓ_h) ∨
-    (k.isSkip = false ∧ ∃ y, k = .rvar y ∧ env y = none) ∨
-    (k.isSkip = false ∧ ∀ y, k ≠ .rvar y) := by
-  by_cases hs : k.isSkip = true
-  · exact Or.inl hs
-  rw [Bool.not_eq_true] at hs
-  by_cases hr : ∃ y, k = .rvar y
-  · obtain ⟨y, rfl⟩ := hr
-    cases hy : env y with
-    | some ℓ_h => exact Or.inr (Or.inl ⟨hs, y, ℓ_h, rfl, hy⟩)
-    | none => exact Or.inr (Or.inr (Or.inl ⟨hs, y, rfl, hy⟩))
-  · exact Or.inr (Or.inr (Or.inr ⟨hs, fun y h => hr ⟨y, h⟩⟩))
-
-/-- The five shapes of `P ; Q`, in the order the flattening tests them. -/
-theorem seq_cases (env : LoopEnv) (ρ₁ ρ₂ : Proc) :
-    ρ₁.isSkip = true ∨ (ρ₁.isSkip = false ∧ ρ₂.isSkip = true) ∨
-    (ρ₁.isSkip = false ∧ ρ₂.isSkip = false ∧ ∃ y ℓ_h, ρ₂ = .rvar y ∧ env y = some ℓ_h) ∨
-    (ρ₁.isSkip = false ∧ ρ₂.isSkip = false ∧ ∃ y, ρ₂ = .rvar y ∧ env y = none) ∨
-    (ρ₁.isSkip = false ∧ ρ₂.isSkip = false ∧ ∀ y, ρ₂ ≠ .rvar y) := by
-  by_cases hs₁ : ρ₁.isSkip = true
-  · exact Or.inl hs₁
-  rw [Bool.not_eq_true] at hs₁
-  by_cases hs₂ : ρ₂.isSkip = true
-  · exact Or.inr (Or.inl ⟨hs₁, hs₂⟩)
-  rw [Bool.not_eq_true] at hs₂
-  by_cases hr : ∃ y, ρ₂ = .rvar y
-  · obtain ⟨y, rfl⟩ := hr
-    cases hy : env y with
-    | some ℓ_h => exact Or.inr (Or.inr (Or.inl ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩))
-    | none => exact Or.inr (Or.inr (Or.inr (Or.inl ⟨hs₁, hs₂, y, rfl, hy⟩)))
-  · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨hs₁, hs₂, fun y h => hr ⟨y, h⟩⟩)))
-
-theorem flatten_seq_skipL (env : LoopEnv) {ρ₁ ρ₂ : Proc} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {n : ℕ}
-    (hs : ρ₁.isSkip = true) :
-    (Proc.seq ρ₁ ρ₂).flatten env ℓᵢ ℓₒ g n = ρ₂.flatten env ℓᵢ ℓₒ g n := by
-  simp [flatten, hs]
-
-theorem flatten_seq_skipR (env : LoopEnv) {ρ₁ ρ₂ : Proc} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {n : ℕ}
-    (hs₁ : ρ₁.isSkip = false) (hs₂ : ρ₂.isSkip = true) :
-    (Proc.seq ρ₁ ρ₂).flatten env ℓᵢ ℓₒ g n = ρ₁.flatten env ℓᵢ ℓₒ g n := by
-  simp [flatten, hs₁, hs₂]
-
-theorem flatten_seq_rvar (env : LoopEnv) {ρ₁ : Proc} {y : Var} {ℓᵢ ℓₒ ℓ_h : ℕ} {g : Option BExpr}
-    {n : ℕ} (hs₁ : ρ₁.isSkip = false) (hy : env y = some ℓ_h) :
-    (Proc.seq ρ₁ (.rvar y)).flatten env ℓᵢ ℓₒ g n = ρ₁.flatten env ℓᵢ ℓ_h g n := by
-  simp [flatten, Proc.isSkip, hs₁, hy]
-
-theorem flatten_seq_rvar_none (env : LoopEnv) {ρ₁ : Proc} {y : Var} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr}
-    {n : ℕ} (hs₁ : ρ₁.isSkip = false) (hy : env y = none) :
-    (Proc.seq ρ₁ (.rvar y)).flatten env ℓᵢ ℓₒ g n = ρ₁.flatten env ℓᵢ n g (n + 1) := by
-  simp [flatten, Proc.isSkip, hs₁, hy]
-
-/-- `P ; Q` with neither operand skip-like and `Q` not a variable. -/
-theorem flatten_seq_gen (env : LoopEnv) {ρ₁ ρ₂ : Proc} {ℓᵢ ℓₒ : ℕ} {g : Option BExpr} {n : ℕ}
-    (hs₁ : ρ₁.isSkip = false) (hs₂ : ρ₂.isSkip = false) (hr : ∀ y, ρ₂ ≠ .rvar y) :
-    (Proc.seq ρ₁ ρ₂).flatten env ℓᵢ ℓₒ g n =
-      ((ρ₁.flatten env ℓᵢ n g (n + 1)).1 ++
-          (ρ₂.flatten env n ℓₒ none (ρ₁.flatten env ℓᵢ n g (n + 1)).2).1,
-        (ρ₂.flatten env n ℓₒ none (ρ₁.flatten env ℓᵢ n g (n + 1)).2).2) := by
-  cases ρ₂ <;> first | exact absurd rfl (hr _) | simp [flatten, hs₁, hs₂]
-
-end Proc
-
--- ───────────────────────────────────────────────────────────────────
 -- Silent edges carry a guard
 -- ───────────────────────────────────────────────────────────────────
 
@@ -279,76 +182,46 @@ def Proc.eventful : Bool → Proc → Prop
 
 /-- **Every silent edge carries a guard**: a `Skip` under a guard (what fic
     desugars a `default Skip` to), or the entry of a guarded loop. -/
-theorem Proc.flatten_silent_guarded (env : LoopEnv) :
-    ∀ (ρ : Proc) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ), ρ.eventful g.isSome →
-      ∀ e ∈ (ρ.flatten env ℓᵢ ℓₒ g n).1, e.evt = none → e.guard ≠ none
-  | .skip, ℓᵢ, ℓₒ, g, n, hevt, e, he, _ => by
-      simp only [flatten, List.mem_singleton] at he; subst he
-      cases g <;> simp_all [eventful]
-  | .rvar y, ℓᵢ, ℓₒ, g, n, hevt, e, he, _ => by
-      simp only [flatten] at he
-      split at he
-      · simp only [List.mem_singleton] at he; subst he
-        cases g <;> simp_all [eventful]
-      · simp at he
-  | .div, ℓᵢ, ℓₒ, g, n, _, e, he, hevt => by
-      simp only [flatten, List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> simp at hevt
-  | .evtPfx evt k, ℓᵢ, ℓₒ, g, n, hevt, e, he, hnone => by
-      rcases Proc.evtPfx_cases env k with hs | ⟨hs, y, ℓ_h, rfl, hy⟩ | ⟨hs, y, rfl, hy⟩ | ⟨hs, hr⟩
-      · rw [Proc.flatten_evtPfx_skip env hs] at he
-        simp only [List.mem_singleton] at he; subst he; simp at hnone
-      · rw [Proc.flatten_evtPfx_rvar env hy] at he
-        simp only [List.mem_singleton] at he; subst he; simp at hnone
-      · rw [Proc.flatten_evtPfx_rvar_none env hy] at he
-        simp only [List.mem_singleton] at he; subst he; simp at hnone
-      · have hk : k.eventful false := by
-          rcases hevt with h | ⟨y, h⟩ | hk
-          · rw [hs] at h; cases h
-          · exact absurd h (hr y)
-          · exact hk
-        rw [Proc.flatten_evtPfx_gen env hs hr] at he
-        simp only [List.mem_cons] at he
-        rcases he with rfl | he
-        · simp at hnone
-        · exact Proc.flatten_silent_guarded env k n ℓₒ none (n + 1) hk e he hnone
-  | .guard b ρ, ℓᵢ, ℓₒ, g, n, hevt, e, he, hnone =>
-      Proc.flatten_silent_guarded env ρ ℓᵢ ℓₒ (pendGuard g b) n (by cases g <;> exact hevt) e he hnone
-  | .extChoice ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n, hevt, e, he, hnone => by
-      simp only [flatten, List.mem_append] at he
-      rcases he with he | he
-      · exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ ℓₒ g n hevt.1 e he hnone
-      · exact Proc.flatten_silent_guarded env ρ₂ ℓᵢ ℓₒ g _ hevt.2 e he hnone
-  | .seq ρ₁ ρ₂, ℓᵢ, ℓₒ, g, n, hevt, e, he, hnone => by
-      rcases Proc.seq_cases env ρ₁ ρ₂ with hs₁ | ⟨hs₁, hs₂⟩ | ⟨hs₁, hs₂, y, ℓ_h, rfl, hy⟩
-        | ⟨hs₁, hs₂, y, rfl, hy⟩ | ⟨hs₁, hs₂, hr⟩
-      · rw [Proc.flatten_seq_skipL env hs₁] at he
-        simp only [eventful, hs₁, ite_true] at hevt
-        exact Proc.flatten_silent_guarded env ρ₂ ℓᵢ ℓₒ g n hevt e he hnone
-      · rw [Proc.flatten_seq_skipR env hs₁ hs₂] at he
-        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, ite_false, ite_true] at hevt
-        exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ ℓₒ g n hevt e he hnone
-      · rw [Proc.flatten_seq_rvar env hs₁ hy] at he
-        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, ite_false] at hevt
-        exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ ℓ_h g n hevt.1 e he hnone
-      · rw [Proc.flatten_seq_rvar_none env hs₁ hy] at he
-        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, ite_false] at hevt
-        exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ n g (n + 1) hevt.1 e he hnone
-      · rw [Proc.flatten_seq_gen env hs₁ hs₂ hr] at he
-        simp only [eventful, hs₁, hs₂, Bool.false_eq_true, ite_false] at hevt
-        simp only [List.mem_append] at he
-        rcases he with he | he
-        · exact Proc.flatten_silent_guarded env ρ₁ ℓᵢ n g (n + 1) hevt.1 e he hnone
-        · exact Proc.flatten_silent_guarded env ρ₂ n ℓₒ none _
-            (hevt.2.resolve_left (fun ⟨y, h⟩ => hr y h)) e he hnone
-  | .mu y ρ, ℓᵢ, ℓₒ, g, n, hevt, e, he, hnone => by
-      cases g with
-      | none => exact Proc.flatten_silent_guarded _ ρ ℓᵢ ℓₒ none n hevt e he hnone
-      | some g =>
-        simp only [flatten, List.mem_cons] at he
-        rcases he with rfl | he
-        · simp
-        · exact Proc.flatten_silent_guarded _ ρ n ℓₒ none (n + 1) hevt e he hnone
+theorem Proc.flatten_silent_guarded (env : LoopEnv) (ρ : Proc) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ) :
+    ρ.eventful g.isSome → ∀ e ∈ (ρ.flatten env ℓᵢ ℓₒ g n).1, e.evt = none → e.guard ≠ none := by
+  fun_induction Proc.flatten env ρ ℓᵢ ℓₒ g n
+  all_goals
+    try simp +zetaDelta only at *
+    intro hevt e he hnone
+    try simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at he
+  case case1 | case3 => subst he; intro hg; simp_all [eventful]
+  case case2 => rcases he with rfl | rfl <;> simp at hnone
+  case case8 =>
+    rename_i hs hr ih
+    rcases he with rfl | he
+    · simp at hnone
+    · exact ih ((hevt.resolve_left hs).resolve_left fun ⟨y, h⟩ => hr y h) e he hnone
+  case case9 => rename_i g _ ih; exact ih (by cases g <;> exact hevt) e he hnone
+  case case10 => rename_i ih₁ ih₂; exact he.elim (ih₁ hevt.1 e · hnone) (ih₂ hevt.2 e · hnone)
+  case case11 => rename_i hs₁ ih; simp only [eventful, hs₁, ite_true] at hevt; exact ih hevt e he hnone
+  case case12 =>
+    rename_i hs₁ hs₂ ih
+    simp only [eventful, hs₁, hs₂, ite_true] at hevt
+    exact ih hevt e he hnone
+  case case13 =>
+    rename_i hs₁ _ _ _ _ ih
+    simp [eventful, hs₁, Proc.isSkip] at hevt
+    exact ih hevt e he hnone
+  case case14 =>
+    rename_i hs₁ _ _ _ ih
+    simp [eventful, hs₁, Proc.isSkip] at hevt
+    exact ih hevt e he hnone
+  case case15 =>
+    rename_i hs₁ hs₂ _ hr ih₁ ih₂
+    simp only [eventful, hs₁, hs₂] at hevt
+    exact he.elim (ih₁ hevt.1 e · hnone) (ih₂ (hevt.2.resolve_left fun ⟨y, h⟩ => hr y h) e · hnone)
+  case case16 => rename_i ih; exact ih hevt e he hnone
+  case case17 =>
+    rename_i ih
+    rcases he with rfl | he
+    · simp
+    · exact ih hevt e he hnone
+  all_goals (subst he; simp at hnone)
 
 -- ───────────────────────────────────────────────────────────────────
 -- The graph of one invocation

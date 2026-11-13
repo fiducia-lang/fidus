@@ -278,10 +278,8 @@ theorem global_det {prog : Program} {env : FnEnv} {gs gs₁ gs₂ : GlobalState}
     (h₁ : GlobalTr MicroKit prog env gs α gs₁) (h₂ : GlobalTr MicroKit prog env gs α gs₂) :
     gs₁ = gs₂ := by
   cases α with
-  | comp q a => exact global_det_ileave (by simp) hwf hdf hdet hus h₁ h₂
-  | send c v => exact global_det_ileave (by simp) hwf hdf hdet hus h₁ h₂
-  | recv c v => exact global_det_ileave (by simp) hwf hdf hdet hus h₁ h₂
   | sync c v => exact global_det_sync hwf hdf hdet hus h₁ h₂
+  | _ => exact global_det_ileave (by simp) hwf hdf hdet hus h₁ h₂
 
 /-- **thm:determinism.** In a well-formed system, every reachable configuration
     of the glts on MicroKit has at most one `α`-successor for every label

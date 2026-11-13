@@ -216,19 +216,25 @@ theorem SysRel.pre {gs : GlobalState} {gg : GraphState} (h : SysRel prog gs gg) 
     PreSys prog gs gg :=
   ⟨h.store, h.chan, fun p => (h.pds p).imp id (fun ⟨e, ℓ, hm, _, hR⟩ => ⟨e, ℓ, hm, hR⟩)⟩
 
+/-- A fresh run of an entry point is related to the head of its graph. -/
+theorem SysRel.head (hwf : WellFormed prog) {gs : GlobalState} {gg : GraphState}
+    (h : SysRel prog gs gg) (p : PDId) (e : EntryPoint) :
+    IRel (entryBody prog p e) prog.capacity ⟨entryBody prog p e, gs.store p, gs.chan⟩
+      ⟨0, gs.store p, gs.chan⟩ :=
+  IRel.init (flattenWf_entryBody hwf p e) (hcap_of_gammaBufWf h.inv.gamWf)
+
 /-- What PD `p` runs, on both sides: the invocation and the graph's state. -/
 theorem SysRel.runState (hwf : WellFormed prog) {gs : GlobalState} {gg : GraphState}
     (h : SysRel prog gs gg) (p : PDId) :
     IRel (entryBody prog p (gg.entry p)) prog.capacity (gs.runState MicroKit prog p)
       (gg.cstate p) := by
-  have hcap := hcap_of_gammaBufWf h.inv.gamWf
   rcases h.pds p with ⟨hs, hi⟩ | ⟨e, ℓ, hm, hne, hR⟩
   · have he : gg.entry p = .notified := by simp [GraphState.entry, hi]
     have hc : gg.cstate p = ⟨0, gs.store p, gs.chan⟩ := by
       simp [GraphState.cstate, GraphState.loc, hi, h.store, h.chan]
     rw [he, hc, GlobalState.runState_microkit, GlobalState.invocationState,
       GlobalState.invocation_of_skip hs]
-    exact IRel.init (flattenWf_entryBody hwf p .notified) hcap
+    exact h.head hwf p .notified
   · have he : gg.entry p = e := by simp [GraphState.entry, hm]
     have hc : gg.cstate p = ⟨ℓ, gs.store p, gs.chan⟩ := by
       simp [GraphState.cstate, GraphState.loc, hm, h.store, h.chan]
@@ -291,8 +297,7 @@ theorem PreSys.settle {gs : GlobalState} {gg : GraphState} (h : PreSys prog gs g
 theorem SysRel.ready_iff (hwf : WellFormed prog) {gs : GlobalState} {gg : GraphState}
     (h : SysRel prog gs gg) (r : PDId) : gs.ready prog r ↔ gg.ready prog env r := by
   have hR : IRel (bodyOf prog r) prog.capacity ⟨bodyOf prog r, gs.store r, gs.chan⟩
-      ⟨0, gs.store r, gs.chan⟩ :=
-    IRel.init (flattenWf_entryBody hwf r .notified) (hcap_of_gammaBufWf h.inv.gamWf)
+      ⟨0, gs.store r, gs.chan⟩ := h.head hwf r .notified
   have hcan := hR.canStep_iff env
   have hmode : gs.proc r = .skip ↔ gg.mode r = .idle := by
     rcases h.pds r with ⟨hs, hi⟩ | ⟨e, ℓ, hm, hne, -⟩
@@ -315,16 +320,10 @@ theorem SysRel.fwd (hwf : WellFormed prog) {gs gs' : GlobalState} {gg : GraphSta
   | @ileave p l sp' _ hloc =>
     obtain ⟨c', l', hst, hb, hR'⟩ := (h.runState hwf p).fwd hloc
     refine ⟨_, (liftLabel_congr hb) ▸ GraphTr.ileave hst, ?_⟩
-    have hΓ : GammaBufWf prog prog.capacity sp'.view := by
-      simpa [GlobalState.settle, GlobalState.setLocalFrom] using hinv'.gamWf
-    exact (h.pre.update hR' hΓ).settle hinv'
+    exact (h.pre.update hR' hinv'.gamWf).settle hinv'
   | @gSync c ch v ss' sr' _ hch hkind hΓ hne hready hs hr =>
     obtain ⟨cs', hofs, hRs⟩ := (h.runState hwf ch.sender).fwd_offer hs.toEvtOffer
-    have hRr₀ : IRel (protectedOf prog ch.receiver) prog.capacity
-        ⟨protectedOf prog ch.receiver, gs.store ch.receiver, gs.chan⟩
-        ⟨0, gs.store ch.receiver, gs.chan⟩ :=
-      IRel.init (flattenWf_entryBody hwf ch.receiver .ppcall) (hcap_of_gammaBufWf h.inv.gamWf)
-    obtain ⟨cr', hofr, hRr⟩ := hRr₀.fwd_offer hr.toEvtOffer
+    obtain ⟨cr', hofr, hRr⟩ := (h.head hwf ch.receiver .ppcall).fwd_offer hr.toEvtOffer
     have hvs : ss'.view = gs.chan := hs.toEvtOffer.view_eq
     have hvr : sr'.view = gs.chan := hr.toEvtOffer.view_eq
     refine ⟨_, GraphTr.gSync hch hkind (h.chan ▸ hΓ) hne ((h.ready_iff hwf _).mp hready) hofs
@@ -345,16 +344,10 @@ theorem SysRel.bwd (hwf : WellFormed prog) {gs : GlobalState} {gg gg' : GraphSta
         (HandlerLoop.settle (π := MicroKit) prog (gs.setLocalFrom p sp')) := .ileave hloc
     refine ⟨_, (liftLabel_congr hb) ▸ htr', ?_⟩
     have hinv' := preservation h.inv htr'
-    have hΓ : GammaBufWf prog prog.capacity sp'.view := by
-      simpa [GlobalState.settle, GlobalState.setLocalFrom] using hinv'.gamWf
-    exact (h.pre.update hR' hΓ).settle hinv'
+    exact (h.pre.update hR' hinv'.gamWf).settle hinv'
   | @gSync c ch v cs' cr' _ hch hkind hΓ hne hready hs hr =>
     obtain ⟨ss', hoffs, hRs⟩ := (h.runState hwf ch.sender).bwd_offer sendFire_not_comp hs
-    have hRr₀ : IRel (protectedOf prog ch.receiver) prog.capacity
-        ⟨protectedOf prog ch.receiver, gs.store ch.receiver, gs.chan⟩
-        ⟨0, gs.store ch.receiver, gs.chan⟩ :=
-      IRel.init (flattenWf_entryBody hwf ch.receiver .ppcall) (hcap_of_gammaBufWf h.inv.gamWf)
-    obtain ⟨sr', hoffr, hRr⟩ := hRr₀.bwd_offer recvFire_not_comp
+    obtain ⟨sr', hoffr, hRr⟩ := (h.head hwf ch.receiver .ppcall).bwd_offer recvFire_not_comp
       (by rw [h.store, h.chan]; exact hr)
     have htr' : GlobalTr MicroKit prog env gs (.sync c v)
         (HandlerLoop.settle (π := MicroKit) prog
