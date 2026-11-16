@@ -93,6 +93,9 @@ inductive PrimEvent : Type where
     one spelling, which the head function and the Ccfg edge reuse. -/
 abbrev hangName : Var := "hang"
 
+/-- The `hang` event of Ω, with an empty block. -/
+def hangEvt : Evt := .comp hangName []
+
 /-- The paper's label set Λ^p = Σ^p ∪ { [b]ℓ }: plain or guard-annotated events.
     The guard is an execution-time constraint, not a distinct observable
     the global composition lifts `[b]ℓ` as `ℓ` (`liftLabel`, `Glts.lean`). -/

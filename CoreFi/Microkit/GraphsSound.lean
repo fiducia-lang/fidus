@@ -324,8 +324,8 @@ theorem SysRel.bwd (hwf : WellFormed prog) {gs : GlobalState} {gg gg' : GraphSta
     have hinv' := preservation h.inv htr'
     exact (h.pre.update hR').settle hinv'
   | @gSync c ch v cs' cr' _ hch hkind hΓ hne hready hs hr =>
-    obtain ⟨ss', hoffs, hRs⟩ := (h.runState hwf ch.sender).bwd_offer sendFire_not_comp hs
-    obtain ⟨sr', hoffr, hRr⟩ := (IRel.head hwf gs ch.receiver .ppcall).bwd_offer recvFire_not_comp
+    obtain ⟨ss', hoffs, hRs⟩ := (h.runState hwf ch.sender).bwd_offer hs
+    obtain ⟨sr', hoffr, hRr⟩ := (IRel.head hwf gs ch.receiver .ppcall).bwd_offer
       (by rw [h.store, h.chan]; exact hr)
     have htr' : GlobalTr MicroKit prog env gs (.sync c v)
         (HandlerLoop.settle (π := MicroKit) prog

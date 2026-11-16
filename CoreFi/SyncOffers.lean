@@ -134,6 +134,10 @@ inductive EvtOffer (N : ChanId → ℕ) (fire : Evt → LocalStore → ChanView 
     LocalState → LocalState → Prop where
   | here {evt : Evt} {k : Proc} {σ σ' : LocalStore} {γ : ChanView} (hf : fire evt σ γ σ') :
       EvtOffer N fire ⟨.evtPfx evt k, σ, γ⟩ ⟨k, σ', γ⟩
+  /-- Ω offers its `hang` event and stays. A send or a receive is no
+      computation event, so Ω offers neither. -/
+  | div {σ σ' : LocalStore} {γ : ChanView} (hf : fire hangEvt σ γ σ') :
+      EvtOffer N fire ⟨.div, σ, γ⟩ ⟨.div, σ', γ⟩
   | guardT {b : BExpr} {ρ : Proc} {σ : LocalStore} {γ : ChanView} {s'}
       (hb : b.eval σ γ = true) (h : EvtOffer N fire ⟨ρ, σ, γ⟩ s') :
       EvtOffer N fire ⟨.guard b ρ, σ, γ⟩ s'
@@ -159,6 +163,16 @@ def sendFire (c : ChanId) (v : Val) : Evt → LocalStore → ChanView → LocalS
 def recvFire (c : ChanId) (v : Val) : Evt → LocalStore → ChanView → LocalStore → Prop :=
   fun evt σ _ σ' => ∃ x, evt = .recv c x ∧ σ' = storeUpdate σ x v
 
+/-- A receive is no computation event. -/
+theorem recvFire_not_comp {c : ChanId} {v : Val} :
+    ∀ a blk σ γ σ', ¬ recvFire c v (.comp a blk) σ γ σ' := by
+  rintro _ _ _ _ _ ⟨_, h, -⟩; cases h
+
+/-- A send is no computation event. -/
+theorem sendFire_not_comp {c : ChanId} {v : Val} :
+    ∀ a blk σ γ σ', ¬ sendFire c v (.comp a blk) σ γ σ' := by
+  rintro _ _ _ _ _ ⟨_, h, -⟩; cases h
+
 theorem SendOffer.toEvtOffer {s s' : LocalState} {c : ChanId} {v : Val}
     (h : SendOffer env N s c v s') : EvtOffer N (sendFire c v) s s' := by
   induction h with
@@ -174,6 +188,7 @@ theorem EvtOffer.toSendOffer {s s' : LocalState} {c : ChanId} {v : Val}
     (h : EvtOffer N (sendFire c v) s s') : SendOffer env N s c v s' := by
   induction h with
   | here hf => obtain ⟨ex, rfl, rfl, rfl⟩ := hf; exact .here
+  | div hf => exact (sendFire_not_comp _ _ _ _ _ hf).elim
   | guardT hb _ ih => exact .guardT hb ih
   | extL _ ih => exact .extL ih
   | extR _ ih => exact .extR ih
@@ -196,6 +211,7 @@ theorem EvtOffer.toRecvOffer {s s' : LocalState} {c : ChanId} {v : Val}
     (h : EvtOffer N (recvFire c v) s s') : RecvOffer env N s c v s' := by
   induction h with
   | here hf => obtain ⟨x, rfl, rfl⟩ := hf; exact .here
+  | div hf => exact (recvFire_not_comp _ _ _ _ _ hf).elim
   | guardT hb _ ih => exact .guardT hb ih
   | extL _ ih => exact .extL ih
   | extR _ ih => exact .extR ih
@@ -207,7 +223,7 @@ theorem EvtOffer.toRecvOffer {s s' : LocalState} {c : ChanId} {v : Val}
 theorem EvtOffer.view_eq {fire} {s s' : LocalState} (h : EvtOffer N fire s s') :
     s'.view = s.view := by
   induction h with
-  | here => rfl
+  | here | div => rfl
   | guardT _ _ ih | extL _ ih | extR _ ih | seqTerm _ _ ih | muUnfold _ ih => exact ih
   | seqStep _ ih => exact ih
 
@@ -215,15 +231,5 @@ theorem EvtOffer.view_eq {fire} {s s' : LocalState} (h : EvtOffer N fire s s') :
 theorem RecvOffer.view_eq {s : LocalState} {c : ChanId} {v : Val}
     {s' : LocalState} (h : RecvOffer env N s c v s') : s'.view = s.view :=
   h.toEvtOffer.view_eq
-
-/-- A receive is no computation event. -/
-theorem recvFire_not_comp {c : ChanId} {v : Val} :
-    ∀ a blk σ γ σ', ¬ recvFire c v (.comp a blk) σ γ σ' := by
-  rintro _ _ _ _ _ ⟨_, h, -⟩; cases h
-
-/-- A send is no computation event. -/
-theorem sendFire_not_comp {c : ChanId} {v : Val} :
-    ∀ a blk σ γ σ', ¬ sendFire c v (.comp a blk) σ γ σ' := by
-  rintro _ _ _ _ _ ⟨_, h, -⟩; cases h
 
 end CoreFi

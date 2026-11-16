@@ -20,10 +20,8 @@ variable {N : ChanId → ℕ} {fire : Evt → LocalStore → ChanView → LocalS
 /-- **Offers, backward, by the first edge.** An offer of the graph through an
     edge of a located term is the term's own offer, to the same store and
     view, with its residual located at the target; or the term has
-    terminated, its guard holds, and the offer is one from its exit. `fire`
-    offers no computation event, so `Ω`'s edge offers nothing. -/
-theorem Located.bwd_offer {G : Ccfg} {σ σ' : LocalStore} {γ γ' : ChanView} {ℓ' : ℕ}
-    (hfire : ∀ a blk σ γ σ', ¬ fire (.comp a blk) σ γ σ') :
+    terminated, its guard holds, and the offer is one from its exit. -/
+theorem Located.bwd_offer {G : Ccfg} {σ σ' : LocalStore} {γ γ' : ChanView} {ℓ' : ℕ} :
     ∀ {env ρ ℓᵢ ℓₒ g E L}, Located G env ρ ℓᵢ ℓₒ g E L →
       (G.Owns ℓᵢ E ∨ ρ.leads ∨ g ≠ none) →
       OpenWf ρ →
@@ -40,14 +38,15 @@ theorem Located.bwd_offer {G : Ccfg} {σ σ' : LocalStore} {γ γ' : ChanView} {
     | eps hevt hg hnext => exact ⟨hg, Or.inr ⟨trivial, hnext⟩⟩
     | here hevt => simp at hevt
   | skip_here _ => intro _ _ e he; simp at he
-  | div _ _ _ _ _ _ =>
+  | @div _ ℓᵢ ℓₒ g ℓ_h L hne hne' he hl hown hL =>
     intro _ _ e he hst
     simp only [List.mem_singleton] at he; subst he
     cases hst with
-    | here hevt _ hf =>
-      simp only [hangEvt, Option.some.injEq] at hevt
-      subst hevt
-      exact (hfire _ _ _ _ _ hf).elim
+    | here hevt hg hf =>
+      obtain rfl : hangEvt = _ := Option.some.inj hevt
+      refine ⟨hg, Or.inl ⟨.div, .div hf, Or.inl
+        ⟨_, fun ℓ => ℓ = ℓ_h, .div hne' hne' hl hl hown (fun _ => by simp), ?_, Or.inl ⟨hown, rfl⟩⟩⟩⟩
+      rintro ℓ rfl; exact (hL _).mpr (Or.inr rfl)
     | eps hevt => simp at hevt
   | rvar => intro _ hwf; exact (show False from hwf.recG).elim
   | @evtPfx_skip _ _ k _ _ _ _ hs hne he hL =>

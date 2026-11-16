@@ -31,6 +31,14 @@ theorem Located.fwd_offer {G : Ccfg} {s s' : LocalState} (hoff : EvtOffer N fire
         Located G env s'.proc ℓ' ℓₒ none E' L' ∧ (∀ ℓ, L' ℓ → L ℓ) ∧
         ((G.Owns ℓ' E' ∧ L' ℓ') ∨ (ℓ' = ℓₒ ∧ s'.proc.isSkip = true ∧ E' = [])) := by
   induction hoff with
+  | div hf =>
+    intro env ℓᵢ ℓₒ g E L hloc hexact hwf hg
+    obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, hex⟩ := hloc.to_head hg
+    cases hH with
+    | div hne hne' he hl hown hL =>
+      refine ⟨_, _, fun ℓ => ℓ = _, (Ccfg.EvtOffer.here he rfl hg' hf).of_silent hsil,
+        .div hne' hne' hl hl hown (fun _ => by simp), ?_, Or.inl ⟨hown, rfl⟩⟩
+      intro ℓ hℓ; simp only at hℓ; subst hℓ; exact hLs _ ((hL _).mpr (Or.inr rfl))
   | here hf =>
     intro env ℓᵢ ℓₒ g E L hloc _ hwf hg
     obtain ⟨ℓs, g', Es, Ls, hsil, hg', hH, hLs, -⟩ := hloc.to_head hg

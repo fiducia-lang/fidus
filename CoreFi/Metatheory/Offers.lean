@@ -145,6 +145,7 @@ theorem EvtOffer.residual {s s' : LocalState} (h : EvtOffer N fire s s') :
     Proc.Residual s.proc s'.proc := by
   induction h with
   | here _ => exact .pfx
+  | div _ => exact .div
   | guardT _ _ ih => exact .guard ih
   | extL _ ih => exact .extL ih
   | extR _ ih => exact .extR ih
@@ -161,6 +162,7 @@ theorem EvtOffer.subst_exact {x : Var} {A : Proc} :
   intro s s' h
   induction h with
   | here hf => intros; exact .here hf
+  | div hf => intros; exact .div hf
   | guardT hb _ ih => intro hr hg hm; exact .guardT hb (ih hr hg hm)
   | extL _ ih => intro hr hg hm; exact .extL (ih hr.1 hg.1 hm.1)
   | extR _ ih => intro hr hg hm; exact .extR (ih hr.2 hg.2 hm.2)
@@ -208,6 +210,7 @@ theorem EvtOffer.waitsOn {c : ChanId} {v : Val} {s s' : LocalState}
     (h : EvtOffer N (recvFire c v) s s') : s.proc.recGuarded → waitsOn N s.store s.view s.proc c := by
   induction h with
   | here hf => intro _; obtain ⟨x, rfl, -⟩ := hf; exact rfl
+  | div hf => exact (recvFire_not_comp _ _ _ _ _ hf).elim
   | guardT hb _ ih => intro hr; exact ⟨hb, ih hr⟩
   | extL _ ih => intro hr; exact Or.inl (ih hr.1)
   | extR _ ih => intro hr; exact Or.inr (ih hr.2)
