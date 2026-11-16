@@ -234,8 +234,6 @@ inductive Proc : Type where
 structure Orchestration where
   pd          : PDId
   priority    : Priority
-  /-- Named process definitions (for recursive unrolling). -/
-  procs       : Finmap (fun _ : Var => Proc)
   /-- Constructor (`init` entry point): executes *before* `notified` and
       exactly once. It is outside the llts: σ₀ is the store it produces
       (paper def:local-automaton, s₀ = ⟨ρ_notified, σ₀, γ₀⟩). -/

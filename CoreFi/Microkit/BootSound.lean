@@ -68,22 +68,14 @@ theorem gammaBufWf_emptyBuffers (prog : Program) (N : ChanId → ℕ) :
   · simp [ChanState.qlen, lookup_emptyBuffers_of_mem hc]
 
 -- ───────────────────────────────────────────────────────────────────
--- The buffer invariant along local steps
--- ───────────────────────────────────────────────────────────────────
-
--- ───────────────────────────────────────────────────────────────────
 -- What MicroKit fixes about a constructor
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The platform facts about `init` and its scheduling, by construction: a
-    constructor runs once at boot, before any notification, so it never
-    receives; no PD is in `notified` to meet it, so it never synchronises; it
-    returns, so it is straight-line; and priorities are distinct, so the
-    constructors run in one fixed order. Kept with the boot, which alone
-    concerns them. -/
+/-- The platform facts about `init` and its scheduling that the boot's
+    soundness reads: a constructor returns, so it is straight-line; and
+    priorities are distinct, so the constructors run in one fixed order. Kept
+    with the boot, which alone concerns them. -/
 structure InitWf (prog : Program) : Prop where
-  recvFree : prog.allPDs fun pd => ∀ c, ¬ mentionsRecv c pd.init
-  syncFree : prog.allPDs fun pd => ∀ c ∈ prog.syncChans, ¬ mentionsSend c pd.init
   straight : prog.allPDs fun pd => pd.init.straight
   prioDistinct : ∀ p ∈ prog.pds, ∀ q ∈ prog.pds, priorityOf prog p = priorityOf prog q → p = q
 

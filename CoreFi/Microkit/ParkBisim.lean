@@ -20,8 +20,8 @@ the wake are the only internal steps, and they change nothing observable.
 * `boot_weakBisimilar`: so the machine after the boot is weakly bisimilar to
   the glts from the booted configuration.
 
-The relation carries the park's invariant (`ParkInv.lean`), no lost wake-up
-(`ParkSound.lean`), and that no PD waits on a reply.
+The relation carries `ParkAsync`: the park's invariant (`ParkInv.lean`), no
+lost wake-up (`ParkSound.lean`), and that no PD waits on a reply.
 -/
 
 @[expose] public section
@@ -59,43 +59,52 @@ theorem ParkState.free_of_waiting_none {m : ParkState} (hnw : ∀ q, m.waiting q
     (p : PDId) : m.free p :=
   ⟨hnw p, fun _ ⟨q, hq⟩ => by rw [hnw q] at hq; cases hq⟩
 
+/-- What the bisimulation carries along a run of the machine in the async
+    fragment: the park's invariant, no lost wake-up, and no PD waiting on a
+    reply. -/
+structure ParkAsync (prog : Program) (m : ParkState) : Prop where
+  inv : ParkInv prog m
+  noLost : NoLostWakeup prog m
+  waiting : ∀ q, m.waiting q = none
+
+/-- Every step of the machine keeps it, in the async fragment. -/
+theorem ParkTr.parkAsync (hwf : WellFormed prog) (hasync : prog.asyncOnly)
+    {m m' : ParkState} {μ : ParkLabel} (h : ParkTr prog env m μ m') (ha : ParkAsync prog m) :
+    ParkAsync prog m' :=
+  ⟨h.parkInv hwf ha.inv, h.noLostWakeup hwf ha.inv ha.noLost, h.waiting_none hasync ha.waiting⟩
+
 /-- **A step of the glts is a step of the machine, after at most one wake**,
     in the async fragment, with no PD waiting. A PD that is awake takes the
     step. A parked one can step, so it has a notification pending (no lost
     wake-up): it is woken, and takes the step. -/
 theorem ParkTr.of_globalTr (hwf : WellFormed prog) (hasync : prog.asyncOnly)
     {m : ParkState} {α : GlobalLabel} {gs' : GlobalState}
-    (h : GlobalTr MicroKit prog env m.gs α gs') (hinv : ParkInv prog m)
-    (inv : NoLostWakeup prog m) (hnw : ∀ q, m.waiting q = none) :
+    (h : GlobalTr MicroKit prog env m.gs α gs') (ha : ParkAsync prog m) :
     ∃ m₁ m', (m₁ = m ∨ ParkTr prog env m .τ m₁) ∧ ParkTr prog env m₁ (.vis α) m' ∧
-      m'.gs = gs' ∧ ParkInv prog m' ∧ NoLostWakeup prog m' ∧ ∀ q, m'.waiting q = none := by
+      m'.gs = gs' ∧ ParkAsync prog m' := by
   obtain ⟨p, l, sp', rfl, rfl, hl⟩ := h.ileave_of_asyncOnly hasync
   by_cases hawake : m.awake p = true
-  · have htr := ParkTr.ileave hawake (ParkState.free_of_waiting_none hnw p) hl
-    exact ⟨m, _, .inl rfl, htr, rfl, htr.parkInv hwf hinv, htr.noLostWakeup hwf hinv inv,
-      htr.waiting_none hasync hnw⟩
+  · have htr := ParkTr.ileave hawake (ParkState.free_of_waiting_none ha.waiting p) hl
+    exact ⟨m, _, .inl rfl, htr, rfl, htr.parkAsync hwf hasync ha⟩
   · have hpark : m.awake p = false := by simpa using hawake
     have hcan : ¬ m.gs.quiet prog p := fun hq =>
-      hq (canStep_of_localTr hl (hinv.guarded hwf p))
-    obtain ⟨m₁, hwake, hawake₁, hgs₁⟩ := inv.wake (env := env) hpark hcan
-    have hinv₁ : ParkInv prog m₁ := hwake.parkInv hwf hinv
-    have inv₁ := hwake.noLostWakeup hwf hinv inv
-    have hnw₁ := hwake.waiting_none hasync hnw
-    have htr := ParkTr.ileave hawake₁ (ParkState.free_of_waiting_none hnw₁ p)
+      hq (canStep_of_localTr hl (ha.inv.guarded hwf p))
+    obtain ⟨m₁, hwake, hawake₁, hgs₁⟩ := ha.noLost.wake (env := env) hpark hcan
+    have ha₁ := hwake.parkAsync hwf hasync ha
+    have htr := ParkTr.ileave hawake₁ (ParkState.free_of_waiting_none ha₁.waiting p)
       (show LocalTr env prog.capacity (m₁.gs.invocationState prog p) l sp' by rw [hgs₁]; exact hl)
     exact ⟨m₁, _, .inr hwake, htr,
       by show (m₁.gs.setLocalFrom p sp').settle prog = _; rw [hgs₁],
-      htr.parkInv hwf hinv₁, htr.noLostWakeup hwf hinv₁ inv₁,
-      htr.waiting_none hasync hnw₁⟩
+      htr.parkAsync hwf hasync ha₁⟩
 
 -- ───────────────────────────────────────────────────────────────────
 -- The weak bisimulation
 -- ───────────────────────────────────────────────────────────────────
 
-/-- A machine state and its glts configuration, with the invariants, and no
-    PD waiting on a reply. -/
+/-- A machine state and its glts configuration, with what a run keeps
+    (`ParkAsync`). -/
 def ParkRel (prog : Program) (m : ParkState) (gs : GlobalState) : Prop :=
-  m.gs = gs ∧ ParkInv prog m ∧ NoLostWakeup prog m ∧ ∀ q, m.waiting q = none
+  m.gs = gs ∧ ParkAsync prog m
 
 /-- **The machine and the glts are weakly bisimilar**, in the async
     fragment: parks and wakes are the only internal steps, and they change
@@ -103,14 +112,12 @@ def ParkRel (prog : Program) (m : ParkState) (gs : GlobalState) : Prop :=
 theorem park_isWeakBisimulation (hwf : WellFormed prog) (hasync : prog.asyncOnly) :
     LTS.IsWeakBisimulation (parkLTS prog env) (globalVisLTS prog env) (ParkRel prog) := by
   apply LTS.IsSWBisimulation.isWeakBisimulation
-  rintro m _ ⟨rfl, hinv, inv, hnw⟩ μ
+  rintro m _ ⟨rfl, ha⟩ μ
   constructor
   · -- A step of the machine: the glts's step, or none.
     intro m' htr
     have htr' : ParkTr prog env m μ m' := htr
-    have hrel : ParkInv prog m' ∧ NoLostWakeup prog m' ∧ ∀ q, m'.waiting q = none :=
-      ⟨htr'.parkInv hwf hinv, htr'.noLostWakeup hwf hinv inv,
-        htr'.waiting_none hasync hnw⟩
+    have hrel := htr'.parkAsync hwf hasync ha
     rcases htr'.forget with ⟨α, rfl, hglobal⟩ | ⟨rfl, hgs⟩
     · exact ⟨m'.gs, LTS.STr.single hglobal, rfl, hrel⟩
     · exact ⟨m.gs, LTS.STr.refl, hgs, hrel⟩
@@ -119,8 +126,7 @@ theorem park_isWeakBisimulation (hwf : WellFormed prog) (hasync : prog.asyncOnly
     match μ, htr with
     | .vis α, htr =>
       obtain ⟨m₁, m', hwake, hstep, hgs, hrel⟩ :=
-        ParkTr.of_globalTr hwf hasync (show GlobalTr MicroKit prog env m.gs α gs' from htr)
-          hinv inv hnw
+        ParkTr.of_globalTr hwf hasync (show GlobalTr MicroKit prog env m.gs α gs' from htr) ha
       refine ⟨m', ?_, hgs, hrel⟩
       rcases hwake with rfl | hwake
       · exact LTS.STr.single hstep
