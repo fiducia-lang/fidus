@@ -94,12 +94,6 @@ theorem ParkTr.parkInv {prog : Program} {env : FnEnv} {m m' : ParkState} {μ : P
     ParkInv prog m' := by
   cases h with
   | @ileave p l sp' hawake hfree hstep =>
-    -- Only a declared PD steps: an undeclared one is at `Skip`.
-    have hp : p ∈ prog.pds := by
-      by_contra hp
-      unfold GlobalState.invocationState at hstep
-      rw [hinv.invocation_undeclared hp] at hstep
-      cases hstep
     have hglobal : GlobalTr MicroKit prog env m.gs (liftLabel p l)
         ((m.gs.setLocalFrom p sp').settle prog) := .ileave hstep
     -- A PD in its event loop that is not the one that stepped stays there.
@@ -108,7 +102,7 @@ theorem ParkTr.parkInv {prog : Program} {env : FnEnv} {m m' : ParkState} {μ : P
       GlobalState.settle_proc_of_skip (by rw [m.gs.setLocalFrom_proc_ne sp' hqp]; exact hq)
     exact ⟨preservation hinv.inv hglobal, dfInv_step hwf hglobal hinv.df,
       GlobalState.settle_proc_settled prog _,
-      fun q hq => hstay q (by rintro rfl; exact hq hp) (hinv.undeclared q hq),
+      undeclaredSkip_step hwf hglobal hinv.undeclared,
       fun q hq => hstay q (by rintro rfl; rw [hawake] at hq; cases hq) (hinv.ended q hq),
       hinv.calls⟩
   | @gSync c ch v ss' sr' hch hkind hΓ hne hready hawake hfree hidle hs hr =>

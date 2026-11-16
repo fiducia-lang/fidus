@@ -117,34 +117,14 @@ theorem InitWf.bootOrder_sorted {prog : Program} (hinit : InitWf prog) :
   exact lt_of_le_of_ne hab fun h =>
     hne (hinit.prioDistinct a (mem_bootOrder.mp ha) b (mem_bootOrder.mp hb) h.symm)
 
-/-- Two arrangements of the same elements, both strictly sorted, coincide. -/
-theorem eq_of_perm_of_pairwise {α : Type*} {r : α → α → Prop}
-    (asymm : ∀ a b, r a b → r b a → False) :
-    ∀ {l₁ l₂ : List α}, l₁.Perm l₂ → l₁.Pairwise r → l₂.Pairwise r → l₁ = l₂
-  | [], _, hp, _, _ => hp.nil_eq
-  | a :: t₁, [], hp, _, _ => absurd hp.symm.nil_eq (by simp)
-  | a :: t₁, b :: t₂, hp, h₁, h₂ => by
-      have hab : a = b := by
-        by_contra hne
-        have ha : a ∈ b :: t₂ := hp.subset (List.mem_cons_self ..)
-        have hb : b ∈ a :: t₁ := hp.symm.subset (List.mem_cons_self ..)
-        rw [List.mem_cons] at ha hb
-        rcases ha with rfl | ha
-        · exact hne rfl
-        rcases hb with rfl | hb
-        · exact hne rfl
-        exact asymm a b (List.rel_of_pairwise_cons h₁ hb) (List.rel_of_pairwise_cons h₂ ha)
-      subst hab
-      rw [eq_of_perm_of_pairwise asymm hp.cons_inv h₁.of_cons h₂.of_cons]
-
 /-- **The boot order is fixed**: any priority-sorted arrangement of the
     declared PDs is `bootOrder`. -/
 theorem InitWf.bootOrder_unique {prog : Program} (hinit : InitWf prog) {l : List PDId}
     (hperm : l.Perm prog.pds.toList)
     (hs : l.Pairwise fun p q => priorityOf prog q < priorityOf prog p) :
     l = bootOrder prog :=
-  eq_of_perm_of_pairwise (fun _ _ h₁ h₂ => lt_asymm h₁ h₂)
-    (hperm.trans (bootOrder_perm prog).symm) hs hinit.bootOrder_sorted
+  (hperm.trans (bootOrder_perm prog).symm).eq_of_pairwise
+    (fun _ _ _ _ h₁ h₂ => (lt_asymm h₁ h₂).elim) hs hinit.bootOrder_sorted
 
 theorem BootFrom.exists_init {prog : Program} {env : FnEnv} {ps : List PDId}
     {store : InitStoreFn} {Γ : ChanState} {gs : GlobalState}
