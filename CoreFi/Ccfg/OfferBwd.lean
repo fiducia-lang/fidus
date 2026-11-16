@@ -128,7 +128,7 @@ theorem Located.bwd_offer {G : Ccfg} {σ σ' : LocalStore} {γ γ' : ChanView} {
           · exact absurd h hne'
       · -- a closed left operand has no variable residual
         have hcl : (Proc.rvar z).closed :=
-          (EvtOffer.structure hoff hwf.tail.1 hwf.guarded.1 hwf.mus.1).1
+          (hoff.residual.structure hwf.tail.1 hwf.guarded.1 hwf.mus.1).1
         exact (show False from hcl).elim
     · obtain ⟨e', he', hsrc, hvia⟩ := hoff_m.via
       obtain ⟨-, hres₂⟩ := ih₂ (Or.inl hown) (hwf.seq_right ht₁) e' (hown e' he' hsrc) hvia
@@ -159,7 +159,7 @@ theorem Located.bwd_offer {G : Ccfg} {σ σ' : LocalStore} {γ γ' : ChanView} {
         · exact Or.inl ⟨[], L', .seq_skipR hsk hloc', hsub,
             Or.inr ⟨rfl, by simp [Proc.isSkip, hsk, hsk'], rfl⟩⟩
       · have hcl : (Proc.rvar z).closed :=
-          (EvtOffer.structure hoff hwf.tail.1 hwf.guarded.1 hwf.mus.1).1
+          (hoff.residual.structure hwf.tail.1 hwf.guarded.1 hwf.mus.1).1
         exact (show False from hcl).elim
     · refine Or.inr ⟨?_, hoff_o⟩
       rw [terminated]; exact ⟨ht₁, Proc.isSkip_terminated _ hsk⟩
@@ -178,7 +178,7 @@ theorem Located.bwd_offer {G : Ccfg} {σ σ' : LocalStore} {γ γ' : ChanView} {
       refine Or.inl ⟨_, .muUnfold hoff', ?_⟩
       have hmu : ∀ env', Located G env' (.mu y ρ₀) ℓᵢ ℓₒ none E L :=
         fun env' => (Located.mu hne h).env_any hwf.mu_closed
-      have htail' : ρ₀'.tailRec := EvtOffer.tailRec hoff hwfb.tail hwfb.guarded hwfb.mus
+      have htail' : ρ₀'.tailRec := hoff.residual.tailRec hwfb.tail hwfb.guarded hwfb.mus
       rcases hr with ⟨E', L', hloc', hsub, hres'⟩ | ⟨z, rfl, hz⟩
       · obtain ⟨L'', hloc'', hup, hdown⟩ := Located.subst hmu hown hloc' htail'
         refine Or.inl ⟨E', L'', hloc'', ?_, ?_⟩

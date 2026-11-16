@@ -175,6 +175,31 @@ theorem FlattenWf.unfold {y : Var} {ρ : Proc}
       musClosed_subst hm ρ hm.2, Proc.tailRec_subst h.tail ρ h.tail⟩
     choices := choicesLead_subst hc ρ hm.2 hc }
 
+/-- Tail recursion, in what a step or an offer leaves. -/
+theorem Proc.Residual.tailRec {ρ ρ' : Proc} (h : Proc.Residual ρ ρ') :
+    ρ.tailRec → ρ.allMuGuarded → ρ.musClosed → ρ'.tailRec := by
+  induction h with
+  | div => intro _ _ _; trivial
+  | pfx => intro ht _ _; exact ht
+  | guard _ ih => exact ih
+  | extL _ ih => intro ht hg hm; exact ih ht.1 hg.1 hm.1
+  | extR _ ih => intro ht hg hm; exact ih ht.2 hg.2 hm.2
+  | seqStep hr ih =>
+      intro ht hg hm
+      exact ⟨(hr.structure ht.1 hg.1 hm.1).1, ih ht.2.1 hg.1 hm.1, ht.2.2⟩
+  | seqTerm _ ih => intro ht hg hm; exact ih ht.2.2 hg.2 hm.2
+  | @mu z ρ _ _ ih =>
+      intro ht hg hm
+      exact ih (Proc.tailRec_subst ht ρ ht) (allMuGuarded_subst hg ρ hm.2 hg.2)
+        (musClosed_subst hm ρ hm.2)
+
+/-- The simulation's bundle, in what a step or an offer leaves. -/
+theorem FlattenWf.residual {ρ ρ' : Proc} (h : Proc.Residual ρ ρ') (hw : FlattenWf ρ) :
+    FlattenWf ρ' :=
+  have hl := h.structure hw.closed hw.guarded hw.mus
+  { grammatical := ⟨hl.1, hl.2.1, hl.2.2, h.tailRec hw.tail hw.guarded hw.mus⟩
+    choices := h.choicesLead hw.mus hw.choices }
+
 -- The bundle of a sub-term, per constructor.
 namespace FlattenWf
 

@@ -14,9 +14,9 @@ through event-less edges whose guards hold, an edge whose event is offered
 receives being instances (`sendFire`, `recvFire`), so that what follows is
 proved once.
 
-This module has the facts carried across an offer — the structural bundle
-(`EvtOffer.structure`), tail recursion (`EvtOffer.tailRec`), Wf3's syntactic
-half (`EvtOffer.choicesLead`), substitution (`EvtOffer.subst_exact`) — that
+This module has the facts carried across an offer — the simulation's bundle
+(`FlattenWf.offer`, from `EvtOffer.residual`), substitution
+(`EvtOffer.subst_exact`) — that
 waiting on a receive is offering one (`EvtOffer.of_waitsOn`,
 `EvtOffer.waitsOn`, and on the graph `Ccfg.WaitsOn`), and a graph's offer by
 its first edge. That a located term offers what its location does is
@@ -33,46 +33,10 @@ variable {N : ChanId → ℕ} {fire : Evt → LocalStore → ChanView → LocalS
 -- Across an offer, the bundle
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Tail recursion, across an offer. -/
-theorem EvtOffer.tailRec {s s' : LocalState} (h : EvtOffer N fire s s') :
-    s.proc.tailRec → s.proc.allMuGuarded → s.proc.musClosed → s'.proc.tailRec := by
-  induction h with
-  | here => intro ht _ _; exact ht
-  | guardT _ _ ih => intro ht hg hm; exact ih ht hg hm
-  | extL _ ih => intro ht hg hm; exact ih ht.1 hg.1 hm.1
-  | extR _ ih => intro ht hg hm; exact ih ht.2 hg.2 hm.2
-  | seqStep hoff ih =>
-      intro ht hg hm
-      obtain ⟨hcl, ht₁, ht₂⟩ := ht
-      exact ⟨(EvtOffer.structure hoff hcl hg.1 hm.1).1, ih ht₁ hg.1 hm.1, ht₂⟩
-  | seqTerm _ _ ih => intro ht hg hm; exact ih ht.2.2 hg.2 hm.2
-  | @muUnfold z ρ _ _ _ _ ih =>
-      intro ht hg hm
-      exact ih (Proc.tailRec_subst ht ρ ht) (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2)
-
-/-- Every side of every choice leads, across an offer. -/
-theorem EvtOffer.choicesLead {s s' : LocalState} (h : EvtOffer N fire s s') :
-    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    s.proc.choicesLead → s'.proc.choicesLead := by
-  induction h with
-  | here => intro _ _ _ hw; exact hw
-  | guardT _ _ ih => intro hc hg hm hw; exact ih hc hg hm hw
-  | extL _ ih => intro hc hg hm hw; exact ih hc.1 hg.1 hm.1 hw.2.2.1
-  | extR _ ih => intro hc hg hm hw; exact ih hc.2 hg.2 hm.2 hw.2.2.2
-  | seqStep _ ih => intro hc hg hm hw; exact ⟨ih hc.1 hg.1 hm.1 hw.1, hw.2⟩
-  | seqTerm _ _ ih => intro hc hg hm hw; exact ih hc.2 hg.2 hm.2 hw.2
-  | @muUnfold y ρ _ _ _ _ ih =>
-      intro hc hg hm hw
-      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2) (choicesLead_subst hw ρ hm.2 hw)
-
 /-- The simulation's bundle, across an offer. -/
 theorem FlattenWf.offer {s s' : LocalState} (h : EvtOffer N fire s s') (hw : FlattenWf s.proc) :
     FlattenWf s'.proc :=
-  have hl := EvtOffer.structure h hw.closed hw.guarded hw.mus
-  { grammatical := ⟨hl.1, hl.2.1, hl.2.2, EvtOffer.tailRec h hw.tail hw.guarded hw.mus⟩
-    choices := EvtOffer.choicesLead h hw.closed hw.guarded hw.mus hw.choices }
+  hw.residual h.residual
 
 /-- A skip-like term offers nothing. -/
 theorem Proc.isSkip_no_offer :

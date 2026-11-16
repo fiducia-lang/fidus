@@ -73,40 +73,21 @@ theorem UndeclaredSkip.invocationState {prog : Program} {gs : GlobalState}
     gs.invocationState prog p = ⟨.skip, gs.store p, gs.chan⟩ := by
   rw [GlobalState.invocationState, hus.invocation hp]
 
-/-- `UndeclaredSkip` is preserved by every step of the glts on MicroKit: a
-    step moves a residual only when it is a step or an offer of that PD's
-    invocation, which for an undeclared PD is `Skip` and has neither
-    (`skip_no_localTr`, `skip_no_sendOffer`), or when the PD is the receiver
-    of a rendezvous, which is declared (`ChanEndpointsWf`). -/
+/-- `UndeclaredSkip` is preserved by every step of the glts on MicroKit
+    (`GlobalTr.proc_cases`): a step moves a residual only to what a step or
+    an offer leaves of that PD's invocation, which for an undeclared PD is
+    `Skip` and leaves nothing, or when the PD is the receiver of a
+    rendezvous, which is declared (`ChanEndpointsWf`). -/
 theorem undeclaredSkip_step {prog : Program} {env : FnEnv}
     {gs gs' : GlobalState} {α : GlobalLabel} (hwf : WellFormed prog)
     (h : GlobalTr MicroKit prog env gs α gs') (hus : UndeclaredSkip prog gs) :
     UndeclaredSkip prog gs' := by
-  cases h with
-  | @ileave p₀ l sp' gs hloc =>
-      intro q hq
-      refine GlobalState.settle_proc_of_skip ?_
-      by_cases hqp : q = p₀
-      · subst hqp
-        exfalso
-        have hloc' : LocalTr env prog.capacity (gs.invocationState prog q) l sp' := hloc
-        rw [hus.invocationState hq] at hloc'
-        exact skip_no_localTr hloc'
-      · rw [gs.setLocalFrom_proc_ne sp' hqp]
-        exact hus q hq
-  | @gSync c ch v ss' sr' gs hch hkind hΓ hne hready hs hr =>
-      intro q hq
-      refine GlobalState.settle_proc_of_skip ?_
-      have hqr : q ≠ ch.receiver := fun h => hq (h ▸ hwf.chanEp c ch hch)
-      rw [GlobalState.setLocalFrom_proc_ne _ sr' hqr]
-      by_cases hqs : q = ch.sender
-      · subst hqs
-        exfalso
-        have hs' : SendOffer env prog.capacity (gs.invocationState prog ch.sender) c v ss' := hs
-        rw [hus.invocationState hq] at hs'
-        exact skip_no_sendOffer hs'
-      · rw [gs.setLocalFrom_proc_ne ss' hqs]
-        exact hus q hq
+  intro q hq
+  rcases h.proc_cases q with h | h | r | ⟨⟨c, ch, hch, rfl⟩, -⟩
+  · exact h
+  · rw [h]; exact hus q hq
+  · rw [hus.invocation hq] at r; cases r
+  · exact absurd (hwf.chanEp c ch hch) hq
 
 /-- `UndeclaredSkip` holds at every reachable configuration. -/
 theorem undeclaredSkip_reachable {prog : Program} {env : FnEnv}

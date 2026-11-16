@@ -265,61 +265,65 @@ theorem DFInv.invocation_waits {prog : Program} {gs : GlobalState}
   · exact Or.inl ⟨c, hw⟩
   · exact Or.inr ⟨c, hw, hn⟩
 
-/-- `DFInv` is preserved by every step of the glts on MicroKit. A step or a
-    send offer of a PD's invocation moves its residual, which keeps the
-    bundle (`localWf_step`, `localWf_sendOffer'`) and mentions no more
-    (`localTr_mentions_back`, `sendOffer_mentions_back`). The receiver of a
-    rendezvous takes up the rest of its `protected` body, which has the
-    bundle (`localWf_recvOffer'`) and uses only its channels. Settling resets
-    some residuals to `Skip`. -/
+/-- **What a step of the glts leaves of a PD's residual**: `Skip` (its run
+    is over), what it was, what a step or an offer leaves of its invocation,
+    or — for the receiver of a rendezvous — what an offer leaves of its
+    `protected` body. -/
+theorem GlobalTr.proc_cases {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
+    {α : GlobalLabel} (h : GlobalTr MicroKit prog env gs α gs') (q : PDId) :
+    gs'.proc q = .skip ∨ gs'.proc q = gs.proc q ∨
+      (gs.invocation prog q).Residual (gs'.proc q) ∨
+      ((∃ c ch, prog.channels.lookup c = some ch ∧ ch.receiver = q) ∧
+        (protectedOf prog q).Residual (gs'.proc q)) := by
+  cases h with
+  | @ileave p l sp' gs hloc =>
+      rcases GlobalState.settle_proc_cases prog (gs.setLocalFrom p sp') q with h | h
+      · exact .inl h
+      · refine .inr ?_
+        rw [HandlerLoop.settle_microkit, h]
+        by_cases hqp : q = p
+        · subst hqp
+          rw [GlobalState.setLocalFrom_proc_self]
+          exact .inr (.inl hloc.residual)
+        · exact .inl (gs.setLocalFrom_proc_ne sp' hqp)
+  | @gSync c ch v ss' sr' gs hch hkind hΓ hne hready hs hr =>
+      rcases GlobalState.settle_proc_cases prog
+        ((gs.setLocalFrom ch.sender ss').setLocalFrom ch.receiver sr') q with h | h
+      · exact .inl h
+      · refine .inr ?_
+        rw [HandlerLoop.settle_microkit, h]
+        by_cases hqr : q = ch.receiver
+        · subst hqr
+          rw [GlobalState.setLocalFrom_proc_self]
+          exact .inr (.inr ⟨⟨c, ch, hch, rfl⟩, hr.toEvtOffer.residual⟩)
+        · rw [GlobalState.setLocalFrom_proc_ne _ sr' hqr]
+          by_cases hqs : q = ch.sender
+          · subst hqs
+            rw [GlobalState.setLocalFrom_proc_self]
+            exact .inr (.inl hs.toEvtOffer.residual)
+          · exact .inl (gs.setLocalFrom_proc_ne ss' hqs)
+
+/-- `DFInv` is preserved by every step of the glts on MicroKit
+    (`GlobalTr.proc_cases`). What a step or an offer leaves of a PD's
+    invocation, or of the `protected` body the receiver of a rendezvous takes
+    up, keeps the bundle (`Proc.Residual.localWf`) and mentions no more
+    (`Proc.Residual.mentions_back`). A residual reset to `Skip` has the bundle
+    and mentions nothing. -/
 theorem dfInv_step {prog : Program} {env : FnEnv} {gs gs' : GlobalState}
     {α : GlobalLabel} (hwf : WellFormed prog)
     (h : GlobalTr MicroKit prog env gs α gs') (hdf : DFInv prog gs) : DFInv prog gs' := by
-  -- Settling leaves a residual as it is or resets it to `Skip`, which has the
-  -- bundle and mentions nothing.
-  have hsettle : ∀ (gs₁ : GlobalState) (q : PDId),
-      LocalWf (gs₁.proc q) ∧ MentionsBounded prog q (gs₁.proc q) →
-      LocalWf ((gs₁.settle prog).proc q) ∧ MentionsBounded prog q ((gs₁.settle prog).proc q) := by
-    intro gs₁ q hq
-    rcases GlobalState.settle_proc_cases prog gs₁ q with h | h <;> rw [h]
-    · exact ⟨localWf_skip, fun _ h => h.elim, fun _ h => h.elim⟩
-    · exact hq
-  cases h with
-  | @ileave p₀ l sp' gs hloc =>
-      intro q hq
-      refine hsettle _ q ?_
-      by_cases hqp : q = p₀
-      · subst hqp
-        have hmb := hdf.invocation_mentionsBounded hwf hq
-        rw [GlobalState.setLocalFrom_proc_self]
-        exact ⟨localWf_step hloc (hdf.invocation_localWf hwf hq),
-          fun c hc => hmb.1 c (localTr_mentions_back hloc hc),
-          fun c hc => hmb.2 c (localTr_mentions_back hloc hc)⟩
-      · rw [gs.setLocalFrom_proc_ne sp' hqp]
-        exact hdf q hq
-  | @gSync c ch v ss' sr' gs hch hkind hΓ hne hready hs hr =>
-      intro q hq
-      refine hsettle _ q ?_
-      by_cases hqr : q = ch.receiver
-      · subst hqr
-        rw [GlobalState.setLocalFrom_proc_self]
-        obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hq
-        have hbody : LocalWf (protectedOf prog ch.receiver) := by
-          rw [protectedOf_eq hpd]; exact hwf.protectedLocalWf hpd
-        have hmb := hwf.protectedMentionsBounded hq
-        exact ⟨localWf_recvOffer' hr hbody,
-          fun c' hc' => hmb.1 c' (recvOffer_mentions_back hr hc'),
-          fun c' hc' => hmb.2 c' (recvOffer_mentions_back hr hc')⟩
-      · rw [GlobalState.setLocalFrom_proc_ne _ sr' hqr]
-        by_cases hqs : q = ch.sender
-        · subst hqs
-          have hmb := hdf.invocation_mentionsBounded hwf hq
-          rw [GlobalState.setLocalFrom_proc_self]
-          exact ⟨localWf_sendOffer' hs (hdf.invocation_localWf hwf hq),
-            fun c' hc' => hmb.1 c' (sendOffer_mentions_back hs hc'),
-            fun c' hc' => hmb.2 c' (sendOffer_mentions_back hs hc')⟩
-        · rw [gs.setLocalFrom_proc_ne ss' hqs]
-          exact hdf q hq
+  intro q hq
+  have key : ∀ {ρ ρ'}, Proc.Residual ρ ρ' → LocalWf ρ ∧ MentionsBounded prog q ρ →
+      LocalWf ρ' ∧ MentionsBounded prog q ρ' := fun r ⟨hw, hmb⟩ =>
+    ⟨r.localWf hw, fun c hc => hmb.1 c (r.mentions_back hc),
+      fun c hc => hmb.2 c (r.mentions_back hc)⟩
+  rcases h.proc_cases q with h | h | r | ⟨-, r⟩
+  · rw [h]; exact ⟨localWf_skip, fun _ h => h.elim, fun _ h => h.elim⟩
+  · rw [h]; exact hdf q hq
+  · exact key r ⟨hdf.invocation_localWf hwf hq, hdf.invocation_mentionsBounded hwf hq⟩
+  · obtain ⟨pd, hpd⟩ := exists_orchestration_of_mem_pds hq
+    exact key r ⟨by rw [protectedOf_eq hpd]; exact hwf.protectedLocalWf hpd,
+      hwf.protectedMentionsBounded hq⟩
 
 /-- `DFInv` holds at the initial configuration: every PD is parked at `Skip`,
     which mentions nothing. -/

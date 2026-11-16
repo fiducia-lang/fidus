@@ -147,35 +147,11 @@ theorem localTr_subst_exact {env : FnEnv} {N : ChanId → ℕ} {x : Var} {A : Pr
     rw [substProc_closed_id hcl, substProc_closed_id hcl']
     exact .muUnfold hstep
 
-/-- Tail recursion is preserved by a local step. -/
-theorem tailRec_localTr {env : FnEnv} {N : ChanId → ℕ} :
-    ∀ {s s' : LocalState} {l : LocalLabel}, LocalTr env N s l s' →
-      s.proc.tailRec → s.proc.allMuGuarded → s.proc.musClosed → s'.proc.tailRec := by
-  intro s s' l h
-  induction h with
-  | divStep => intros; trivial
-  | evtComp | evtSend _ _ | evtLoss _ _ | evtRecv _ => intro ht _ _; exact ht
-  | guardT _ _ ih => intro ht hg hm; exact ih ht hg hm
-  | extL _ ih => intro ht hg hm; exact ih ht.1 hg.1 hm.1
-  | extR _ ih => intro ht hg hm; exact ih ht.2 hg.2 hm.2
-  | seqStep hstep ih =>
-    intro ht hg hm
-    obtain ⟨hcl, ht₁, ht₂⟩ := ht
-    exact ⟨(localTr_structure hstep hcl hg.1 hm.1).1, ih ht₁ hg.1 hm.1, ht₂⟩
-  | seqTerm _ _ ih => intro ht hg hm; exact ih ht.2.2 hg.2 hm.2
-  | @muUnfold z ρ _ _ _ _ _ _ _ ih =>
-    intro ht hg hm
-    exact ih (Proc.tailRec_subst ht ρ ht) (allMuGuarded_subst hg ρ hm.2 hg.2)
-      (musClosed_subst hm ρ hm.2)
-
 /-- The bundle is preserved by a local step of a closed term. -/
 theorem FlattenWf.step {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
     (h : LocalTr env N s l s') (hw : FlattenWf s.proc) :
-    FlattenWf s'.proc := by
-  have hl := localTr_structure h hw.closed hw.guarded hw.mus
-  exact {
-    grammatical := ⟨hl.1, hl.2.1, hl.2.2, tailRec_localTr h hw.tail hw.guarded hw.mus⟩
-    choices := choicesLead_localTr h hw.closed hw.guarded hw.mus hw.choices }
+    FlattenWf s'.proc :=
+  hw.residual h.residual
 
 -- ───────────────────────────────────────────────────────────────────
 -- A silent path out of a term is through its exit
@@ -497,7 +473,7 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
       refine Or.inl ⟨_, l, .muUnfold hstep', hbase, ?_⟩
       have hmu : ∀ env', Located G env' (.mu y ρ₀) ℓᵢ ℓₒ none E L :=
         fun env' => (Located.mu hne h).env_any hwf.mu_closed
-      have htail' : ρ₀'.tailRec := tailRec_localTr hstep hwfb.tail hwfb.guarded hwfb.mus
+      have htail' : ρ₀'.tailRec := hstep.residual.tailRec hwfb.tail hwfb.guarded hwfb.mus
       rcases hr with ⟨E', L', hloc', hsub, hres'⟩ | ⟨z, rfl, hz⟩
       · obtain ⟨L'', hloc'', hup, hdown⟩ := Located.subst hmu hown hloc' htail'
         refine Or.inl ⟨E', L'', hloc'', ?_, ?_⟩
