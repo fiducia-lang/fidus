@@ -136,23 +136,14 @@ theorem MachineTr.sendInv {m m' : Machine} {μ : ParkLabel} (h : MachineTr prog 
     exact sendInv_of_receiver hinv hr hfree (fun c hc => by simp [Machine.setRing, hc])
       (by cases hstep; simp [Machine.setRing]) rfl
   | @park p₀ _ hidle _ _ =>
-    refine sendInv_of_pcs hinv
-      (fun c => by by_cases hcp : prog.ringReceiver c p₀ <;> simp [Machine.parkPD, hcp])
-      (fun c => by by_cases hcp : prog.ringReceiver c p₀ <;> simp [Machine.parkPD, hcp])
-      (fun q hq => ?_)
+    refine sendInv_of_pcs hinv (m.parkPD_spc prog p₀) (m.parkPD_rpc prog p₀) (fun q hq => ?_)
     by_cases hqp : q = p₀
     · subst hqp
       exact .inr hidle
     · exact .inl (by simp [Machine.parkPD, hqp, hq])
   | @wake p₀ c₀ _ _ _ =>
-    refine sendInv_of_pcs hinv
-      (fun c => ?_) (fun c => ?_) (fun q hq => .inl ?_)
-    · by_cases hc : c = c₀
-      · subst hc; simp [Machine.wakePD]
-      · by_cases hcp : prog.ringReceiver c p₀ <;> simp [Machine.wakePD, hc, hcp]
-    · by_cases hc : c = c₀
-      · subst hc; simp [Machine.wakePD]
-      · by_cases hcp : prog.ringReceiver c p₀ <;> simp [Machine.wakePD, hc, hcp]
+    refine sendInv_of_pcs hinv (m.wakePD_spc prog p₀ c₀) (m.wakePD_rpc prog p₀ c₀)
+      (fun q hq => .inl ?_)
     · by_cases hqp : q = p₀
       · subst hqp; simp [Machine.wakePD]
       · simp [Machine.wakePD, hqp, hq]
