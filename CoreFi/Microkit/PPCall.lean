@@ -19,11 +19,11 @@ receiver answers and when the receiver can take it (`Rendezvous`,
 
 After the rendezvous the receiver runs the rest of its `protected` as its
 run; when that run is over, the handler loop puts the PD back in its event
-loop (`Scheduler.lean`).
+loop (`HandlerLoop.lean`).
 
 On MicroKit the caller also waits until the `protected` run returns. The
 glts lets it go on; the caller's wait is in MicroKit's machine
-(`Scheduler.lean`: `waiting`, Reply), which refines the glts
+(`Park.lean`: `waiting`, Reply), which refines the glts
 (`ParkRefines.lean`).
 -/
 

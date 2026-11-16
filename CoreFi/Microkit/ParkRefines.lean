@@ -6,7 +6,7 @@ public import Cslib.Foundations.Semantics.LTS.Bisimulation
 /-!
 # The machine refines the glts, and is deadlock-free
 
-MicroKit's machine (`Scheduler.lean`) is the glts on MicroKit with
+MicroKit's machine (`Park.lean`) is the glts on MicroKit with
 notifications, and with the caller's wait for its reply. Both only remove
 behaviours of the glts.
 

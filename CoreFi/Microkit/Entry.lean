@@ -14,12 +14,12 @@ about `notified` and the channels are fields of `WellFormed`
 * `init` runs once at boot, before any notification, so it never receives;
   no PD is in `notified` to meet it, so it never synchronises; and it
   returns, so it is straight-line (`Proc.straight`): no recursion, no Ω.
-  The constructors define the initial configuration (Init, `Scheduler.lean`).
+  The constructors define the initial configuration (Init, `Boot.lean`).
 * `notified` is the kernel's dispatch for a message: its body receives at
   its head and nowhere else (`recvAtHead`), so an invocation takes its
   message and runs to its end without waiting for another. The scheduler
   invokes it afresh, for the next message, once that run is over
-  (HandlerLoop, `Scheduler.lean`).
+  (HandlerLoop, `HandlerLoop.lean`).
 * `protected` answers a protected procedure call: a send on a sync channel
   invokes the receiver's `protected`, and the sender waits until it returns
   (`Microkit/PPCall.lean`). Its body is `Skip`, or receive-headed with no
@@ -39,7 +39,7 @@ implementations of the glts's interfaces (`Platform.lean`).
 namespace CoreFi
 
 /-- **MicroKit, as a platform.** It picks MicroKit's implementations of the
-    glts's interfaces: `HandlerLoop MicroKit` (`Scheduler.lean`) and
+    glts's interfaces: `HandlerLoop MicroKit` (`HandlerLoop.lean`) and
     `Rendezvous MicroKit` (`PPCall.lean`). -/
 structure MicroKit : Type
 

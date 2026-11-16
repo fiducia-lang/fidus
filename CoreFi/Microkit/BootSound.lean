@@ -1,5 +1,6 @@
 module
 
+public import CoreFi.Microkit.Boot
 public import CoreFi.Metatheory.DeadlockFree
 public import CoreFi.Metatheory.DeterminismGlobal
 
@@ -8,7 +9,7 @@ public import CoreFi.Metatheory.DeterminismGlobal
 
 The paper's `G₀` is the configuration reached once every `init()` has run
 (def:global-lts). It is defined rather than assumed: `Boot prog env gs₀`
-(Init, `Scheduler.lean`). This file is what is proved of it. Priorities are
+(Init, `Boot.lean`). This file is what is proved of it. Priorities are
 distinct (`InitWf.prioDistinct`), so the boot order is fixed: `bootOrder` is
 the one priority-sorted arrangement of the PDs (`InitWf.bootOrder_unique`).
 
