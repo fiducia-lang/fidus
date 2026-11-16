@@ -24,6 +24,12 @@ checked again, but the branches of a side are still apart in the current
 state (`ApartAt`), and that is what the induction carries; under a guard
 that holds, the guard conjoined to every branch below it drops out.
 
+The induction (`localTr_det_apart`) compares the two labels by their head —
+the channel, or the computation event — and concludes that the base labels
+agree as well. Two steps on one channel are one step, whatever value each
+was taken to carry. Offer determinism is this, read over buffers where the
+channel is ready (`Metatheory/SyncDeterminismWf.lean`).
+
 A choice has terminated when one of its branches has (`terminated`), and by
 the same argument no well-formed term both has terminated and can step
 (`terminated_not_canStep`): Seq and Seq-Term never both apply.
@@ -247,40 +253,44 @@ theorem terminated_no_localTr {s : LocalState} {l : LocalLabel} {s' : LocalState
 -- Local determinism
 -- ───────────────────────────────────────────────────────────────────
 
-/-- Steps of one base label from two branches enabled together: none, as
-    such branches receive on different channels. -/
+/-- Steps on one channel (labels with one head) from two branches enabled
+    together: none, as such branches receive on different channels. -/
 theorem BranchesApart.no_two_steps {σ : LocalStore} {γ : ChanView} {p q : BExpr × Proc}
     {l₁ l₂ : LocalLabel} {s₁ s₂ : LocalState} (hap : BranchesApart σ γ p q)
     (hp : p.1.eval σ γ = true) (hq : q.1.eval σ γ = true)
     (h₁ : LocalTr env N ⟨p.2, σ, γ⟩ l₁ s₁) (h₂ : LocalTr env N ⟨q.2, σ, γ⟩ l₂ s₂)
-    (hbase : l₁.base = l₂.base) : False := by
+    (hhead : l₁.base.head = l₂.base.head) : False := by
   obtain ⟨c, d, hcd, hc, hd⟩ := hap.recv_of_eval hp hq
   obtain ⟨v₁, hv₁⟩ := localTr_recv_head hc h₁
   obtain ⟨v₂, hv₂⟩ := localTr_recv_head hd h₂
-  rw [hv₁, hv₂] at hbase
-  exact hcd (PrimEvent.recv.inj hbase).1
+  rw [hv₁, hv₂] at hhead
+  exact hcd (EvtHead.recv.inj hhead)
 
-/-- Determinism, below a choice: two steps with one base label from a closed,
-    μ-guarded, μ-closed term whose branches are apart in its state have one
-    successor. -/
+/-- Determinism, below a choice: two steps whose labels have one head — one
+    channel, or one computation event — from a closed, μ-guarded, μ-closed
+    term whose branches are apart in its state are one step: one base label,
+    one successor. The labels are compared by head, and not by base label, so
+    that the same lemma gives the determinism of offers
+    (`SyncDeterminismWf.lean`), where the two values sent are not known to
+    agree. -/
 theorem localTr_det_apart {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
     (h₁ : LocalTr env N s l₁ s₁) :
     s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    ApartAt s.store s.view s.proc → l₁.base = l₂.base →
-    LocalTr env N s l₂ s₂ → s₁ = s₂ := by
+    ApartAt s.store s.view s.proc → l₁.base.head = l₂.base.head →
+    LocalTr env N s l₂ s₂ → l₁.base = l₂.base ∧ s₁ = s₂ := by
   induction h₁ generalizing l₂ s₂ with
-  | divStep => intro _ _ _ _ _ h₂; cases h₂ with | divStep => rfl
-  | evtComp => intro _ _ _ _ _ h₂; cases h₂ with | evtComp => rfl
+  | divStep => intro _ _ _ _ _ h₂; cases h₂ with | divStep => exact ⟨rfl, rfl⟩
+  | evtComp => intro _ _ _ _ _ h₂; cases h₂ with | evtComp => exact ⟨rfl, rfl⟩
   | @evtSend c e k σ γ q hq hlt =>
       intro _ _ _ _ _ h₂
       cases h₂ with
-      | evtSend hq' _ => rw [hq] at hq'; injection hq' with hq'; rw [hq']
+      | evtSend hq' _ => rw [hq] at hq'; injection hq' with hq'; rw [hq']; exact ⟨rfl, rfl⟩
       | evtLoss hq' hfull => rw [hq] at hq'; injection hq' with hq'; subst hq'; omega
   | @evtLoss c e k σ γ q hq hfull =>
       intro _ _ _ _ _ h₂
       cases h₂ with
       | evtSend hq' hlt' => rw [hq] at hq'; injection hq' with hq'; subst hq'; omega
-      | evtLoss _ _ => rfl
+      | evtLoss _ _ => exact ⟨rfl, rfl⟩
   | @evtRecv c x k σ γ v q' hq =>
       intro _ _ _ _ _ h₂
       cases h₂ with
@@ -288,12 +298,13 @@ theorem localTr_det_apart {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
           rw [hq] at hq₂
           injection hq₂ with hq₂
           injection hq₂ with hv hq₂
-          rw [hv, hq₂]
+          rw [hv, hq₂]; exact ⟨rfl, rfl⟩
   | guardT hb _ ih =>
       intro hc hg hm hw hbase h₂
       cases h₂ with
       | guardT _ hstep₂ =>
-          exact ih hc hg hm (hw.guard hb) (by rwa [gmerge_base, gmerge_base] at hbase) hstep₂
+          rw [gmerge_base, gmerge_base] at hbase ⊢
+          exact ih hc hg hm (hw.guard hb) hbase hstep₂
   | extL hstep ih =>
       intro hc hg hm hw hbase h₂
       cases h₂ with
@@ -301,8 +312,7 @@ theorem localTr_det_apart {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
       | extR hstep₂ =>
           obtain ⟨p, hp, hgp, l₁', hb₁, hs₁⟩ := localTr_branch hstep
           obtain ⟨q, hq, hgq, l₂', hb₂, hs₂⟩ := localTr_branch hstep₂
-          exact ((hw.cross hp hq).no_two_steps hgp hgq hs₁ hs₂
-            (hb₁.trans (hbase.trans hb₂.symm))).elim
+          exact ((hw.cross hp hq).no_two_steps hgp hgq hs₁ hs₂ (by rw [hb₁, hb₂, hbase])).elim
   | extR hstep ih =>
       intro hc hg hm hw hbase h₂
       cases h₂ with
@@ -311,15 +321,15 @@ theorem localTr_det_apart {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
           obtain ⟨p, hp, hgp, l₁', hb₁, hs₁⟩ := localTr_branch hstep
           obtain ⟨q, hq, hgq, l₂', hb₂, hs₂⟩ := localTr_branch hstep₂
           exact ((hw.cross hq hp).symm.no_two_steps hgp hgq hs₁ hs₂
-            (hb₁.trans (hbase.trans hb₂.symm))).elim
+            (by rw [hb₁, hb₂, hbase])).elim
   | seqStep hstep ih =>
       intro hc hg hm hw hbase h₂
       cases h₂ with
       | seqStep hstep₂ =>
-          have hs := ih hc.1 hg.1 hm.1 (Or.inl hw.seq.1) hbase hstep₂
+          obtain ⟨hl, hs⟩ := ih hc.1 hg.1 hm.1 (Or.inl hw.seq.1) hbase hstep₂
           injection hs with e₁ e₂ e₃
           subst e₁; subst e₂; subst e₃
-          rfl
+          exact ⟨hl, rfl⟩
       | seqTerm hterm₂ _ =>
           exact (terminated_no_localTr (Or.inl hw.seq.1) hterm₂
             (recGuarded_of_closed_allMuGuarded _ hc.1 hg.1) hstep).elim
@@ -346,6 +356,7 @@ theorem localTr_det_apart {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
 theorem local_det_wf {s s₁ s₂ : LocalState} {l₁ l₂ : LocalLabel}
     (hwf : LocalWf s.proc) (hbase : l₁.base = l₂.base)
     (h₁ : LocalTr env N s l₁ s₁) (h₂ : LocalTr env N s l₂ s₂) : s₁ = s₂ :=
-  localTr_det_apart h₁ hwf.1 hwf.2.1 hwf.2.2.1 (Or.inl hwf.2.2.2) hbase h₂
+  (localTr_det_apart h₁ hwf.1 hwf.2.1 hwf.2.2.1 (Or.inl hwf.2.2.2)
+    (congrArg PrimEvent.head hbase) h₂).2
 
 end CoreFi
