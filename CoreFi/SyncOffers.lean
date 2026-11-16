@@ -232,4 +232,65 @@ theorem RecvOffer.view_eq {s : LocalState} {c : ChanId} {v : Val}
     {s' : LocalState} (h : RecvOffer env N s c v s') : s'.view = s.view :=
   h.toEvtOffer.view_eq
 
+-- ───────────────────────────────────────────────────────────────────
+-- §4  A step is an offer of its event, plus the event's effect
+-- ───────────────────────────────────────────────────────────────────
+
+/-- What an event does when it fires (Tables 1–2: Evt, Send, Loss, Recv): the
+    event it is observed as, the store and the view it leaves. -/
+inductive Evt.Fires (env : FnEnv) (N : ChanId → ℕ) :
+    Evt → LocalStore → ChanView → PrimEvent → LocalStore → ChanView → Prop
+  | comp {a blk σ γ} : Fires env N (.comp a blk) σ γ (.comp a) (Block.effect env blk σ γ) γ
+  | send {c ex σ γ q} (hq : γ.lookup c = some q) (hlt : q.length < N c) :
+      Fires env N (.send c ex) σ γ (.send c (ex.eval σ γ)) σ (γ.insert c (q ++ [ex.eval σ γ]))
+  | loss {c ex σ γ q} (hq : γ.lookup c = some q) (hfull : q.length = N c) :
+      Fires env N (.send c ex) σ γ (.send c (ex.eval σ γ)) σ γ
+  | recv {c x σ γ v q'} (hq : γ.lookup c = some (v :: q')) :
+      Fires env N (.recv c x) σ γ (.recv c v) (storeUpdate σ x v) (γ.insert c q')
+
+/-- Offering exactly the event `e`, the store untouched. -/
+def pinFire (e : Evt) : Evt → LocalStore → ChanView → LocalStore → Prop :=
+  fun evt σ _ σ' => evt = e ∧ σ' = σ
+
+/-- A local step offers its event, and has the event's effect. -/
+theorem LocalTr.toOffer {s s' : LocalState} {l : LocalLabel} (h : LocalTr env N s l s') :
+    ∃ e, EvtOffer N (pinFire e) s ⟨s'.proc, s.store, s.view⟩ ∧
+      Evt.Fires env N e s.store s.view l.base s'.store s'.view := by
+  induction h with
+  | divStep => exact ⟨hangEvt, .div ⟨rfl, rfl⟩, .comp⟩
+  | evtComp => exact ⟨_, .here ⟨rfl, rfl⟩, .comp⟩
+  | evtSend hq hlt => exact ⟨_, .here ⟨rfl, rfl⟩, .send hq hlt⟩
+  | evtLoss hq hfull => exact ⟨_, .here ⟨rfl, rfl⟩, .loss hq hfull⟩
+  | evtRecv hq => exact ⟨_, .here ⟨rfl, rfl⟩, .recv hq⟩
+  | guardT hb _ ih => obtain ⟨e, ho, hf⟩ := ih; exact ⟨e, .guardT hb ho, by rw [gmerge_base]; exact hf⟩
+  | extL _ ih => obtain ⟨e, ho, hf⟩ := ih; exact ⟨e, .extL ho, hf⟩
+  | extR _ ih => obtain ⟨e, ho, hf⟩ := ih; exact ⟨e, .extR ho, hf⟩
+  | seqStep _ ih => obtain ⟨e, ho, hf⟩ := ih; exact ⟨e, .seqStep ho, hf⟩
+  | seqTerm ht _ ih => obtain ⟨e, ho, hf⟩ := ih; exact ⟨e, .seqTerm ht ho, hf⟩
+  | muUnfold _ ih => obtain ⟨e, ho, hf⟩ := ih; exact ⟨e, .muUnfold ho, hf⟩
+
+/-- An offer of an event that fires is a local step. -/
+theorem EvtOffer.toLocalTr {e : Evt} {s s' : LocalState} (h : EvtOffer N (pinFire e) s s') :
+    ∀ {b σ' γ'}, Evt.Fires env N e s.store s.view b σ' γ' →
+      ∃ l, LocalTr env N s l ⟨s'.proc, σ', γ'⟩ ∧ l.base = b := by
+  induction h with
+  | here hp =>
+    obtain ⟨rfl, -⟩ := hp
+    intro b σ' γ' hf
+    cases hf with
+    | comp => exact ⟨_, .evtComp, rfl⟩
+    | send hq hlt => exact ⟨_, .evtSend hq hlt, rfl⟩
+    | loss hq hfull => exact ⟨_, .evtLoss hq hfull, rfl⟩
+    | recv hq => exact ⟨_, .evtRecv hq, rfl⟩
+  | div hp =>
+    obtain ⟨rfl, -⟩ := hp
+    intro b σ' γ' hf
+    cases hf; exact ⟨_, .divStep, rfl⟩
+  | guardT hb _ ih => intro b σ' γ' hf; obtain ⟨l, h', hl⟩ := ih hf; exact ⟨_, .guardT hb h', by rw [gmerge_base, hl]⟩
+  | extL _ ih => intro b σ' γ' hf; obtain ⟨l, h', hl⟩ := ih hf; exact ⟨_, .extL h', hl⟩
+  | extR _ ih => intro b σ' γ' hf; obtain ⟨l, h', hl⟩ := ih hf; exact ⟨_, .extR h', hl⟩
+  | seqStep _ ih => intro b σ' γ' hf; obtain ⟨l, h', hl⟩ := ih hf; exact ⟨_, .seqStep h', hl⟩
+  | seqTerm ht _ ih => intro b σ' γ' hf; obtain ⟨l, h', hl⟩ := ih hf; exact ⟨_, .seqTerm ht h', hl⟩
+  | muUnfold _ ih => intro b σ' γ' hf; obtain ⟨l, h', hl⟩ := ih hf; exact ⟨_, .muUnfold h', hl⟩
+
 end CoreFi

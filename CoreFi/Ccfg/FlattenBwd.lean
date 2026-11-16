@@ -3,25 +3,29 @@ module
 public import CoreFi.Ccfg.FlattenFwd
 
 /-!
-# Backward simulation: graph steps are llts steps
+# Backward simulation: the graph's offers and steps are a located term's
 
-The converse of `FlattenFwd`: every step of the graph from a located term
-is a local step of the term, or the term is terminated and the step belongs
-to whatever follows its exit (`Located.bwd`); a silent path out of a term's
-footprint means the term is terminated (`Located.silent_terminated`).
+The converse of `FlattenFwd`: every offer of the graph from a located term
+is an offer of the term, or the term is terminated and the offer belongs to
+whatever follows its exit (`Located.bwd_offer`). This is the one induction;
+the same of steps (`Located.bwd`) follows from it, as a step is an offer of
+its event plus the event's effect (`Ccfg.StepVia.toOfferVia`,
+`EvtOffer.toLocalTr`). A silent path out of a term's footprint means the
+term is terminated (`Located.silent_terminated`).
 
 ## Steps by their first edge
 
-A step starts with one edge of the current location (`StepVia`, `Step.via`);
-the backward proof is by induction on the located derivation, routing that
-edge to the rule that owns it.
+A step starts with one edge of the current location (`StepVia`, `Step.via`),
+as an offer does (`Ccfg.EvtOfferVia`, `Offers.lean`); the backward proof is
+by induction on the located derivation, routing that edge to the rule that
+owns it.
 
 ## Open terms
 
 Under a loop head the derivation is about the body with its variable free, so
 the backward lemma is stated for open terms (`OpenWf`: guarded, not closed),
 and a residual may be a bare variable, located at its loop head. Unfolding
-then gives the closed step (`localTr_subst_exact`) and the located closed
+then gives the closed offer (`EvtOffer.subst_exact`) and the located closed
 residual (`Located.subst`).
 
 ## Preservation
@@ -97,6 +101,18 @@ theorem Silent.via {ℓ ℓ' σ γ} (h : Silent G ℓ ℓ' σ γ) :
   | refl => exact Or.inl rfl
   | eps he hevt hg hnext => exact Or.inr ⟨_, he, rfl, hevt, hg, hnext⟩
 
+/-- A step by its first edge is an offer by its first edge. -/
+theorem StepVia.toOfferVia {e : Edge} {σ γ l} {s' : CcfgState} (h : StepVia G env N e σ γ l s') :
+    ∃ evt, EvtOfferVia G (pinFire evt) e σ γ ⟨s'.loc, σ, γ⟩ ∧
+      Evt.Fires env N evt σ γ l.base s'.store s'.view := by
+  cases h with
+  | comp hevt hg => exact ⟨_, .here hevt hg ⟨rfl, rfl⟩, by rw [edgeLabel_base]; exact .comp⟩
+  | send hevt hg hq hlt => exact ⟨_, .here hevt hg ⟨rfl, rfl⟩, by rw [edgeLabel_base]; exact .send hq hlt⟩
+  | loss hevt hg hq hfull =>
+    exact ⟨_, .here hevt hg ⟨rfl, rfl⟩, by rw [edgeLabel_base]; exact .loss hq hfull⟩
+  | recv hevt hg hq => exact ⟨_, .here hevt hg ⟨rfl, rfl⟩, by rw [edgeLabel_base]; exact .recv hq⟩
+  | eps hevt hg hnext => obtain ⟨evt, ho, hf⟩ := hnext.toOffer; exact ⟨evt, .eps hevt hg ho, hf⟩
+
 end Ccfg
 
 -- ───────────────────────────────────────────────────────────────────
@@ -115,37 +131,6 @@ structure OpenWf (ρ : Proc) : Prop where
 theorem FlattenWf.toOpen {ρ : Proc} (h : FlattenWf ρ) :
     OpenWf ρ :=
   ⟨recGuarded_of_closed_allMuGuarded ρ h.closed h.guarded, h.guarded, h.mus, h.tail, h.choices⟩
-
-/-- Substitution commutes with a local step, residual included. -/
-theorem localTr_subst_exact {env : FnEnv} {N : ChanId → ℕ} {x : Var} {A : Proc} :
-    ∀ {s s' : LocalState} {l : LocalLabel}, LocalTr env N s l s' →
-      s.proc.recGuarded → s.proc.allMuGuarded → s.proc.musClosed →
-      LocalTr env N ⟨substProc x A s.proc, s.store, s.view⟩ l
-        ⟨substProc x A s'.proc, s'.store, s'.view⟩ := by
-  intro s s' l h
-  induction h with
-  | divStep => intros; exact .divStep
-  | evtComp => intros; exact .evtComp
-  | evtSend hq hlt => intros; exact .evtSend hq hlt
-  | evtLoss hq hfull => intros; exact .evtLoss hq hfull
-  | evtRecv hq => intros; exact .evtRecv hq
-  | guardT hb _ ih => intro hr hg hm; exact .guardT hb (ih hr hg hm)
-  | extL _ ih => intro hr hg hm; exact .extL (ih hr.1 hg.1 hm.1)
-  | extR _ ih => intro hr hg hm; exact .extR (ih hr.2 hg.2 hm.2)
-  | seqStep _ ih => intro hr hg hm; exact .seqStep (ih hr.1 hg.1 hm.1)
-  | seqTerm hterm _ ih =>
-    intro hr hg hm
-    refine .seqTerm ?_ (ih (hr.right hterm) hg.2 hm.2)
-    rw [terminated_subst hr.1]; exact hterm
-  | @muUnfold z ρ ρ'' σ σ' γ γ' l hstep _ =>
-    intro _ hg hm
-    have hcl : (Proc.mu z ρ).closed := hm.1
-    have hcl' : ρ''.closed :=
-      (localTr_structure hstep (Proc.closed_substProc hcl hcl) (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2)).1
-    show LocalTr env N ⟨substProc x A (.mu z ρ), σ, γ⟩ l ⟨substProc x A ρ'', σ', γ'⟩
-    rw [substProc_closed_id hcl, substProc_closed_id hcl']
-    exact .muUnfold hstep
 
 /-- The bundle is preserved by a local step of a closed term. -/
 theorem FlattenWf.step {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
@@ -299,20 +284,22 @@ theorem Residual.closed {G ρ' ℓ' ℓₒ L} (h : Residual G (fun _ => none) ρ
   · exact h
   · simp at hz
 
-/-- **Backward simulation, by the first edge.** A step of the graph through
-    an edge of a located term is a local step of the term with the same
-    event and effect, whose residual is located at the target; or the term is
-    terminated, its guard holds, and the step is one from its exit. -/
-theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : LocalStore}
-    {γ γ' : ChanView} {ℓ' : ℕ} {l' : LocalLabel} :
+section Backward
+
+variable {N : ChanId → ℕ} {fire : Evt → LocalStore → ChanView → LocalStore → Prop}
+
+/-- **Offers, backward, by the first edge.** An offer of the graph through an
+    edge of a located term is the term's own offer, to the same store and
+    view, with its residual located at the target; or the term has
+    terminated, its guard holds, and the offer is one from its exit. -/
+theorem Located.bwd_offer {G : Ccfg} {σ σ' : LocalStore} {γ γ' : ChanView} {ℓ' : ℕ} :
     ∀ {env ρ ℓᵢ ℓₒ g E L}, Located G env ρ ℓᵢ ℓₒ g E L →
       (G.Owns ℓᵢ E ∨ ρ.leads ∨ g ≠ none) →
       OpenWf ρ →
-      ∀ e ∈ E, Ccfg.StepVia G envF N e σ γ l' ⟨ℓ', σ', γ'⟩ →
+      ∀ e ∈ E, Ccfg.EvtOfferVia G fire e σ γ ⟨ℓ', σ', γ'⟩ →
       guardHolds σ γ g ∧
-        ((∃ ρ' l, LocalTr envF N ⟨ρ, σ, γ⟩ l ⟨ρ', σ', γ'⟩ ∧ l.base = l'.base ∧
-            Residual G env ρ' ℓ' ℓₒ L) ∨
-          (terminated N σ γ ρ ∧ Ccfg.Step G envF N ⟨ℓₒ, σ, γ⟩ l' ⟨ℓ', σ', γ'⟩)) := by
+        ((∃ ρ', EvtOffer N fire ⟨ρ, σ, γ⟩ ⟨ρ', σ', γ'⟩ ∧ Residual G env ρ' ℓ' ℓₒ L) ∨
+          (terminated N σ γ ρ ∧ Ccfg.EvtOffer G fire ⟨ℓₒ, σ, γ⟩ ⟨ℓ', σ', γ'⟩)) := by
   intro env ρ ℓᵢ ℓₒ g E L h
   induction h with
   | skip hne he hL =>
@@ -320,37 +307,30 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     simp only [List.mem_singleton] at he; subst he
     cases hst with
     | eps hevt hg hnext => exact ⟨hg, Or.inr ⟨trivial, hnext⟩⟩
-    | comp hevt => simp at hevt
-    | send hevt => simp at hevt
-    | loss hevt => simp at hevt
-    | recv hevt => simp at hevt
+    | here hevt => simp at hevt
   | skip_here _ => intro _ _ e he; simp at he
   | @div _ ℓᵢ ℓₒ g ℓ_h L hne hne' he hl hown hL =>
     intro _ _ e he hst
     simp only [List.mem_singleton] at he; subst he
     cases hst with
-    | comp hevt hg =>
-      simp only [hangEvt, Option.some.injEq, Evt.comp.injEq] at hevt
-      obtain ⟨rfl, rfl⟩ := hevt
-      refine ⟨hg, Or.inl ⟨.div, _, .divStep, by rw [edgeLabel_base]; rfl, Or.inl
+    | here hevt hg hf =>
+      obtain rfl : hangEvt = _ := Option.some.inj hevt
+      refine ⟨hg, Or.inl ⟨.div, .div hf, Or.inl
         ⟨_, fun ℓ => ℓ = ℓ_h, .div hne' hne' hl hl hown (fun _ => by simp), ?_, Or.inl ⟨hown, rfl⟩⟩⟩⟩
       rintro ℓ rfl; exact (hL _).mpr (Or.inr rfl)
-    | send hevt => simp [hangEvt] at hevt
-    | loss hevt => simp [hangEvt] at hevt
-    | recv hevt => simp [hangEvt] at hevt
     | eps hevt => simp at hevt
   | rvar => intro _ hwf; exact (show False from hwf.recG).elim
   | @evtPfx_skip _ _ k _ _ _ _ hs hne he hL =>
     intro _ _ e he hst
     simp only [List.mem_singleton] at he; subst he
-    obtain ⟨hg, rfl, l, hstep, hb⟩ := hst.evt (k := k) rfl
-    exact ⟨hg, Or.inl ⟨k, l, hstep, hb, Or.inl
+    obtain ⟨hg, rfl, hoff⟩ := hst.evt (N := N) (k := k) rfl
+    exact ⟨hg, Or.inl ⟨k, hoff, Or.inl
       ⟨[], fun _ => False, Located.of_isSkip hs, fun _ h => h.elim, Or.inr ⟨rfl, hs, rfl⟩⟩⟩⟩
   | @evtPfx_rvar _ _ y _ _ _ _ _ hne hy he hL =>
     intro _ _ e he hst
     simp only [List.mem_singleton] at he; subst he
-    obtain ⟨hg, rfl, l, hstep, hb⟩ := hst.evt (k := .rvar y) rfl
-    exact ⟨hg, Or.inl ⟨_, l, hstep, hb, Or.inr ⟨y, rfl, hy⟩⟩⟩
+    obtain ⟨hg, rfl, hoff⟩ := hst.evt (N := N) (k := .rvar y) rfl
+    exact ⟨hg, Or.inl ⟨_, hoff, Or.inr ⟨y, rfl, hy⟩⟩⟩
   | @evtPfx env e₀ k ℓᵢ ℓₒ g ℓ'' E' L L' hne he hk hown hL =>
     intro _ hwf e he hst
     simp only [List.mem_singleton] at he; subst he
@@ -358,8 +338,8 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
       rcases hk.start_mem hwf.choices with hst' | ⟨hsk, rfl, -, rfl⟩
       · exact Or.inl ⟨E', L', hk, fun ℓ hℓ => (hL _).mpr (Or.inr hℓ), Or.inl ⟨hown, hst'⟩⟩
       · exact Or.inl ⟨_, L', hk, fun ℓ hℓ => (hL _).mpr (Or.inr hℓ), Or.inr ⟨rfl, hsk, rfl⟩⟩
-    obtain ⟨hg, rfl, l, hstep, hb⟩ := hst.evt (k := k) rfl
-    exact ⟨hg, Or.inl ⟨k, l, hstep, hb, hres⟩⟩
+    obtain ⟨hg, rfl, hoff⟩ := hst.evt (N := N) (k := k) rfl
+    exact ⟨hg, Or.inl ⟨k, hoff, hres⟩⟩
   | @eps _ ρ ℓᵢ ℓₒ g ℓ'' E' L L' hne he hk hown hL ih =>
     intro _ hwf e he hst
     simp only [List.mem_singleton] at he; subst he
@@ -368,43 +348,39 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
       obtain ⟨e', he', hsrc, hvia⟩ := hnext.via
       obtain ⟨-, hres⟩ := ih (Or.inl hown) hwf e' (hown e' he' hsrc) hvia
       refine ⟨hg, ?_⟩
-      rcases hres with ⟨ρ', l, hstep, hb, hr⟩ | ⟨ht, hstep⟩
-      · exact Or.inl ⟨ρ', l, hstep, hb, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
-      · exact Or.inr ⟨ht, hstep⟩
-    | comp hevt => simp at hevt
-    | send hevt => simp at hevt
-    | loss hevt => simp at hevt
-    | recv hevt => simp at hevt
+      rcases hres with ⟨ρ', hoff, hr⟩ | ⟨ht, hoff⟩
+      · exact Or.inl ⟨ρ', hoff, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
+      · exact Or.inr ⟨ht, hoff⟩
+    | here hevt => simp at hevt
   | @guard _ b ρ _ _ g _ _ _ ih =>
     intro _ hwf e he hst
     obtain ⟨hpg, hres⟩ := ih (Or.inr (Or.inr (by cases g <;> simp [pendGuard]))) hwf.guard_body
       e he hst
     obtain ⟨hg, hb⟩ := (guardHolds_pendGuard g b).mp hpg
     refine ⟨hg, ?_⟩
-    rcases hres with ⟨ρ', l, hstep, hbase, hr⟩ | ⟨ht, hstep⟩
-    · exact Or.inl ⟨ρ', gmerge b l, .guardT hb hstep, by rw [gmerge_base]; exact hbase, hr⟩
-    · refine Or.inr ⟨?_, hstep⟩
+    rcases hres with ⟨ρ', hoff, hr⟩ | ⟨ht, hoff⟩
+    · exact Or.inl ⟨ρ', .guardT hb hoff, hr⟩
+    · refine Or.inr ⟨?_, hoff⟩
       rw [terminated]; exact ⟨hb, ht⟩
   | @extChoice _ ρ₁ ρ₂ _ _ _ _ _ _ _ _ _ _ hL ih₁ ih₂ =>
     intro _ hwf e he hst
-    -- Each side of a choice leads; a side that has terminated ends the choice.
     rcases List.mem_append.mp he with he | he
     · obtain ⟨hg, hres⟩ := ih₁ (Or.inr (Or.inl hwf.choices.1)) hwf.choice_left e he hst
       refine ⟨hg, ?_⟩
-      rcases hres with ⟨ρ', l, hstep, hbase, hr⟩ | ⟨ht, hstep⟩
-      · exact Or.inl ⟨ρ', l, .extL hstep, hbase, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inl hℓ))⟩
-      · exact Or.inr ⟨Or.inl ht, hstep⟩
+      rcases hres with ⟨ρ', hoff, hr⟩ | ⟨ht, hoff⟩
+      · exact Or.inl ⟨ρ', .extL hoff, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inl hℓ))⟩
+      · exact Or.inr ⟨Or.inl ht, hoff⟩
     · obtain ⟨hg, hres⟩ := ih₂ (Or.inr (Or.inl hwf.choices.2.1)) hwf.choice_right e he hst
       refine ⟨hg, ?_⟩
-      rcases hres with ⟨ρ', l, hstep, hbase, hr⟩ | ⟨ht, hstep⟩
-      · exact Or.inl ⟨ρ', l, .extR hstep, hbase, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
-      · exact Or.inr ⟨Or.inr ht, hstep⟩
+      rcases hres with ⟨ρ', hoff, hr⟩ | ⟨ht, hoff⟩
+      · exact Or.inl ⟨ρ', .extR hoff, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
+      · exact Or.inr ⟨Or.inr ht, hoff⟩
   | @seq _ ρ₁ ρ₂ ℓᵢ ℓₒ g ℓₘ E₁ E₂ L₁ L₂ L hne hne' h₁ h₂ hown hexit hL ih₁ ih₂ =>
     intro hexact hwf e he hst
     obtain ⟨hg, hres⟩ := ih₁ hexact hwf.seq_left e he hst
     refine ⟨hg, ?_⟩
-    rcases hres with ⟨ρ₁', l, hstep, hbase, hr⟩ | ⟨ht₁, hstep_m⟩
-    · refine Or.inl ⟨.seq ρ₁' ρ₂, l, .seqStep hstep, hbase, ?_⟩
+    rcases hres with ⟨ρ₁', hoff, hr⟩ | ⟨ht₁, hoff_m⟩
+    · refine Or.inl ⟨.seq ρ₁' ρ₂, .seqStep hoff, ?_⟩
       rcases hr with ⟨E', L', hloc', hsub, hres'⟩ | ⟨z, rfl, -⟩
       · rcases hres' with ⟨hown', hL'⟩ | ⟨rfl, hsk, rfl⟩
         · have hne₁ : ℓ' ≠ ℓₘ := fun h => h₁.exit_not_mem (h ▸ hsub ℓ' hL')
@@ -422,14 +398,13 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
           · exact absurd h hne'
       · -- a closed left operand has no variable residual
         have hcl : (Proc.rvar z).closed :=
-          (localTr_structure hstep hwf.tail.1 hwf.guarded.1 hwf.mus.1).1
+          (hoff.residual.structure hwf.tail.1 hwf.guarded.1 hwf.mus.1).1
         exact (show False from hcl).elim
-    · obtain ⟨e', he', hsrc, hvia⟩ := hstep_m.via
+    · obtain ⟨e', he', hsrc, hvia⟩ := hoff_m.via
       obtain ⟨-, hres₂⟩ := ih₂ (Or.inl hown) (hwf.seq_right ht₁) e' (hown e' he' hsrc) hvia
-      rcases hres₂ with ⟨ρ₂', l, hstep₂, hbase, hr⟩ | ⟨ht₂, hstep_o⟩
-      · exact Or.inl ⟨ρ₂', l, .seqTerm ht₁ hstep₂, hbase,
-          hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
-      · refine Or.inr ⟨?_, hstep_o⟩
+      rcases hres₂ with ⟨ρ₂', hoff₂, hr⟩ | ⟨ht₂, hoff_o⟩
+      · exact Or.inl ⟨ρ₂', .seqTerm ht₁ hoff₂, hr.mono (fun ℓ hℓ => (hL _).mpr (Or.inr hℓ))⟩
+      · refine Or.inr ⟨?_, hoff_o⟩
         rw [terminated]; exact ⟨ht₁, ht₂⟩
   | @seq_skipL _ ρ₁ ρ₂ ℓᵢ ℓₒ g E₂ L₂ hsk h₂ ih₂ =>
     intro hexact hwf e he hst
@@ -438,25 +413,25 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     obtain ⟨hg, hres₂⟩ := ih₂ hexact₂ (hwf.seq_right_skip hsk) e he hst
     refine ⟨hg, ?_⟩
     have ht₁ : terminated N σ γ ρ₁ := Proc.isSkip_terminated _ hsk
-    rcases hres₂ with ⟨ρ₂', l, hstep₂, hbase, hr⟩ | ⟨ht₂, hstep_o⟩
-    · exact Or.inl ⟨ρ₂', l, .seqTerm ht₁ hstep₂, hbase, hr⟩
-    · refine Or.inr ⟨?_, hstep_o⟩
+    rcases hres₂ with ⟨ρ₂', hoff₂, hr⟩ | ⟨ht₂, hoff_o⟩
+    · exact Or.inl ⟨ρ₂', .seqTerm ht₁ hoff₂, hr⟩
+    · refine Or.inr ⟨?_, hoff_o⟩
       rw [terminated]; exact ⟨ht₁, ht₂⟩
   | @seq_skipR _ ρ₁ ρ₂ ℓᵢ ℓₒ g E₁ L₁ hsk h₁ ih₁ =>
     intro hexact hwf e he hst
     obtain ⟨hg, hres⟩ := ih₁ hexact hwf.seq_left e he hst
     refine ⟨hg, ?_⟩
-    rcases hres with ⟨ρ₁', l, hstep, hbase, hr⟩ | ⟨ht₁, hstep_o⟩
-    · refine Or.inl ⟨.seq ρ₁' ρ₂, l, .seqStep hstep, hbase, ?_⟩
+    rcases hres with ⟨ρ₁', hoff, hr⟩ | ⟨ht₁, hoff_o⟩
+    · refine Or.inl ⟨.seq ρ₁' ρ₂, .seqStep hoff, ?_⟩
       rcases hr with ⟨E', L', hloc', hsub, hres'⟩ | ⟨z, rfl, -⟩
       · rcases hres' with ⟨hown', hL'⟩ | ⟨rfl, hsk', rfl⟩
         · exact Or.inl ⟨E', L', .seq_skipR hsk hloc', hsub, Or.inl ⟨hown', hL'⟩⟩
         · exact Or.inl ⟨[], L', .seq_skipR hsk hloc', hsub,
             Or.inr ⟨rfl, by simp [Proc.isSkip, hsk, hsk'], rfl⟩⟩
       · have hcl : (Proc.rvar z).closed :=
-          (localTr_structure hstep hwf.tail.1 hwf.guarded.1 hwf.mus.1).1
+          (hoff.residual.structure hwf.tail.1 hwf.guarded.1 hwf.mus.1).1
         exact (show False from hcl).elim
-    · refine Or.inr ⟨?_, hstep_o⟩
+    · refine Or.inr ⟨?_, hoff_o⟩
       rw [terminated]; exact ⟨ht₁, Proc.isSkip_terminated _ hsk⟩
   | seq_rvar => intro _ hwf; exact hwf.recG.2.elim (fun h => h.elim) (fun h => absurd rfl (h.2 _))
   | @mu env y ρ₀ ℓᵢ ℓₒ E L hne h ih =>
@@ -466,14 +441,14 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
     have hwfb := hwf.mu_body
     obtain ⟨-, hres⟩ := ih (Or.inl hown) hwfb e he hst
     refine ⟨trivial, ?_⟩
-    rcases hres with ⟨ρ₀', l, hstep, hbase, hr⟩ | ⟨ht, hstep⟩
-    · have hstep' : LocalTr envF N ⟨substProc y (.mu y ρ₀) ρ₀, σ, γ⟩ l
+    rcases hres with ⟨ρ₀', hoff, hr⟩ | ⟨ht, hoff⟩
+    · have hoff' : EvtOffer N fire ⟨substProc y (.mu y ρ₀) ρ₀, σ, γ⟩
           ⟨substProc y (.mu y ρ₀) ρ₀', σ', γ'⟩ :=
-        localTr_subst_exact hstep hwfb.recG hwfb.guarded hwfb.mus
-      refine Or.inl ⟨_, l, .muUnfold hstep', hbase, ?_⟩
+        EvtOffer.subst_exact hoff hwfb.recG hwfb.guarded hwfb.mus
+      refine Or.inl ⟨_, .muUnfold hoff', ?_⟩
       have hmu : ∀ env', Located G env' (.mu y ρ₀) ℓᵢ ℓₒ none E L :=
         fun env' => (Located.mu hne h).env_any hwf.mu_closed
-      have htail' : ρ₀'.tailRec := hstep.residual.tailRec hwfb.tail hwfb.guarded hwfb.mus
+      have htail' : ρ₀'.tailRec := hoff.residual.tailRec hwfb.tail hwfb.guarded hwfb.mus
       rcases hr with ⟨E', L', hloc', hsub, hres'⟩ | ⟨z, rfl, hz⟩
       · obtain ⟨L'', hloc'', hup, hdown⟩ := Located.subst hmu hown hloc' htail'
         refine Or.inl ⟨E', L'', hloc'', ?_, ?_⟩
@@ -497,7 +472,33 @@ theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : Loc
           simp only [substProc, hz']
           simp only [LoopEnv.bind, ite_eq_right (Ne.symm hzy)] at hz
           exact Or.inr ⟨z, rfl, hz⟩
-    · refine Or.inr ⟨?_, hstep⟩
+    · refine Or.inr ⟨?_, hoff⟩
       rw [terminated]; exact ht
+
+/-- **Backward simulation, by the first edge.** A step of the graph through
+    an edge of a located term is the term's own step, with the same base
+    label, with its residual located at the target; or the term has
+    terminated and the step is one from its exit, with the same base label.
+    From the offer simulation (`Located.bwd_offer`), as `Located.fwd` is. -/
+theorem Located.bwd {G : Ccfg} {envF : FnEnv} {N : ChanId → ℕ} {σ σ' : LocalStore}
+    {γ γ' : ChanView} {ℓ' : ℕ} {l' : LocalLabel} {env ρ ℓᵢ ℓₒ g E L}
+    (hloc : Located G env ρ ℓᵢ ℓₒ g E L) (hexact : G.Owns ℓᵢ E ∨ ρ.leads ∨ g ≠ none)
+    (hwf : OpenWf ρ) (e : Edge) (he : e ∈ E)
+    (hst : Ccfg.StepVia G envF N e σ γ l' ⟨ℓ', σ', γ'⟩) :
+    guardHolds σ γ g ∧
+      ((∃ ρ' l, LocalTr envF N ⟨ρ, σ, γ⟩ l ⟨ρ', σ', γ'⟩ ∧ l.base = l'.base ∧
+          Residual G env ρ' ℓ' ℓₒ L) ∨
+        (terminated N σ γ ρ ∧
+          ∃ l'', Ccfg.Step G envF N ⟨ℓₒ, σ, γ⟩ l'' ⟨ℓ', σ', γ'⟩ ∧ l''.base = l'.base)) := by
+  obtain ⟨evt, hvia, hf⟩ := hst.toOfferVia
+  obtain ⟨hg, hres⟩ := hloc.bwd_offer (N := N) hexact hwf e he hvia
+  refine ⟨hg, hres.imp ?_ ?_⟩
+  · rintro ⟨ρ', ho, hr⟩
+    obtain ⟨l, hstep, hb⟩ := ho.toLocalTr hf
+    exact ⟨ρ', l, hstep, hb, hr⟩
+  · rintro ⟨ht, ho⟩
+    exact ⟨ht, ho.toStep hf⟩
+
+end Backward
 
 end CoreFi

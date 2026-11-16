@@ -25,11 +25,9 @@ public import CoreFi.Metatheory.DeterminismGlobal
 public import CoreFi.Ccfg
 public import CoreFi.Ccfg.Flatten
 public import CoreFi.Ccfg.Located
+public import CoreFi.Ccfg.Offers
 public import CoreFi.Ccfg.FlattenFwd
 public import CoreFi.Ccfg.FlattenBwd
-public import CoreFi.Ccfg.Offers
-public import CoreFi.Ccfg.OfferFwd
-public import CoreFi.Ccfg.OfferBwd
 public import CoreFi.Ccfg.Det
 public import CoreFi.Ccfg.Correct
 public import CoreFi.Microkit.BootSound
@@ -86,7 +84,7 @@ not mechanised: regions, mappings and the declaration rules over them (paper
 | `CoreFi/Util`   | —             | Type aliases: Val = String, Var                 |
 | `CoreFi/Syntax` | §4            | Deep Expr/BExpr, Evt, Proc, Chan (capacity), Program; guardedness |
 | `CoreFi/Llts`   | §5.3          | Local state ⟨ρ, σ, γ⟩; Λ^p with guarded labels; Table 1 effect; Table 2 rules |
-| `CoreFi/SyncOffers` | §Global Composition (G-Sync) | The offers of a rendezvous, which the llts does not take: `SendOffer`, `RecvOffer`, both instances of `EvtOffer` (`sendFire`, `recvFire`), by the llts's structural descent without the buffer premises; an offer leaves the view (`view_eq`) |
+| `CoreFi/SyncOffers` | §Global Composition (G-Sync) | The offers of a rendezvous, which the llts does not take: `SendOffer`, `RecvOffer`, both instances of `EvtOffer` (`sendFire`, `recvFire`), by the llts's structural descent without the buffer premises (Ω offers its `hang` event, which neither a send nor a receive is); an offer leaves the view (`view_eq`); a step is an offer of its event, plus the event's effect (`Evt.Fires`, `pinFire`, `LocalTr.toOffer`, `EvtOffer.toLocalTr`) |
 | `CoreFi/WaitsOn` | §5.3 | The offers at a term's enabled frontier, by `canStep`'s descent: receive-offers (`waitsOn`) and send-offers (`waitsOnSend`); an offer with its buffer premise met is a step (`canStep_of_waitsOn`, `localTr_recv_of_waitsOn`), and an offer is a mention; waiting reads the guards alone (`waitsOn_view`) and the shallow structure (`waitsOn_subst`) |
 | `CoreFi/GlobalState` | §Global Composition (def:global-store) | The global configuration ⟨(ρ_p,σ_p)_p, Γ⟩ (Γ-as-view, G-Coh by construction); `setLocalFrom`; `initGlobalState` |
 | `CoreFi/Platform` | — | What the glts needs of a platform, as interfaces (classes over a platform type `π`): `HandlerLoop` (what a PD runs, `invocation`; the runs that are over recorded, `settle`) and `Rendezvous` (which body of a sync channel's receiver answers, `body`, and when it can, `ready`); `GlobalState.runState` |
@@ -96,10 +94,10 @@ not mechanised: regions, mappings and the declaration rules over them (paper
 | `CoreFi/Ccfg`   | §Unification (Ccfg table) | Ccfg `(ℓ₀, X, E)`: head, exits, edges `(ℓ, g, e, ℓ')`; interpretation `Ccfg.Step` over ⟨ℓ, σ, γ⟩ (one invocation), `AtExit` |
 | `CoreFi/Ccfg/Flatten` | §Unification (Ccfg table) | `Proc.flatten` per the table (guards pend onto the next edge, tail `X` as a back-edge, a prefix or `;` joins a skip-like continuation or operand and a tail variable); `Proc.flatten_silent_guarded` (every silent edge carries a guard); `Proc.toCcfg`, the graph of one invocation |
 | `CoreFi/Ccfg/Located` | §Unification (flattening correctness) | `Located G env ρ ℓᵢ ℓₒ g E` (term at a location, owning edges `E`), `Owns`, `Silent`; `flatten_located`/`toCcfg_located` (the flattening is located, exactly); `Located.env_congr`, `Located.subst` (μ-unfolding keeps the location) |
-| `CoreFi/Ccfg/FlattenFwd` | §Unification (flattening correctness) | `FlattenWf` bundle (the grammar fact and Wf3's syntactic half), kept by what a step or an offer leaves (`Proc.Residual.tailRec`, `FlattenWf.residual`); `Located.terminated_silent` (a choice through its terminated branch); `Located.fwd` — forward simulation llts → Ccfg, labels through `base` |
-| `CoreFi/Ccfg/FlattenBwd` | §Unification (flattening correctness) | `StepVia`; open-term bundle `OpenWf`, `localTr_subst_exact`, `FlattenWf.step`; `Located.silent_terminated`; `Located.bwd` — backward simulation Ccfg → llts by first edge |
+| `CoreFi/Ccfg/Offers` | — (G-Sync on the graph) | a graph's offer by its first edge (`Ccfg.EvtOfferVia`); a step of the graph is an offer of its event, plus the event's effect (`Ccfg.Step.toOffer`, `Ccfg.EvtOffer.toStep`); `Ccfg.WaitsOn` |
+| `CoreFi/Ccfg/FlattenFwd` | §Unification (flattening correctness) | `FlattenWf` bundle (the grammar fact and Wf3's syntactic half), kept by what a step or an offer leaves (`Proc.Residual.tailRec`, `FlattenWf.residual`); `Located.terminated_silent` (a choice through its terminated branch); `Located.fwd_offer` — a located term's offer is the graph's, the one induction; `Located.fwd` — forward simulation llts → Ccfg, labels through `base`, from it |
+| `CoreFi/Ccfg/FlattenBwd` | §Unification (flattening correctness) | `StepVia`; open-term bundle `OpenWf`, `FlattenWf.step`; `Located.silent_terminated`; `Located.bwd_offer` — the graph's offer by its first edge is a located term's, the one induction; `Located.bwd` — backward simulation Ccfg → llts by first edge, from it |
 | `CoreFi/Ccfg/Correct` | §Unification (thm:flattening), per invocation | `IRel` (residual located at the graph's location, exactly); `IRel.fwd`/`IRel.bwd`; `localEventLTS`, `Ccfg.eventLTS` (the llts and a graph's interpretation, labelled by event); `invocation_isBisimulation` (`IRel` is a `Cslib.LTS.IsBisimulation` between them, for any body); offers carried (`IRel.fwd_offer`, `IRel.bwd_offer`); a run's end on both sides (`IRel.terminated_iff`, `IRel.waitsOn_iff`, `IRel.canStep_iff`) |
-| `CoreFi/Ccfg/Offers` | — (G-Sync on the graph) | a graph's offer by its first edge (`Ccfg.EvtOfferVia`); the bundle across an offer; `Ccfg/OfferFwd` and `Ccfg/OfferBwd`: `Located.fwd_offer`, `Located.bwd_offer` (a located term offers what its location does); `Ccfg.WaitsOn` |
 | `CoreFi/Ccfg/Det` | §Unification (Wf3 on the Ccfg) | `Ccfg.Det` (pairwise-exclusive edges per location); `Ccfg.det` — the interpretation is deterministic per event (`Det.via_eq`: same event, same first edge); `flatten_start_branch` (a start edge stands for a branch), `TreeApart`, `Proc.flatten_excl`, `Proc.toCcfg_det` |
 | `CoreFi/Microkit/Entry` | §4 Entry Points | MicroKit's entry points: the platform type `MicroKit`; the bodies (`initOf`, `bodyOf`, `protectedOf`); a `notified` and a `protected` body receive at the head only and run to completion (`recvAtHead`, which gives `recvHeaded`); `Proc.straight`; environment-sourced channels (`Program.envChan`, `ChanEndpointsWf`); the body of a declared and of an undeclared PD (`bodyOf_eq`, `protectedOf_eq`, `bodyOf_undeclared`) |
 | `CoreFi/Microkit/BootSound` | §Global Composition (G₀), §4 Entry Points | The boot is sound, what is proved of Init (`Microkit/Scheduler`): `InitWf` (receive-free, sync-free, straight-line `init`); distinct priorities fix the boot order (`InitWf.bootOrder_unique`); `Boot.invariants`; `deadlock_freedom_boot`, `determinism_boot`; `straight_mtr_length` (a constructor's runs are bounded by its size) |

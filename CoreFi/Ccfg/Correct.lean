@@ -1,6 +1,6 @@
 module
 
-public import CoreFi.Ccfg.OfferBwd
+public import CoreFi.Ccfg.FlattenBwd
 public import Cslib.Foundations.Semantics.LTS.Bisimulation
 
 /-!
@@ -102,7 +102,7 @@ theorem IRel.bwd {body : Proc} {envF : FnEnv} {N : ChanId → ℕ} {s : LocalSta
   subst hσ hγ
   obtain ⟨e, he, hsrc, hvia⟩ := hst.via
   obtain ⟨-, hres⟩ := hloc.bwd (Or.inl hown) hwf.toOpen e (hown e he hsrc) hvia
-  rcases hres with ⟨ρ', l, hstep, hb, hr⟩ | ⟨-, hexit⟩
+  rcases hres with ⟨ρ', l, hstep, hb, hr⟩ | ⟨-, _, hexit, -⟩
   · obtain ⟨E', L', hloc', -, hres'⟩ := hr.closed
     refine ⟨⟨ρ', σ', γ'⟩, l, hstep, hb, rfl, rfl, FlattenWf.step hstep hwf,
       E', L', hloc', ?_⟩

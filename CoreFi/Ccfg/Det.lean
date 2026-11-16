@@ -1,6 +1,6 @@
 module
 
-public import CoreFi.Ccfg.Offers
+public import CoreFi.Ccfg.FlattenBwd
 
 /-!
 # Determinism of the graph

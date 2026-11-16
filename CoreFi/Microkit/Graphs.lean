@@ -1,6 +1,6 @@
 module
 
-public import CoreFi.Ccfg.Offers
+public import CoreFi.Ccfg.FlattenBwd
 
 /-!
 # The graphs of MicroKit's entry points, and the system they make

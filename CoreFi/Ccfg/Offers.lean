@@ -1,6 +1,6 @@
 module
 
-public import CoreFi.Ccfg.FlattenBwd
+public import CoreFi.Ccfg.Located
 public import CoreFi.Metatheory.Offers
 
 /-!
@@ -14,13 +14,13 @@ through event-less edges whose guards hold, an edge whose event is offered
 receives being instances (`sendFire`, `recvFire`), so that what follows is
 proved once.
 
-This module has the facts carried across an offer — the simulation's bundle
-(`FlattenWf.offer`, from `EvtOffer.residual`), substitution
-(`EvtOffer.subst_exact`) — that
-waiting on a receive is offering one (`EvtOffer.of_waitsOn`,
-`EvtOffer.waitsOn`, and on the graph `Ccfg.WaitsOn`), and a graph's offer by
-its first edge. That a located term offers what its location does is
-`OfferFwd.lean` and `OfferBwd.lean`.
+This module has the graph's offer by its first edge (`Ccfg.EvtOfferVia`),
+waiting on a receive on the graph (`Ccfg.WaitsOn`), and the graph's half of
+"a step is an offer of its event, plus the event's effect"
+(`Ccfg.Step.toOffer`, `Ccfg.EvtOffer.toStep`; the term's half is
+`LocalTr.toOffer`, `EvtOffer.toLocalTr`, `SyncOffers.lean`). That a located
+term offers what its location does is `FlattenFwd.lean` and
+`FlattenBwd.lean`, where the simulations of steps follow from it.
 -/
 
 @[expose] public section
@@ -32,11 +32,6 @@ variable {N : ChanId → ℕ} {fire : Evt → LocalStore → ChanView → LocalS
 -- ───────────────────────────────────────────────────────────────────
 -- Across an offer, the bundle
 -- ───────────────────────────────────────────────────────────────────
-
-/-- The simulation's bundle, across an offer. -/
-theorem FlattenWf.offer {s s' : LocalState} (h : EvtOffer N fire s s') (hw : FlattenWf s.proc) :
-    FlattenWf s'.proc :=
-  hw.residual h.residual
 
 /-- A skip-like term offers nothing. -/
 theorem Proc.isSkip_no_offer :
@@ -102,6 +97,37 @@ theorem EvtOfferVia.evt {e : Edge} {σ σ' γ γ' ℓ'} {evt : Evt} {k : Proc}
   cases h with
   | here hevt' hg hf => rw [hevt] at hevt'; cases hevt'; exact ⟨hg, rfl, .here hf⟩
   | eps hevt' => rw [hevt] at hevt'; cases hevt'
+
+variable {env : FnEnv}
+
+/-- A step of the graph offers its event, and has the event's effect. -/
+theorem Step.toOffer {s s' : CcfgState} {l : LocalLabel} (h : Step G env N s l s') :
+    ∃ e, EvtOffer G (pinFire e) s ⟨s'.loc, s.store, s.view⟩ ∧
+      Evt.Fires env N e s.store s.view l.base s'.store s'.view := by
+  induction h with
+  | comp he hevt hg => exact ⟨_, .here he hevt hg ⟨rfl, rfl⟩, by rw [edgeLabel_base]; exact .comp⟩
+  | send he hevt hg hq hlt =>
+    exact ⟨_, .here he hevt hg ⟨rfl, rfl⟩, by rw [edgeLabel_base]; exact .send hq hlt⟩
+  | loss he hevt hg hq hfull =>
+    exact ⟨_, .here he hevt hg ⟨rfl, rfl⟩, by rw [edgeLabel_base]; exact .loss hq hfull⟩
+  | recv he hevt hg hq => exact ⟨_, .here he hevt hg ⟨rfl, rfl⟩, by rw [edgeLabel_base]; exact .recv hq⟩
+  | eps he hevt hg _ ih => obtain ⟨e, ho, hf⟩ := ih; exact ⟨e, .eps he hevt hg ho, hf⟩
+
+/-- An offer of the graph, of an event that fires, is a step. -/
+theorem EvtOffer.toStep {e : Evt} {s s' : CcfgState} (h : EvtOffer G (pinFire e) s s') :
+    ∀ {b σ' γ'}, Evt.Fires env N e s.store s.view b σ' γ' →
+      ∃ l, Step G env N s l ⟨s'.loc, σ', γ'⟩ ∧ l.base = b := by
+  induction h with
+  | here he hevt hg hp =>
+    obtain ⟨rfl, -⟩ := hp
+    intro b σ' γ' hf
+    cases hf with
+    | comp => exact ⟨_, .comp he hevt hg, edgeLabel_base _ _⟩
+    | send hq hlt => exact ⟨_, .send he hevt hg hq hlt, edgeLabel_base _ _⟩
+    | loss hq hfull => exact ⟨_, .loss he hevt hg hq hfull, edgeLabel_base _ _⟩
+    | recv hq => exact ⟨_, .recv he hevt hg hq, edgeLabel_base _ _⟩
+  | eps he hevt hg _ ih =>
+    intro b σ' γ' hf; obtain ⟨l, h', hl⟩ := ih hf; exact ⟨l, .eps he hevt hg h', hl⟩
 
 end Ccfg
 
