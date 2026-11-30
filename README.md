@@ -8,11 +8,10 @@ earned, by proof.
 The fidus project hosts the formalisation of the Fiducia language in Lean 4:
 its core calculus CoreFi with its semantics and metatheory, the process
 scheduler semantics, the formalisation of the intermediate representation and
-its translation, and the ring buffers of its runtime. Fiducia is a
-CSP-inspired orchestration language for embedded systems on seL4 MicroKit. The
-compiler is [fiducia-lang/fic](https://github.com/fiducia-lang/fic). This
-repository stands alone and is intended for further development beyond the
-paper.
+its translation, and the message passing semantics. Fiducia is a CSP-inspired
+orchestration language for embedded systems on seL4 MicroKit. The compiler is
+[fiducia-lang/fic](https://github.com/fiducia-lang/fic). This repository
+stands alone and is intended for further development beyond the paper.
 
 The development has no `sorry`. The main theorems depend only on Lean's
 standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
