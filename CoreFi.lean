@@ -46,6 +46,8 @@ public import CoreFi.Ring.Refines
 public import CoreFi.Ring.Recheck
 public import CoreFi.Ring.C11
 public import CoreFi.Ring.C11Sc
+public import CoreFi.Ring.C11Stale
+public import CoreFi.Ring.C11Queue
 
 /-!
 # CoreFi — Lean 4 mechanisation
@@ -118,6 +120,8 @@ elided at the syntax level and recovered by Context/Declaration invariants.
 | `CoreFi/Ring/Recheck` | — (fic's runtime ring) | The receiver's re-check is needed, as in the echo server's queues: `blindLTS` (a receiver that may request a signal and return without the re-check), `blind_loses_a_wakeup` (a run of it, on a ring of any size, to the state `no_lost_wakeup` rules out) |
 | `CoreFi/Ring/C11` | — (fic's runtime ring) | The ring's index accesses under C11's acquire and release, after Lê et al. (SBAC-PAD 2013), for one value per call and no cached index: `Exec` (each end's calls and the store every load reads), `sb`, `rfAcq`, `hb`, the axioms `Consistent`; `own_src` (an end reads its own latest store), `peer_mono` (the peer's index never goes back), `Runs.sender_bounds`, `Runs.receiver_bounds` (`head ≤ tail ≤ head + N` on the indices a call reads), `Runs.sender_len`, `Runs.receiver_len` (the code's `len` mod `2N` is their difference) |
 | `CoreFi/Ring/C11Sc` | — (fic's runtime ring) | The axioms of `Ring/C11` can be met: an execution with a schedule (`Sched`: a time for every access at which each load reads the last store) is consistent (`Sched.consistent`), which is sequential consistency; `handover`, an execution in which the two ends take turns, is well-formed, runs the code's tests and is consistent (`handover_consistent`) |
+| `CoreFi/Ring/C11Stale` | — (fic's runtime ring) | `stale`: on two slots, two sends then a full ring for ever, one receive then an empty ring for ever. It meets the axioms (`stale_consistent`, by `consistent_of_rel`) and no interleaving gives it (`stale_not_sched`): under acquire and release a receive that finds nothing is not a step of the queue |
+| `CoreFi/Ring/C11Queue` | rules Send, Loss, Recv | Under acquire and release the ring is still the queue, the receives that find nothing left out: a send acts when the `head` it read was current (`ops`, `queue_run`); `linearizable` (the sender's first `K` calls with the code's outcomes and any `H` receives between those it has seen and those it has sent are a run of `queueLTS`); `recv_exists`, `recv_lt_own`; `own_succ`, `own_exists` |
 
 ## Dependencies
 - **Mathlib**: Finmap, List, Finset, arithmetic tactics
