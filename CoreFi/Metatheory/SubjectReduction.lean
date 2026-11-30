@@ -34,6 +34,13 @@ substitution lemmas structural. `choicesWf_subst` additionally uses
 branch, so substitution rewrites branch leaves only, and collected guards
 and receive heads — everything apartness and exhaustiveness inspect — are
 unchanged.
+
+The rules of the llts and the rules of an offer (`SyncOffers.lean`) have one
+shape on terms. `Proc.Residual ρ ρ'` is that shape: what a step or an offer
+leaves of `ρ`. Each fact here is proved once, for it (`Proc.Residual.structure`,
+`Proc.Residual.wf3`, `Proc.Residual.localWf`, `Proc.Residual.choicesLead`),
+and a step gives a residual (`LocalTr.residual`), as an offer does
+(`EvtOffer.residual`, `Offers.lean`).
 -/
 
 @[expose] public section
@@ -251,28 +258,76 @@ end
 -- Subject reduction: the bundle is preserved by every local step
 -- ───────────────────────────────────────────────────────────────────
 
-/-- The structural part of the bundle — closed, μ-guarded, μ-closed — is
-    preserved by every local step, whatever the choices. -/
-theorem localTr_structure {env : FnEnv} {N : ChanId → ℕ}
-    {s : LocalState} {l : LocalLabel} {s' : LocalState}
-    (h : LocalTr env N s l s') :
-    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    s'.proc.closed ∧ s'.proc.allMuGuarded ∧ s'.proc.musClosed := by
+/-- **What a step or an offer leaves of a term**: the shape of the llts's
+    rules and of the offers' rules, on terms alone. What a step or an offer
+    keeps of a term is proved once, for this relation. -/
+inductive Proc.Residual : Proc → Proc → Prop
+  | div : Proc.Residual .div .div
+  | pfx {e k} : Proc.Residual (.evtPfx e k) k
+  | guard {b ρ ρ'} : Proc.Residual ρ ρ' → Proc.Residual (.guard b ρ) ρ'
+  | extL {ρ₁ ρ₂ ρ'} : Proc.Residual ρ₁ ρ' → Proc.Residual (.extChoice ρ₁ ρ₂) ρ'
+  | extR {ρ₁ ρ₂ ρ'} : Proc.Residual ρ₂ ρ' → Proc.Residual (.extChoice ρ₁ ρ₂) ρ'
+  | seqStep {ρ₁ ρ₁' ρ₂} : Proc.Residual ρ₁ ρ₁' → Proc.Residual (.seq ρ₁ ρ₂) (.seq ρ₁' ρ₂)
+  | seqTerm {ρ₁ ρ₂ ρ'} : Proc.Residual ρ₂ ρ' → Proc.Residual (.seq ρ₁ ρ₂) ρ'
+  | mu {x ρ ρ'} : Proc.Residual (substProc x (.mu x ρ) ρ) ρ' → Proc.Residual (.mu x ρ) ρ'
+
+/-- A local step leaves a residual. -/
+theorem LocalTr.residual {env : FnEnv} {N : ChanId → ℕ} {s s' : LocalState} {l : LocalLabel}
+    (h : LocalTr env N s l s') : Proc.Residual s.proc s'.proc := by
   induction h with
-  | divStep => intro _ _ _; exact ⟨trivial, trivial, trivial⟩
-  | evtComp | evtSend _ _ | evtLoss _ _ | evtRecv _ => intro hc hg hm; exact ⟨hc, hg, hm⟩
-  | guardT _ _ ih => intro hc hg hm; exact ih hc hg hm
+  | divStep => exact .div
+  | evtComp | evtSend _ _ | evtLoss _ _ | evtRecv _ => exact .pfx
+  | guardT _ _ ih => exact .guard ih
+  | extL _ ih => exact .extL ih
+  | extR _ ih => exact .extR ih
+  | seqStep _ ih => exact .seqStep ih
+  | seqTerm _ _ ih => exact .seqTerm ih
+  | muUnfold _ ih => exact .mu ih
+
+/-- The structural part of the bundle — closed, μ-guarded, μ-closed — is
+    kept, whatever the choices. -/
+theorem Proc.Residual.structure {ρ ρ' : Proc} (h : Proc.Residual ρ ρ') :
+    ρ.closed → ρ.allMuGuarded → ρ.musClosed → ρ'.closed ∧ ρ'.allMuGuarded ∧ ρ'.musClosed := by
+  induction h with
+  | div => intro _ _ _; exact ⟨trivial, trivial, trivial⟩
+  | pfx => intro hc hg hm; exact ⟨hc, hg, hm⟩
+  | guard _ ih => exact ih
   | extL _ ih => intro hc hg hm; exact ih hc.1 hg.1 hm.1
   | extR _ ih => intro hc hg hm; exact ih hc.2 hg.2 hm.2
   | seqStep _ ih =>
       intro hc hg hm
       obtain ⟨hc', hg', hm'⟩ := ih hc.1 hg.1 hm.1
       exact ⟨⟨hc', hc.2⟩, ⟨hg', hg.2⟩, ⟨hm', hm.2⟩⟩
-  | seqTerm _ _ ih => intro hc hg hm; exact ih hc.2 hg.2 hm.2
-  | @muUnfold y ρ _ _ _ _ _ _ _ ih =>
+  | seqTerm _ ih => intro hc hg hm; exact ih hc.2 hg.2 hm.2
+  | @mu y ρ _ _ ih =>
       intro hc hg hm
       exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
         (musClosed_subst hm ρ hm.2)
+
+/-- Wf3 at every choice is kept, from a term whose choices meet it or from a
+    branch below a choice that does. -/
+theorem Proc.Residual.wf3 {ρ ρ' : Proc} (h : Proc.Residual ρ ρ') :
+    ρ.musClosed → (choicesWf ρ ∨ branchWf ρ) → choicesWf ρ' := by
+  induction h with
+  | div => intro _ _; trivial
+  | pfx => intro _ hw; exact hw.elim id id
+  | guard _ ih => intro hm hw; exact ih hm (.inr (hw.elim (·.1) id))
+  | extL _ ih => intro hm hw; exact ih hm.1 (.inr (hw.elim (·.1) (·.1)))
+  | extR _ ih => intro hm hw; exact ih hm.2 (.inr (hw.elim (·.2.1) (·.2)))
+  | seqStep _ ih => intro hm hw; exact ⟨ih hm.1 (.inl (hw.elim id id).1), (hw.elim id id).2⟩
+  | seqTerm _ ih => intro hm hw; exact ih hm.2 (.inl (hw.elim id id).2)
+  | @mu y ρ _ _ ih =>
+      intro hm hw
+      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id id
+      exact ih (musClosed_subst hm ρ hm.2) (.inl (choicesWf_subst hw' hm ρ hm.2 hw'))
+
+/-- The structural part of the bundle is preserved by every local step. -/
+theorem localTr_structure {env : FnEnv} {N : ChanId → ℕ}
+    {s : LocalState} {l : LocalLabel} {s' : LocalState}
+    (h : LocalTr env N s l s') :
+    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
+    s'.proc.closed ∧ s'.proc.allMuGuarded ∧ s'.proc.musClosed :=
+  h.residual.structure
 
 /-- The local well-formedness bundle at a state: closed, μ-guarded, μ-closed,
     with Wf3 at every choice. Established at the body by well-formedness
@@ -287,6 +342,17 @@ theorem LocalWf.recGuarded {ρ : Proc} (h : LocalWf ρ) : ρ.recGuarded :=
 /-- `Skip` satisfies the bundle. -/
 theorem localWf_skip : LocalWf .skip := ⟨trivial, trivial, trivial, trivial⟩
 
+/-- A residual of a closed, μ-guarded, μ-closed term whose choices meet Wf3
+    (or of a branch below a choice that does) satisfies the full bundle. -/
+theorem Proc.Residual.preserved {ρ ρ' : Proc} (h : Proc.Residual ρ ρ') (hc : ρ.closed)
+    (hg : ρ.allMuGuarded) (hm : ρ.musClosed) (hw : choicesWf ρ ∨ branchWf ρ) : LocalWf ρ' :=
+  have hs := h.structure hc hg hm
+  ⟨hs.1, hs.2.1, hs.2.2, h.wf3 hm hw⟩
+
+/-- The bundle is kept. -/
+theorem Proc.Residual.localWf {ρ ρ' : Proc} (h : Proc.Residual ρ ρ') (hw : LocalWf ρ) : LocalWf ρ' :=
+  h.preserved hw.1 hw.2.1 hw.2.2.1 (.inl hw.2.2.2)
+
 /-- **Subject reduction.** A step from a closed, μ-guarded, μ-closed source
     whose choices meet Wf3 (or from a branch below a choice that does)
     yields a target satisfying the full bundle. -/
@@ -295,43 +361,14 @@ theorem localWf_preserved {env : FnEnv} {N : ChanId → ℕ}
     (h : LocalTr env N s l s') :
     s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
     (choicesWf s.proc ∨ branchWf s.proc) →
-    LocalWf s'.proc := by
-  induction h with
-  | divStep => intro _ _ _ _; exact ⟨trivial, trivial, trivial, trivial⟩
-  | evtComp | evtSend _ _ | evtLoss _ _ | evtRecv _ =>
-      intro hc hg hm hw
-      exact ⟨hc, hg, hm, hw.elim id id⟩
-  | guardT _ _ ih =>
-      intro hc hg hm hw
-      exact ih hc hg hm (Or.inr (hw.elim (fun h => h.1) id))
-  | extL _ ih =>
-      intro hc hg hm hw
-      exact ih hc.1 hg.1 hm.1 (Or.inr (hw.elim (fun h => h.1) (fun h => h.1)))
-  | extR _ ih =>
-      intro hc hg hm hw
-      exact ih hc.2 hg.2 hm.2 (Or.inr (hw.elim (fun h => h.2.1) (fun h => h.2)))
-  | seqStep _ ih =>
-      intro hc hg hm hw
-      have hw' := hw.elim id id
-      obtain ⟨hc', hg', hm', hcw'⟩ := ih hc.1 hg.1 hm.1 (Or.inl hw'.1)
-      exact ⟨⟨hc', hc.2⟩, ⟨hg', hg.2⟩, ⟨hm', hm.2⟩, ⟨hcw', hw'.2⟩⟩
-  | seqTerm _ _ ih =>
-      intro hc hg hm hw
-      exact ih hc.2 hg.2 hm.2 (Or.inl (hw.elim id id).2)
-  | @muUnfold y ρ _ _ _ _ _ _ _ ih =>
-      intro hc hg hm hw
-      have hw' : choicesWf (Proc.mu y ρ) := hw.elim id id
-      exact ih
-        (Proc.closed_substProc hc hc)
-        (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2)
-        (Or.inl (choicesWf_subst hw' hm ρ hm.2 hw'))
+    LocalWf s'.proc :=
+  h.residual.preserved
 
 /-- Bundle form of subject reduction, for chaining along executions. -/
 theorem localWf_step {env : FnEnv} {N : ChanId → ℕ}
     {s : LocalState} {l : LocalLabel} {s' : LocalState}
     (h : LocalTr env N s l s') (hwf : LocalWf s.proc) : LocalWf s'.proc :=
-  localWf_preserved h hwf.1 hwf.2.1 hwf.2.2.1 (Or.inl hwf.2.2.2)
+  h.residual.localWf hwf
 
 
 -- ───────────────────────────────────────────────────────────────────
@@ -365,23 +402,18 @@ theorem choicesLead_subst {x z : Var} {ρ₀ : Proc} (hA : (Proc.mu z ρ₀).cho
       rw [substProc_closed_id (show (Proc.mu y ρ).closed from hm.1)]
       exact h
 
-/-- Every side of every choice leads, along a step. -/
-theorem choicesLead_localTr {env : FnEnv} {N : ChanId → ℕ}
-    {s : LocalState} {l : LocalLabel} {s' : LocalState}
-    (h : LocalTr env N s l s') :
-    s.proc.closed → s.proc.allMuGuarded → s.proc.musClosed →
-    s.proc.choicesLead → s'.proc.choicesLead := by
+/-- Every side of every choice leads, in what a step or an offer leaves. -/
+theorem Proc.Residual.choicesLead {ρ ρ' : Proc} (h : Proc.Residual ρ ρ') :
+    ρ.musClosed → ρ.choicesLead → ρ'.choicesLead := by
   induction h with
-  | divStep => intros; trivial
-  | evtComp | evtSend _ _ | evtLoss _ _ | evtRecv _ => intro _ _ _ hw; exact hw
-  | guardT _ _ ih => intro hc hg hm hw; exact ih hc hg hm hw
-  | extL _ ih => intro hc hg hm hw; exact ih hc.1 hg.1 hm.1 hw.2.2.1
-  | extR _ ih => intro hc hg hm hw; exact ih hc.2 hg.2 hm.2 hw.2.2.2
-  | seqStep _ ih => intro hc hg hm hw; exact ⟨ih hc.1 hg.1 hm.1 hw.1, hw.2⟩
-  | seqTerm _ _ ih => intro hc hg hm hw; exact ih hc.2 hg.2 hm.2 hw.2
-  | @muUnfold y ρ _ _ _ _ _ _ _ ih =>
-      intro hc hg hm hw
-      exact ih (Proc.closed_substProc hc hc) (allMuGuarded_subst hg ρ hm.2 hg.2)
-        (musClosed_subst hm ρ hm.2) (choicesLead_subst hw ρ hm.2 hw)
+  | div => intro _ _; trivial
+  | pfx => intro _ hw; exact hw
+  | guard _ ih => exact ih
+  | extL _ ih => intro hm hw; exact ih hm.1 hw.2.2.1
+  | extR _ ih => intro hm hw; exact ih hm.2 hw.2.2.2
+  | seqStep _ ih => intro hm hw; exact ⟨ih hm.1 hw.1, hw.2⟩
+  | seqTerm _ ih => intro hm hw; exact ih hm.2 hw.2
+  | @mu y ρ _ _ ih =>
+      intro hm hw; exact ih (musClosed_subst hm ρ hm.2) (choicesLead_subst hw ρ hm.2 hw)
 
 end CoreFi
