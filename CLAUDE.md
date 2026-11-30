@@ -1,6 +1,6 @@
 # CLAUDE.md — Lean4Corefi
 
-Repo-specific guidance. Read alongside the global `~/.claude/` instructions.
+Repo-specific guidance for coding agents (Claude Code and others) working in this repository.
 
 ## Mission
 
