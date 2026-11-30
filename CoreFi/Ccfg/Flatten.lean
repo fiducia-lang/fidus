@@ -11,8 +11,7 @@ instance. Guards and structure emit no edge of their own: a guard pends
 (`pendGuard`) and is written onto the next edge that fires an event, a tail
 variable is a back-edge to its loop head, and a prefix or `;` joins a
 skip-like continuation or operand (`Proc.isSkip`). Silent edges, with no event, arise only for a `Skip`, a
-variable or a guarded loop entry; under `Proc.eventful` each carries a guard
-(`Proc.flatten_silent_guarded`). Proofs about the flattening go by functional
+variable or a guarded loop entry. Proofs about the flattening go by functional
 induction on it (`fun_induction Proc.flatten`), one case per equation.
 
 `Proc.toCcfg` is the graph of one invocation; MicroKit's entry points as
@@ -158,70 +157,6 @@ def Proc.flatten (env : LoopEnv) : Proc → ℕ → ℕ → Option BExpr → ℕ
       | some _ =>
           let r := ρ.flatten (env.bind y n) n ℓₒ none (n + 1)
           (⟨ℓᵢ, g, none, n⟩ :: r.1, r.2)
-
--- ───────────────────────────────────────────────────────────────────
--- Silent edges carry a guard
--- ───────────────────────────────────────────────────────────────────
-
-/-- `eventful gd ρ`, with `gd` saying whether a guard is pending: the
-    flattening of `ρ` emits no unguarded silent edge. A bare `Skip` or variable
-    needs a pending guard unless a join absorbs it, as the continuation of a
-    prefix or an operand of `;`. -/
-def Proc.eventful : Bool → Proc → Prop
-  | gd, .skip                      => gd = true
-  | gd, .rvar _                    => gd = true
-  | _,  .div                       => True
-  | _,  .evtPfx _ k                => k.isSkip = true ∨ (∃ y, k = .rvar y) ∨ k.eventful false
-  | _,  .guard _ ρ                 => ρ.eventful true
-  | gd, .extChoice ρ₁ ρ₂           => ρ₁.eventful gd ∧ ρ₂.eventful gd
-  | gd, .seq ρ₁ ρ₂                 =>
-      if ρ₁.isSkip then ρ₂.eventful gd
-      else if ρ₂.isSkip then ρ₁.eventful gd
-      else ρ₁.eventful gd ∧ ((∃ y, ρ₂ = .rvar y) ∨ ρ₂.eventful false)
-  | _,  .mu _ ρ                    => ρ.eventful false
-
-/-- **Every silent edge carries a guard**: a `Skip` under a guard (what fic
-    desugars a `default Skip` to), or the entry of a guarded loop. -/
-theorem Proc.flatten_silent_guarded (env : LoopEnv) (ρ : Proc) (ℓᵢ ℓₒ : ℕ) (g : Option BExpr) (n : ℕ) :
-    ρ.eventful g.isSome → ∀ e ∈ (ρ.flatten env ℓᵢ ℓₒ g n).1, e.evt = none → e.guard ≠ none := by
-  fun_induction Proc.flatten env ρ ℓᵢ ℓₒ g n
-  all_goals
-    try simp +zetaDelta only at *
-    intro hevt e he hnone
-    try simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at he
-  case case1 | case3 => subst he; intro hg; simp_all [eventful]
-  case case2 => rcases he with rfl | rfl <;> simp at hnone
-  case case8 =>
-    rename_i hs hr ih
-    rcases he with rfl | he
-    · simp at hnone
-    · exact ih ((hevt.resolve_left hs).resolve_left fun ⟨y, h⟩ => hr y h) e he hnone
-  case case9 => rename_i g _ ih; exact ih (by cases g <;> exact hevt) e he hnone
-  case case10 => rename_i ih₁ ih₂; exact he.elim (ih₁ hevt.1 e · hnone) (ih₂ hevt.2 e · hnone)
-  case case11 => rename_i hs₁ ih; simp only [eventful, hs₁, ite_true] at hevt; exact ih hevt e he hnone
-  case case12 =>
-    rename_i hs₁ hs₂ ih
-    simp only [eventful, hs₁, hs₂, ite_true] at hevt
-    exact ih hevt e he hnone
-  case case13 =>
-    rename_i hs₁ _ _ _ _ ih
-    simp [eventful, hs₁, Proc.isSkip] at hevt
-    exact ih hevt e he hnone
-  case case14 =>
-    rename_i hs₁ _ _ _ ih
-    simp [eventful, hs₁, Proc.isSkip] at hevt
-    exact ih hevt e he hnone
-  case case15 =>
-    rename_i hs₁ hs₂ _ hr ih₁ ih₂
-    simp only [eventful, hs₁, hs₂] at hevt
-    exact he.elim (ih₁ hevt.1 e · hnone) (ih₂ (hevt.2.resolve_left fun ⟨y, h⟩ => hr y h) e · hnone)
-  case case16 => rename_i ih; exact ih hevt e he hnone
-  case case17 =>
-    rename_i ih
-    rcases he with rfl | he
-    · simp
-    · exact ih hevt e he hnone
-  all_goals (subst he; simp at hnone)
 
 -- ───────────────────────────────────────────────────────────────────
 -- The graph of one invocation

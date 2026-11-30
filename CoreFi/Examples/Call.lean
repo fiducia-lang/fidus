@@ -46,7 +46,6 @@ def callCh : Chan := ⟨call, .sync, client, server, 0⟩
 def clientPd : Orchestration where
   pd := client
   priority := 1
-  procs := ∅
   init := .skip
   notifiedBody := .evtPfx (.recv irq 0) (.evtPfx (.send call (.var 0)) .skip)
   protectedBody := .skip
@@ -55,7 +54,6 @@ def clientPd : Orchestration where
 def serverPd : Orchestration where
   pd := server
   priority := 2
-  procs := ∅
   init := .skip
   notifiedBody := .evtPfx (.recv tick 0) .skip
   protectedBody := .evtPfx (.recv call 1) .skip
