@@ -135,22 +135,17 @@ theorem MachineTr.winv (hwf : WellFormed prog) {m m' : Machine} {μ : ParkLabel}
       cases hawake.symm.trans hq
     · simpa [Machine.setRing, hc] using hw.requested q hq c hwait
   | @park p hawake _ hskip hdrained =>
-    have hring : ∀ c, ((m.parkPD prog p).rings c).ghost.requested = (m.rings c).ghost.requested :=
-      fun c => by by_cases hcp : prog.ringReceiver c p <;> simp [Machine.parkPD, hcp]
     refine ⟨hminv, hw.park.of_parked rfl (fun q hq => ?_) (fun _ _ h => h), hsig,
       fun q hq c hwait => ?_⟩
     · by_cases hqp : q = p
       · exact .inr (hqp ▸ hskip)
       · exact .inl (by simpa [Machine.toPark, Machine.parkPD, hqp] using hq)
-    · rw [hring]
+    · rw [Machine.parkPD_requested]
       by_cases hqp : q = p
       · subst hqp
         exact hdrained c hwait
       · exact hw.requested q (by simpa [Machine.parkPD, hqp] using hq) c hwait
   | @wake p c₀ hawake hr hpend =>
-    have hring : ∀ c, c ≠ c₀ →
-        ((m.wakePD prog p c₀).rings c).ghost.requested = (m.rings c).ghost.requested :=
-      fun c hc => by by_cases hcp : prog.ringReceiver c p <;> simp [Machine.wakePD, hc, hcp]
     refine ⟨hminv, hw.park.of_parked rfl (fun q hq => .inl ?_) (fun _ _ h => h), hsig,
       fun q hq c hwait => ?_⟩
     · have hqp : q ≠ p := by
@@ -163,7 +158,7 @@ theorem MachineTr.winv (hwf : WellFormed prog) {m m' : Machine} {μ : ParkLabel}
       have hc : c ≠ c₀ := by
         rintro rfl
         exact hqp (Program.ringReceiver.eq hr (hw.park.receives hwf hwait)).symm
-      rw [hring c hc]
+      rw [Machine.wakePD_requested prog m p hc]
       exact hw.requested q (by simpa [Machine.wakePD, hqp] using hq) c hwait
 
 /-- **Along a run of the machine** the invariant holds. -/

@@ -114,10 +114,7 @@ theorem MachineTr.sendOfferInv (hwf : WellFormed prog) {m m' : Machine} {μ : Pa
       obtain ⟨h₁, h₂⟩ := hother (sp' := sp') hqp (hw.park.settled p)
       exact sendOffer_keep hinv' hc h₁ h₂ (ho c p v hsnd hspc)
   | @take q c₀ v₀ r l sp' _ _ hfree hstep _ _ =>
-    have hring : ((m.setRing c₀ r).rings c).spc = (m.rings c).spc := by
-      by_cases hcc : c = c₀
-      · subst hcc; cases hstep; simp [Machine.setRing]
-      · simp [Machine.setRing, hcc]
+    have hring := Machine.setRing_spc (m := m) (c₀ := c₀) (r := r) (by cases hstep; rfl) c
     have hspc : (m.rings c).spc = .write v ∨ (m.rings c).spc = .publish v := by
       rw [← hring]; exact hspc'
     have hqp : p ≠ q := by
@@ -141,19 +138,15 @@ theorem MachineTr.sendOfferInv (hwf : WellFormed prog) {m m' : Machine} {μ : Pa
     · exact ho c p v hsnd (by simpa [Machine.setRing, hcc] using hspc')
   | @recv q c₀ μ r _ _ _ _ _ hspc₀ _ _ =>
     have hspc : (m.rings c).spc = .write v ∨ (m.rings c).spc = .publish v := by
-      by_cases hcc : c = c₀
-      · subst hcc; simpa [Machine.setRing, hspc₀] using hspc'
-      · simpa [Machine.setRing, hcc] using hspc'
+      rw [← Machine.setRing_spc (m := m) hspc₀ c]; exact hspc'
     exact ho c p v hsnd hspc
   | @park q _ _ _ _ =>
     have hspc : (m.rings c).spc = .write v ∨ (m.rings c).spc = .publish v := by
-      by_cases hcp : prog.ringReceiver c q <;> simpa [Machine.parkPD, hcp] using hspc'
+      simpa using hspc'
     exact ho c p v hsnd hspc
   | @wake q c₀ _ _ _ =>
     have hspc : (m.rings c).spc = .write v ∨ (m.rings c).spc = .publish v := by
-      by_cases hcc : c = c₀
-      · subst hcc; simpa [Machine.wakePD] using hspc'
-      · by_cases hcp : prog.ringReceiver c q <;> simpa [Machine.wakePD, hcc, hcp] using hspc'
+      simpa using hspc'
     exact ho c p v hsnd hspc
 
 -- ───────────────────────────────────────────────────────────────────
@@ -187,20 +180,14 @@ theorem MachineTr.recvInv (hwf : WellFormed prog) {m m' : Machine} {μ : ParkLab
     have hqp : p ≠ q := by rintro rfl; exact hidle c (.inr ⟨hrc, hne⟩)
     exact ⟨(hother hqp hskip hwait).1, (hother hqp hskip hwait).2, hone⟩
   | @loss q c₀ v₀ r l sp' _ _ hidle hstep _ _ =>
-    have hring : ∀ c, ((m.setRing c₀ r).rings c).rpc = (m.rings c).rpc := fun c => by
-      by_cases hcc : c = c₀
-      · subst hcc; cases hstep; simp [Machine.setRing]
-      · simp [Machine.setRing, hcc]
+    have hring := Machine.setRing_rpc (m := m) (c₀ := c₀) (r := r) (by cases hstep; rfl)
     intro c p hrc hne
     obtain ⟨hskip, hwait, hone⟩ := hr c p hrc (by rwa [← hring c])
     have hqp : p ≠ q := by rintro rfl; exact hidle c (.inr ⟨hrc, by rwa [← hring c]⟩)
     exact ⟨(hother hqp hskip hwait).1, (hother hqp hskip hwait).2,
       fun c' hc' hrc' => (hring c').trans (hone c' hc' hrc')⟩
   | @publish q c₀ v₀ r l sp' _ _ hfree hstep _ _ =>
-    have hring : ∀ c, ((m.setRing c₀ r).rings c).rpc = (m.rings c).rpc := fun c => by
-      by_cases hcc : c = c₀
-      · subst hcc; cases hstep; simp [Machine.setRing]
-      · simp [Machine.setRing, hcc]
+    have hring := Machine.setRing_rpc (m := m) (c₀ := c₀) (r := r) (by cases hstep; rfl)
     intro c p hrc hne
     have hne₀ : (m.rings c).rpc ≠ .idle := by rwa [← hring c]
     obtain ⟨hskip, hwait, hone⟩ := hr c p hrc hne₀
@@ -226,10 +213,7 @@ theorem MachineTr.recvInv (hwf : WellFormed prog) {m m' : Machine} {μ : ParkLab
       · subst hc'₀; exact absurd (Program.ringReceiver_unique hr₀ hrc') (Ne.symm hqp)
       · simpa [Machine.setRing, hc'₀] using hone c' hc' hrc'
   | @send q c₀ r _ _ _ _ hrpc₀ _ _ =>
-    exact recvInv_of_rpc hr rfl fun c => by
-      by_cases hcc : c = c₀
-      · subst hcc; simpa [Machine.setRing] using hrpc₀
-      · simp [Machine.setRing, hcc]
+    exact recvInv_of_rpc hr rfl (Machine.setRing_rpc hrpc₀)
   | @recv q c₀ μ r hr₀ _ hfree _ _ _ _ hstart =>
     intro c p hrc hne
     by_cases hcc : c = c₀
@@ -255,12 +239,8 @@ theorem MachineTr.recvInv (hwf : WellFormed prog) {m m' : Machine} {μ : ParkLab
         exact absurd (.inr ⟨hrc, hne₀⟩) (hfree.1 c hcc)
       · simpa [Machine.setRing, hc'₀] using hone c' hc' hrc'
   | @park q _ _ _ _ =>
-    exact recvInv_of_rpc hr rfl fun c => by
-      by_cases hcp : prog.ringReceiver c q <;> simp [Machine.parkPD, hcp]
+    exact recvInv_of_rpc hr rfl (m.parkPD_rpc prog q)
   | @wake q c₀ _ _ _ =>
-    exact recvInv_of_rpc hr rfl fun c => by
-      by_cases hcc : c = c₀
-      · subst hcc; simp [Machine.wakePD]
-      · by_cases hcp : prog.ringReceiver c q <;> simp [Machine.wakePD, hcc, hcp]
+    exact recvInv_of_rpc hr rfl (m.wakePD_rpc prog q c₀)
 
 end CoreFi.Ring

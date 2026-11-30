@@ -134,6 +134,52 @@ noncomputable def wakePD (p : PDId) (c : ChanId) : Machine :=
       else if prog.ringReceiver c' p then { (m.rings c') with awake := true }
       else m.rings c' }
 
+-- What these do to a ring's pcs and request, stated once: the invariants'
+-- preservation proofs read them.
+
+/-- Replacing a ring by one with the same sender's pc leaves every sender's pc. -/
+theorem setRing_spc {m : Machine} {c₀ : ChanId} {r : Ends Val} (h : r.spc = (m.rings c₀).spc)
+    (c : ChanId) : ((m.setRing c₀ r).rings c).spc = (m.rings c).spc := by
+  by_cases hc : c = c₀
+  · subst hc; simpa [setRing] using h
+  · simp [setRing, hc]
+
+/-- Replacing a ring by one with the same receiver's pc leaves every receiver's pc. -/
+theorem setRing_rpc {m : Machine} {c₀ : ChanId} {r : Ends Val} (h : r.rpc = (m.rings c₀).rpc)
+    (c : ChanId) : ((m.setRing c₀ r).rings c).rpc = (m.rings c).rpc := by
+  by_cases hc : c = c₀
+  · subst hc; simpa [setRing] using h
+  · simp [setRing, hc]
+
+@[simp] theorem parkPD_spc (p : PDId) (c : ChanId) :
+    ((m.parkPD prog p).rings c).spc = (m.rings c).spc := by
+  by_cases hcp : prog.ringReceiver c p <;> simp [parkPD, hcp]
+
+@[simp] theorem parkPD_rpc (p : PDId) (c : ChanId) :
+    ((m.parkPD prog p).rings c).rpc = (m.rings c).rpc := by
+  by_cases hcp : prog.ringReceiver c p <;> simp [parkPD, hcp]
+
+@[simp] theorem parkPD_requested (p : PDId) (c : ChanId) :
+    ((m.parkPD prog p).rings c).ghost.requested = (m.rings c).ghost.requested := by
+  by_cases hcp : prog.ringReceiver c p <;> simp [parkPD, hcp]
+
+@[simp] theorem wakePD_spc (p : PDId) (c₀ c : ChanId) :
+    ((m.wakePD prog p c₀).rings c).spc = (m.rings c).spc := by
+  by_cases hc : c = c₀
+  · subst hc; simp [wakePD]
+  · by_cases hcp : prog.ringReceiver c p <;> simp [wakePD, hc, hcp]
+
+@[simp] theorem wakePD_rpc (p : PDId) (c₀ c : ChanId) :
+    ((m.wakePD prog p c₀).rings c).rpc = (m.rings c).rpc := by
+  by_cases hc : c = c₀
+  · subst hc; simp [wakePD]
+  · by_cases hcp : prog.ringReceiver c p <;> simp [wakePD, hc, hcp]
+
+/-- A wake withdraws the request on the ring of its notification only. -/
+theorem wakePD_requested (p : PDId) {c₀ c : ChanId} (hc : c ≠ c₀) :
+    ((m.wakePD prog p c₀).rings c).ghost.requested = (m.rings c).ghost.requested := by
+  by_cases hcp : prog.ringReceiver c p <;> simp [wakePD, hc, hcp]
+
 end Machine
 
 /-- **The machine with rings.** -/
