@@ -1,4 +1,4 @@
-# CLAUDE.md — Lean4Corefi
+# CLAUDE.md — fidus
 
 Repo-specific guidance for coding agents (Claude Code and others) working in this repository.
 
@@ -36,7 +36,7 @@ Every module builds with no sorries. Preservation, deadlock freedom and determin
 ## Verification stack
 
 ```
-Lean4Corefi (this repo)
+fidus (this repo)
   ├── CoreFi syntax, semantics, metatheory
   ├── XTA syntax and semantics                 — UPPAAL fragment, lives here (not upstream)
   ├── CoreFi → XTA translation function        — anchored on llts labels

@@ -1,12 +1,21 @@
-# Lean4Corefi
+# fidus
 
-A Lean 4 mechanisation of CoreFi, the formal core of a CSP-inspired
-orchestration language for embedded systems on seL4 MicroKit. The compiler is
-[fiducia-lang/fic](https://github.com/fiducia-lang/fic). This repository
-stands alone and is intended for further development beyond the paper.
+A formalisation of the Fiducia language in Lean 4. Its subject today is
+CoreFi, the formal core of a CSP-inspired orchestration language for embedded
+systems on seL4 MicroKit; with a type system on top, CoreFi becomes Fiducia.
+The compiler is [fiducia-lang/fic](https://github.com/fiducia-lang/fic). This
+repository stands alone and is intended for further development beyond the
+paper.
 
 The development has no `sorry`. The main theorems depend only on Lean's
 standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
+
+## The name
+
+*Fīdus* is Latin for *trustworthy*. It comes from the verb *fīdere*, "to
+trust", as *fīdūcia*, "trust, confidence", does. Fiducia is a language about
+trust; this repository is where that trust is earned, by proof. The name
+follows the `fi` prefix of the project's tools, such as `fic`.
 
 ## What is mechanised
 
