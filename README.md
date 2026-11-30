@@ -115,3 +115,9 @@ lake build CoreFi
 
 Every file is a Lean module. `CoreFi.lean` lists the modules with what each
 holds, and `CLAUDE.md` has the conventions for new files.
+
+## Contributing and licence
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) and the
+[Code of Conduct](CODE_OF_CONDUCT.md). The code is licensed under the
+[Apache License 2.0](LICENSE).
