@@ -15,8 +15,7 @@ standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
 *Fīdūcia* is Latin for *trust, confidence*, and *fīdus* (pronounced *FEE-dus*)
 is Latin for *trustworthy*. Both come from the verb *fīdere*, "to trust".
 Fiducia is a language about trust; this repository is where that trust is
-earned, by proof. The name follows the `fi` prefix of the project's tools,
-such as `fic`.
+earned, by proof.
 
 ## What is mechanised
 
