@@ -6,7 +6,7 @@ import Cslib.Languages.TimedAutomata.Basic
 # XTA: UPPAAL-Flavoured Timed Automata Fragment
 
 Syntax for the UPPAAL fragment used to model CoreFi communication protocols.
-Lives in `Lean4Corefi` (not upstreamed — UPPAAL-specific, too narrow for CSLib).
+Lives in `fidus` (not upstreamed — UPPAAL-specific, too narrow for CSLib).
 
 ## Scope
 

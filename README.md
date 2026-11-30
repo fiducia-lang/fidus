@@ -1,4 +1,4 @@
-# Lean4Corefi
+# fidus
 
 Lean 4 mechanisation of the formal foundations of CoreFi — a CSP-inspired orchestration language for embedded systems. This repository stands alone and is intended for further development beyond the CoreFi paper.
 

@@ -20,6 +20,6 @@ XTA is the first layer above Classic Timed Automata (from
 - `CoreFi/Xta/Syntax.lean` — abstract syntax definitions
 - `CoreFi/Xta/Semantics.lean` — concrete product LTS
 - `CoreFi/Xta/Examples.lean` — smoke test (two PDs + async channel buffer)
-- Lean4Corefi issue #3 — CoreFi → XTA translation function
-- Lean4Corefi issue #4 — translation validity (timed weak bisimulation proof)
+- fidus issue #3 — CoreFi → XTA translation function
+- fidus issue #4 — translation validity (timed weak bisimulation proof)
 -/
