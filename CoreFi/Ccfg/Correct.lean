@@ -1,6 +1,6 @@
 module
 
-public import CoreFi.Ccfg.OfferBwd
+public import CoreFi.Ccfg.FlattenBwd
 public import Cslib.Foundations.Semantics.LTS.Bisimulation
 
 /-!
@@ -102,7 +102,7 @@ theorem IRel.bwd {body : Proc} {envF : FnEnv} {N : ChanId → ℕ} {s : LocalSta
   subst hσ hγ
   obtain ⟨e, he, hsrc, hvia⟩ := hst.via
   obtain ⟨-, hres⟩ := hloc.bwd (Or.inl hown) hwf.toOpen e (hown e he hsrc) hvia
-  rcases hres with ⟨ρ', l, hstep, hb, hr⟩ | ⟨-, hexit⟩
+  rcases hres with ⟨ρ', l, hstep, hb, hr⟩ | ⟨-, _, hexit, -⟩
   · obtain ⟨E', L', hloc', -, hres'⟩ := hr.closed
     refine ⟨⟨ρ', σ', γ'⟩, l, hstep, hb, rfl, rfl, FlattenWf.step hstep hwf,
       E', L', hloc', ?_⟩
@@ -163,10 +163,9 @@ theorem IRel.fwd_offer {body : Proc} {N : ChanId → ℕ}
 
 /-- **Offers, backward.** An offer of the graph from the residual's location
     is an offer of the residual, and the two stay related; the exit offers
-    nothing. `fire` offers no computation event. -/
+    nothing. -/
 theorem IRel.bwd_offer {body : Proc} {N : ChanId → ℕ}
     {fire : Evt → LocalStore → ChanView → LocalStore → Prop}
-    (hfire : ∀ a blk σ γ σ', ¬ fire (.comp a blk) σ γ σ')
     {s : LocalState} {c c' : CcfgState}
     (hof : Ccfg.EvtOffer body.toCcfg fire c c') (hR : IRel body s c) :
     ∃ s', EvtOffer N fire s s' ∧ IRel body s' c' := by
@@ -177,7 +176,7 @@ theorem IRel.bwd_offer {body : Proc} {N : ChanId → ℕ}
   dsimp only at hσ hγ hwf hloc hown
   subst hσ hγ
   obtain ⟨e, he, hsrc, hvia⟩ := hof.via
-  obtain ⟨-, hres⟩ := hloc.bwd_offer (N := N) hfire (Or.inl hown) hwf.toOpen e (hown e he hsrc) hvia
+  obtain ⟨-, hres⟩ := hloc.bwd_offer (N := N) (Or.inl hown) hwf.toOpen e (hown e he hsrc) hvia
   rcases hres with ⟨ρ', hoff, hr⟩ | ⟨-, hexit⟩
   · obtain ⟨E', L', hloc', -, hres'⟩ := hr.closed
     have hγ' : γ' = γ := hoff.view_eq
@@ -232,7 +231,7 @@ theorem IRel.waitsOn_iff {body : Proc} {N : ChanId → ℕ} {ρ : Proc} {σ : Lo
     obtain ⟨c', hof, -⟩ := hR.fwd_offer hoff
     exact ⟨default, c', hof⟩
   · rintro ⟨_, _, hof⟩
-    obtain ⟨_, hoff, -⟩ := hR.bwd_offer recvFire_not_comp hof
+    obtain ⟨_, hoff, -⟩ := hR.bwd_offer hof
     exact hoff.waitsOn hr
 
 /-- The residual can step exactly when the graph can at its location. -/

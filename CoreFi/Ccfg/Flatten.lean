@@ -39,9 +39,6 @@ theorem guardHolds_pendGuard {σ : LocalStore} {γ : ChanView} (g : Option BExpr
   cases g <;> simp [pendGuard, guardHolds, BExpr.eval]
 
 
-/-- The `hang` event of Ω, with an empty block. -/
-def hangEvt : Evt := .comp hangName []
-
 -- ───────────────────────────────────────────────────────────────────
 -- Skip-like terms
 -- ───────────────────────────────────────────────────────────────────

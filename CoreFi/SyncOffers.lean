@@ -134,6 +134,10 @@ inductive EvtOffer (N : ChanId → ℕ) (fire : Evt → LocalStore → ChanView 
     LocalState → LocalState → Prop where
   | here {evt : Evt} {k : Proc} {σ σ' : LocalStore} {γ : ChanView} (hf : fire evt σ γ σ') :
       EvtOffer N fire ⟨.evtPfx evt k, σ, γ⟩ ⟨k, σ', γ⟩
+  /-- Ω offers its `hang` event and stays. A send or a receive is no
+      computation event, so Ω offers neither. -/
+  | div {σ σ' : LocalStore} {γ : ChanView} (hf : fire hangEvt σ γ σ') :
+      EvtOffer N fire ⟨.div, σ, γ⟩ ⟨.div, σ', γ⟩
   | guardT {b : BExpr} {ρ : Proc} {σ : LocalStore} {γ : ChanView} {s'}
       (hb : b.eval σ γ = true) (h : EvtOffer N fire ⟨ρ, σ, γ⟩ s') :
       EvtOffer N fire ⟨.guard b ρ, σ, γ⟩ s'
@@ -159,6 +163,16 @@ def sendFire (c : ChanId) (v : Val) : Evt → LocalStore → ChanView → LocalS
 def recvFire (c : ChanId) (v : Val) : Evt → LocalStore → ChanView → LocalStore → Prop :=
   fun evt σ _ σ' => ∃ x, evt = .recv c x ∧ σ' = storeUpdate σ x v
 
+/-- A receive is no computation event. -/
+theorem recvFire_not_comp {c : ChanId} {v : Val} :
+    ∀ a blk σ γ σ', ¬ recvFire c v (.comp a blk) σ γ σ' := by
+  rintro _ _ _ _ _ ⟨_, h, -⟩; cases h
+
+/-- A send is no computation event. -/
+theorem sendFire_not_comp {c : ChanId} {v : Val} :
+    ∀ a blk σ γ σ', ¬ sendFire c v (.comp a blk) σ γ σ' := by
+  rintro _ _ _ _ _ ⟨_, h, -⟩; cases h
+
 theorem SendOffer.toEvtOffer {s s' : LocalState} {c : ChanId} {v : Val}
     (h : SendOffer env N s c v s') : EvtOffer N (sendFire c v) s s' := by
   induction h with
@@ -174,6 +188,7 @@ theorem EvtOffer.toSendOffer {s s' : LocalState} {c : ChanId} {v : Val}
     (h : EvtOffer N (sendFire c v) s s') : SendOffer env N s c v s' := by
   induction h with
   | here hf => obtain ⟨ex, rfl, rfl, rfl⟩ := hf; exact .here
+  | div hf => exact (sendFire_not_comp _ _ _ _ _ hf).elim
   | guardT hb _ ih => exact .guardT hb ih
   | extL _ ih => exact .extL ih
   | extR _ ih => exact .extR ih
@@ -196,6 +211,7 @@ theorem EvtOffer.toRecvOffer {s s' : LocalState} {c : ChanId} {v : Val}
     (h : EvtOffer N (recvFire c v) s s') : RecvOffer env N s c v s' := by
   induction h with
   | here hf => obtain ⟨x, rfl, rfl⟩ := hf; exact .here
+  | div hf => exact (recvFire_not_comp _ _ _ _ _ hf).elim
   | guardT hb _ ih => exact .guardT hb ih
   | extL _ ih => exact .extL ih
   | extR _ ih => exact .extR ih
@@ -207,7 +223,7 @@ theorem EvtOffer.toRecvOffer {s s' : LocalState} {c : ChanId} {v : Val}
 theorem EvtOffer.view_eq {fire} {s s' : LocalState} (h : EvtOffer N fire s s') :
     s'.view = s.view := by
   induction h with
-  | here => rfl
+  | here | div => rfl
   | guardT _ _ ih | extL _ ih | extR _ ih | seqTerm _ _ ih | muUnfold _ ih => exact ih
   | seqStep _ ih => exact ih
 
@@ -216,14 +232,65 @@ theorem RecvOffer.view_eq {s : LocalState} {c : ChanId} {v : Val}
     {s' : LocalState} (h : RecvOffer env N s c v s') : s'.view = s.view :=
   h.toEvtOffer.view_eq
 
-/-- A receive is no computation event. -/
-theorem recvFire_not_comp {c : ChanId} {v : Val} :
-    ∀ a blk σ γ σ', ¬ recvFire c v (.comp a blk) σ γ σ' := by
-  rintro _ _ _ _ _ ⟨_, h, -⟩; cases h
+-- ───────────────────────────────────────────────────────────────────
+-- §4  A step is an offer of its event, plus the event's effect
+-- ───────────────────────────────────────────────────────────────────
 
-/-- A send is no computation event. -/
-theorem sendFire_not_comp {c : ChanId} {v : Val} :
-    ∀ a blk σ γ σ', ¬ sendFire c v (.comp a blk) σ γ σ' := by
-  rintro _ _ _ _ _ ⟨_, h, -⟩; cases h
+/-- What an event does when it fires (Tables 1–2: Evt, Send, Loss, Recv): the
+    event it is observed as, the store and the view it leaves. -/
+inductive Evt.Fires (env : FnEnv) (N : ChanId → ℕ) :
+    Evt → LocalStore → ChanView → PrimEvent → LocalStore → ChanView → Prop
+  | comp {a blk σ γ} : Fires env N (.comp a blk) σ γ (.comp a) (Block.effect env blk σ γ) γ
+  | send {c ex σ γ q} (hq : γ.lookup c = some q) (hlt : q.length < N c) :
+      Fires env N (.send c ex) σ γ (.send c (ex.eval σ γ)) σ (γ.insert c (q ++ [ex.eval σ γ]))
+  | loss {c ex σ γ q} (hq : γ.lookup c = some q) (hfull : q.length = N c) :
+      Fires env N (.send c ex) σ γ (.send c (ex.eval σ γ)) σ γ
+  | recv {c x σ γ v q'} (hq : γ.lookup c = some (v :: q')) :
+      Fires env N (.recv c x) σ γ (.recv c v) (storeUpdate σ x v) (γ.insert c q')
+
+/-- Offering exactly the event `e`, the store untouched. -/
+def pinFire (e : Evt) : Evt → LocalStore → ChanView → LocalStore → Prop :=
+  fun evt σ _ σ' => evt = e ∧ σ' = σ
+
+/-- A local step offers its event, and has the event's effect. -/
+theorem LocalTr.toOffer {s s' : LocalState} {l : LocalLabel} (h : LocalTr env N s l s') :
+    ∃ e, EvtOffer N (pinFire e) s ⟨s'.proc, s.store, s.view⟩ ∧
+      Evt.Fires env N e s.store s.view l.base s'.store s'.view := by
+  induction h with
+  | divStep => exact ⟨hangEvt, .div ⟨rfl, rfl⟩, .comp⟩
+  | evtComp => exact ⟨_, .here ⟨rfl, rfl⟩, .comp⟩
+  | evtSend hq hlt => exact ⟨_, .here ⟨rfl, rfl⟩, .send hq hlt⟩
+  | evtLoss hq hfull => exact ⟨_, .here ⟨rfl, rfl⟩, .loss hq hfull⟩
+  | evtRecv hq => exact ⟨_, .here ⟨rfl, rfl⟩, .recv hq⟩
+  | guardT hb _ ih => obtain ⟨e, ho, hf⟩ := ih; exact ⟨e, .guardT hb ho, by rw [gmerge_base]; exact hf⟩
+  | extL _ ih => obtain ⟨e, ho, hf⟩ := ih; exact ⟨e, .extL ho, hf⟩
+  | extR _ ih => obtain ⟨e, ho, hf⟩ := ih; exact ⟨e, .extR ho, hf⟩
+  | seqStep _ ih => obtain ⟨e, ho, hf⟩ := ih; exact ⟨e, .seqStep ho, hf⟩
+  | seqTerm ht _ ih => obtain ⟨e, ho, hf⟩ := ih; exact ⟨e, .seqTerm ht ho, hf⟩
+  | muUnfold _ ih => obtain ⟨e, ho, hf⟩ := ih; exact ⟨e, .muUnfold ho, hf⟩
+
+/-- An offer of an event that fires is a local step. -/
+theorem EvtOffer.toLocalTr {e : Evt} {s s' : LocalState} (h : EvtOffer N (pinFire e) s s') :
+    ∀ {b σ' γ'}, Evt.Fires env N e s.store s.view b σ' γ' →
+      ∃ l, LocalTr env N s l ⟨s'.proc, σ', γ'⟩ ∧ l.base = b := by
+  induction h with
+  | here hp =>
+    obtain ⟨rfl, -⟩ := hp
+    intro b σ' γ' hf
+    cases hf with
+    | comp => exact ⟨_, .evtComp, rfl⟩
+    | send hq hlt => exact ⟨_, .evtSend hq hlt, rfl⟩
+    | loss hq hfull => exact ⟨_, .evtLoss hq hfull, rfl⟩
+    | recv hq => exact ⟨_, .evtRecv hq, rfl⟩
+  | div hp =>
+    obtain ⟨rfl, -⟩ := hp
+    intro b σ' γ' hf
+    cases hf; exact ⟨_, .divStep, rfl⟩
+  | guardT hb _ ih => intro b σ' γ' hf; obtain ⟨l, h', hl⟩ := ih hf; exact ⟨_, .guardT hb h', by rw [gmerge_base, hl]⟩
+  | extL _ ih => intro b σ' γ' hf; obtain ⟨l, h', hl⟩ := ih hf; exact ⟨_, .extL h', hl⟩
+  | extR _ ih => intro b σ' γ' hf; obtain ⟨l, h', hl⟩ := ih hf; exact ⟨_, .extR h', hl⟩
+  | seqStep _ ih => intro b σ' γ' hf; obtain ⟨l, h', hl⟩ := ih hf; exact ⟨_, .seqStep h', hl⟩
+  | seqTerm ht _ ih => intro b σ' γ' hf; obtain ⟨l, h', hl⟩ := ih hf; exact ⟨_, .seqTerm ht h', hl⟩
+  | muUnfold _ ih => intro b σ' γ' hf; obtain ⟨l, h', hl⟩ := ih hf; exact ⟨_, .muUnfold h', hl⟩
 
 end CoreFi
