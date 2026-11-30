@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for your interest in Lean4Corefi. Issues and pull requests are
+Thank you for your interest in fidus. Issues and pull requests are
 welcome. By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Before you start

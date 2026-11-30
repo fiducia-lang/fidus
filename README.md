@@ -1,7 +1,16 @@
-# Lean4Corefi
+# fidus
 
-A Lean 4 mechanisation of CoreFi, the formal core of a CSP-inspired
-orchestration language for embedded systems on seL4 MicroKit. The compiler is
+*Fīdūcia* is Latin for *trust, confidence*, and *fīdus* (pronounced *FEE-dus*)
+is Latin for *trustworthy*. Both come from the verb *fīdere*, "to trust".
+Fiducia is a language about trust; this repository is where that trust is
+earned, by proof.
+
+The fidus project hosts a Lean 4 formalisation of Fiducia, a CSP-inspired
+orchestration language for embedded systems, currently instantiated on the
+seL4 microkernel. It covers CoreFi, the language's core calculus, with its
+semantics and metatheory; the semantics of process scheduling and of message
+passing; and the intermediate representation together with the translation
+into it. The compiler is
 [fiducia-lang/fic](https://github.com/fiducia-lang/fic). This repository
 stands alone and is intended for further development beyond the paper.
 
