@@ -1,8 +1,7 @@
 # Lean4Corefi
 
 A Lean 4 mechanisation of CoreFi, the formal core of a CSP-inspired
-orchestration language for embedded systems on seL4 MicroKit. The paper is
-[`the paper`](the paper); the compiler is
+orchestration language for embedded systems on seL4 MicroKit. The compiler is
 [fiducia-lang/fic](https://github.com/fiducia-lang/fic). This repository
 stands alone and is intended for further development beyond the paper.
 

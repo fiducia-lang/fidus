@@ -4,7 +4,7 @@ Repo-specific guidance. Read alongside the global `~/.claude/` instructions.
 
 ## Mission
 
-Lean 4 mechanisation of [CoreFi](the paper), the formal kernel of the full language. The repo proves:
+Lean 4 mechanisation of CoreFi, the formal kernel of the full language. The repo proves:
 
 - **CoreFi metatheory**: subject reduction, preservation, deadlock freedom, determinism (under appropriate well-formedness conditions Wf1–Wf3).
 - **Translation validity**: CoreFi → UPPAAL XTA is a *timed weak bisimulation*, modulo a value abstraction `α` and an observability projection `obs`.
@@ -73,7 +73,7 @@ Item 1 is a blocker for 2 and 4. Items 3 and 4 cross-cite via the llts-label fra
 - **Modules**: every file is a Lean module, as mathlib's and cslib's are: `module` first, `public import`s, the `/-! -/` header, then `@[expose] public section`. A new file follows the same shape.
 - **Style**: follow cslib's existing patterns; cslib follows mathlib style. New `LTS` instances annotated `@[lts ...]` mirroring `Cslib.Languages.CCS`.
 - **Naming**: bisimulation, simulation, LTS terminology comes from cslib — do not invent parallel vocabulary.
-- **References**: BibTeX-style; paper PDF in `the paper`.
+- **References**: BibTeX-style.
 
 ## Where to look first
 
@@ -88,4 +88,3 @@ Item 1 is a blocker for 2 and 4. Items 3 and 4 cross-cite via the llts-label fra
 | How does the system boot, and where does G₀ come from? | `CoreFi/Microkit/Scheduler.lean` (Init: the constructors run in priority order from empty buffers); its properties in `CoreFi/Microkit/BootSound.lean` |
 | What does "well-formed" mean? | `CoreFi/WellFormed.lean`; MicroKit platform facts in `CoreFi/Microkit/Entry.lean` |
 | Existing metatheory | `CoreFi/Metatheory/Preservation.lean`, `CoreFi/Metatheory/DeadlockFree.lean`, `CoreFi/Metatheory/DeterminismWf.lean` + `Metatheory/SyncDeterminismWf.lean` + `Metatheory/DeterminismGlobal.lean` (`determinism`), `CoreFi/Metatheory/SubjectReduction.lean`; all for `GlobalTr MicroKit` |
-| Paper | `the paper` |
