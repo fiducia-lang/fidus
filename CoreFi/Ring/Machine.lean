@@ -1,12 +1,12 @@
 module
 
 public import CoreFi.Ring.Ends
-public import CoreFi.Microkit.Scheduler
+public import CoreFi.Microkit.Park
 
 /-!
 # The rings under MicroKit's machine
 
-MicroKit's machine (`Microkit/Scheduler.lean`) takes a send, a receive and the
+MicroKit's machine (`Microkit/Park.lean`) takes a send, a receive and the
 signalling of a channel as one step each. Here every asynchronous channel
 runs as fic's runtime ring does (`Ring/Ends.lean`), one step per access to the
 memory the channel's two ends share, interleaved with every other PD's steps

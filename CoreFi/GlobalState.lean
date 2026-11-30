@@ -14,7 +14,7 @@ new `Γ` (`setLocalFrom`). (G-Coh) therefore holds by construction.
 
 The write-back and its algebra are here, and the initial configuration
 (`initGlobalState`); the invocation a step reads (`invocationState`) is
-MicroKit's, in `Microkit/Scheduler.lean`, and the rules are in `Glts.lean`.
+MicroKit's, in `Microkit/HandlerLoop.lean`, and the rules are in `Glts.lean`.
 -/
 
 @[expose] public section

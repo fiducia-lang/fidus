@@ -245,7 +245,7 @@ structure Orchestration where
       is over (terminated, or back at its head) the
       PD is in its event loop, and the scheduler invokes the body afresh for
       the next message — HandlerLoop, a rule of the global composition
-      (`GlobalState.invocation`, `Microkit/Scheduler.lean`), not of the term. -/
+      (`GlobalState.invocation`, `Microkit/HandlerLoop.lean`), not of the term. -/
   notifiedBody : Proc
   /-- Body of the `protected` entry point: what answers a protected procedure
       call, a send on a sync channel this PD is the receiver of. `Skip` for a

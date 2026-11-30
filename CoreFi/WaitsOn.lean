@@ -11,7 +11,7 @@ seq-left terminated). An offer with its buffer premise met is an enabled
 step (`canStep_of_waitsOn`), and an offer is a
 syntactic mention (`waitsOn_mentionsRecv`, `waitsOnSend_mentionsSend`).
 
-MicroKit's handler loop reads them (`Microkit/Scheduler.lean`): a run that is
+MicroKit's handler loop reads them (`Microkit/HandlerLoop.lean`): a run that is
 back at a receive is over. Deadlock freedom (`Metatheory/DeadlockFree.lean`)
 reads them as what a quiet PD waits on.
 -/

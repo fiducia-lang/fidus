@@ -1,6 +1,6 @@
 module
 
-public import CoreFi.Microkit.Scheduler
+public import CoreFi.Microkit.Park
 public import CoreFi.Metatheory.DeadlockFree
 
 /-!

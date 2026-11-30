@@ -45,13 +45,13 @@ own notions; `GlobalTr MicroKit` is the global LTS on MicroKit.
 - **Entry points** (`Entry`): `init`, `notified` and `protected`. A
   `notified` or `protected` body receives at its head only, and runs to
   completion.
-- **The scheduler** (`Scheduler`): HandlerLoop (after libmicrokit's
-  `handler_loop`, MicroKit's `HandlerLoop`) invokes `notified` once per
-  message, and a run that is over stays over; Init, the boot, runs the
-  constructors in priority order from empty buffers; Park and Wake
-  park and wake PDs on notifications; Reply releases a caller when its
-  callee's `protected` has returned. What is proved of the boot is in
-  `BootSound`.
+- **The scheduler**, in three files. HandlerLoop (`HandlerLoop`, after
+  libmicrokit's `handler_loop`; MicroKit's `HandlerLoop`) invokes `notified`
+  once per message, and a run that is over stays over. Init, the boot
+  (`Boot`), runs the constructors in priority order from empty buffers. The
+  machine (`Park`): Park and Wake park and wake PDs on notifications; Reply
+  releases a caller when its callee's `protected` has returned. What is
+  proved of the boot is in `BootSound`.
 - **The protected procedure call** (`PPCall`, MicroKit's `Rendezvous`): the
   receiver's `protected` answers a sync channel, when the receiver is in its
   event loop with no `notified` step enabled.

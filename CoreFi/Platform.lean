@@ -9,7 +9,7 @@ The glts (`Glts.lean`) composes the PDs' local LTSs. Two things it reads are
 not the calculus's but the platform's, so it takes them as interfaces, as a
 program takes a trait: a platform is a type `π`, and its instances of these
 classes are its implementation. MicroKit's are in `Microkit/`
-(`Scheduler.lean`, `PPCall.lean`), and `GlobalTr MicroKit` is the glts on
+(`HandlerLoop.lean`, `PPCall.lean`), and `GlobalTr MicroKit` is the glts on
 MicroKit.
 
 * `HandlerLoop π`: what a PD runs (its `invocation`), and what is left of the
