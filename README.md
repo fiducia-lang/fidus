@@ -5,12 +5,14 @@ is Latin for *trustworthy*. Both come from the verb *fīdere*, "to trust".
 Fiducia is a language about trust; this repository is where that trust is
 earned, by proof.
 
-A formalisation of the Fiducia language in Lean 4. Its subject today is
-CoreFi, the formal core of a CSP-inspired orchestration language for embedded
-systems on seL4 MicroKit; with a type system on top, CoreFi becomes Fiducia.
-The compiler is [fiducia-lang/fic](https://github.com/fiducia-lang/fic). This
-repository stands alone and is intended for further development beyond the
-paper.
+The fidus project hosts the formalisation of the Fiducia language in Lean 4:
+its core calculus CoreFi with its semantics and metatheory, the seL4 MicroKit
+platform Fiducia programs run on, the control-flow graphs the compiler
+flattens them to, and the ring buffers of its runtime. Fiducia is a
+CSP-inspired orchestration language for embedded systems on seL4 MicroKit; it
+will be CoreFi with a type system on top. The compiler is
+[fiducia-lang/fic](https://github.com/fiducia-lang/fic). This repository
+stands alone and is intended for further development beyond the paper.
 
 The development has no `sorry`. The main theorems depend only on Lean's
 standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
